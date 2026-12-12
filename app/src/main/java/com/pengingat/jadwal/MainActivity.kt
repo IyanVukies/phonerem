@@ -1,0 +1,317 @@
+package com.pengingat.jadwal
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlarmManager
+import android.app.NotificationManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import android.speech.tts.TextToSpeech
+import android.text.InputType
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.Toast
+
+@Suppress("UseSwitchCompatOrMaterialCode")
+class MainActivity : Activity() {
+
+    private lateinit var prefs: Prefs
+    private lateinit var nextText: android.widget.TextView
+    private lateinit var statusBox: LinearLayout
+    private lateinit var calBox: LinearLayout
+    private lateinit var upcomingBox: LinearLayout
+
+    private lateinit var swEnabled: Switch
+    private lateinit var edLead: EditText
+    private lateinit var edSnooze: EditText
+    private lateinit var edRing: EditText
+    private lateinit var swTts: Switch
+    private lateinit var swAlarmTone: Switch
+    private lateinit var swMaxVol: Switch
+    private lateinit var swAllDay: Switch
+
+    private var ttsChecker: TextToSpeech? = null
+    private var ttsIndonesiaOk: Boolean? = null
+    private val calChecks = mutableListOf<Pair<Long, CheckBox>>()
+
+    private val grey = C.MUTED
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = Prefs(this)
+        RingService.ensureChannels(this)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(C.BG)
+        }
+        val scroll = ScrollView(this).apply { addView(root); setBackgroundColor(C.BG) }
+        Ui.applyInsets(scroll, Ui.dp(this, 18))
+
+        // Header: logo + judul serif
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(0, Ui.dp(this@MainActivity, 8), 0, Ui.dp(this@MainActivity, 4))
+            addView(Ui.appIcon(this@MainActivity, 52))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(Ui.dp(this@MainActivity, 12), 0, 0, 0)
+                addView(Ui.text(this@MainActivity, "Pengingat Telepon", 26f, C.INK, serif = true))
+                addView(Ui.text(this@MainActivity, "Berdering sebelum acara Google Calendar", 14f, grey))
+            })
+        })
+
+        nextText = Ui.text(this, "", 17f, C.INK, serif = true)
+        root.addView(Ui.card(this).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = Ui.dp(this@MainActivity, 16).toFloat()
+                setColor(C.ORANGE_SOFT)
+                setStroke(Ui.dp(this@MainActivity, 1), Color.parseColor("#EDC9B8"))
+            }
+            addView(Ui.text(this@MainActivity, "Pengingat berikutnya", 13f, C.ORANGE_DARK, bold = true))
+            addView(nextText)
+        })
+
+        // 1. Checklist izin
+        statusBox = Ui.card(this)
+        root.addView(statusBox)
+
+        // 2. Pengaturan
+        val set = Ui.card(this)
+        set.addView(Ui.title(this, "Pengaturan"))
+        swEnabled = switch(set, "Aktifkan pengingat", prefs.enabled)
+        edLead = field(set, "Menit sebelum acara (boleh lebih dari satu, pisahkan koma, mis. 30,10)", prefs.leadText, InputType.TYPE_CLASS_TEXT)
+        edSnooze = field(set, "Tunda berapa menit", prefs.snoozeMinutes.toString(), InputType.TYPE_CLASS_NUMBER)
+        edRing = field(set, "Lama berdering (detik)", prefs.ringSeconds.toString(), InputType.TYPE_CLASS_NUMBER)
+        swTts = switch(set, "Bacakan jadwal dengan suara (TTS)", prefs.useTts)
+        swAlarmTone = switch(set, "Pakai nada alarm (mati = nada dering telepon)", prefs.useAlarmTone)
+        swMaxVol = switch(set, "Naikkan volume alarm ke maksimum saat berdering", prefs.maxVolume)
+        swAllDay = switch(set, "Ingatkan acara seharian (pukul 07:00)", prefs.includeAllDay)
+        root.addView(set)
+
+        // 3. Pilihan kalender
+        calBox = Ui.card(this)
+        root.addView(calBox)
+
+        root.addView(Ui.button(this, "Simpan & jadwalkan ulang", Ui.Style.PRIMARY) { save() })
+        root.addView(Ui.button(this, "Tes dering (10 detik lagi)", Ui.Style.OUTLINE) { test() })
+
+        // 4. Daftar pengingat terdekat
+        upcomingBox = Ui.card(this)
+        root.addView(upcomingBox)
+
+        // 5. Tips Infinix
+        root.addView(Ui.card(this).apply {
+            addView(Ui.title(this@MainActivity, "Tips khusus Infinix (XOS)"))
+            addView(Ui.text(this@MainActivity,
+                "1. Buka Info aplikasi → Baterai → pilih \"Tanpa batasan\".\n" +
+                "2. Cari menu Auto-start / Peluncuran aplikasi (di Pengaturan atau aplikasi Phone Master) → aktifkan Pengingat Telepon.\n" +
+                "3. Di layar Recent apps, kunci (gembok) aplikasi ini.\n" +
+                "4. Pastikan volume Alarm tidak nol & Mode Jangan Ganggu mengizinkan Alarm.\n" +
+                "5. Lakukan Tes dering dengan layar HP terkunci.", 14f, grey))
+            addView(Ui.button(this@MainActivity, "Buka Info aplikasi", Ui.Style.GHOST) {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            })
+        })
+
+        setContentView(scroll)
+
+        ttsChecker = TextToSpeech(this) { status ->
+            val t = ttsChecker
+            ttsIndonesiaOk = status == TextToSpeech.SUCCESS && t != null &&
+                t.isLanguageAvailable(Scheduler.ID) >= TextToSpeech.LANG_AVAILABLE
+            runOnUiThread { refreshStatus() }
+        }
+
+        if (!CalendarRepo.hasPermission(this)) requestBasicPermissions()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Scheduler.ensureJobs(this)
+        Scheduler.reschedule(this)
+        refreshAll()
+    }
+
+    override fun onDestroy() {
+        ttsChecker?.shutdown()
+        super.onDestroy()
+    }
+
+    private fun refreshAll() {
+        nextText.text = prefs.nextInfo
+        refreshStatus()
+        refreshCalendars()
+        refreshUpcoming()
+    }
+
+    // ---------------- izin ----------------
+    private fun requestBasicPermissions() {
+        val perms = mutableListOf(Manifest.permission.READ_CALENDAR)
+        if (Build.VERSION.SDK_INT >= 33) perms += Manifest.permission.POST_NOTIFICATIONS
+        requestPermissions(perms.toTypedArray(), 1)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        Scheduler.reschedule(this)
+        refreshAll()
+    }
+
+    private fun refreshStatus() {
+        statusBox.removeAllViews()
+        statusBox.addView(Ui.title(this, "Checklist"))
+
+        val nm = getSystemService(NotificationManager::class.java)
+        val am = getSystemService(AlarmManager::class.java)
+        val pm = getSystemService(PowerManager::class.java)
+
+        val notifOk = nm.areNotificationsEnabled() && (Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+
+        row("Akses kalender", CalendarRepo.hasPermission(this)) { requestBasicPermissions() }
+        row("Notifikasi", notifOk) {
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestBasicPermissions()
+            } else {
+                startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+            }
+        }
+        row("Layar penuh saat terkunci", Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent()) {
+            if (Build.VERSION.SDK_INT >= 34) open(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, true)
+        }
+        row("Alarm tepat waktu", Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
+            if (Build.VERSION.SDK_INT >= 31) open(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, true)
+        }
+        row("Bebas optimasi baterai", pm.isIgnoringBatteryOptimizations(packageName)) {
+            open(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, true)
+        }
+        val ttsOk = ttsIndonesiaOk
+        row(if (ttsOk == null) "Suara Bahasa Indonesia (mengecek…)" else "Suara Bahasa Indonesia", ttsOk != false) {
+            try { startActivity(Intent("com.android.settings.TTS_SETTINGS")) }
+            catch (_: Exception) { startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)) }
+        }
+    }
+
+    private fun row(label: String, ok: Boolean, fix: () -> Unit) {
+        val t = Ui.text(this, (if (ok) "✓   " else "○   ") + label + if (ok) "" else "  ·  ketuk untuk atur", 15f,
+            if (ok) C.OK else C.BAD, bold = !ok)
+        t.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6))
+        if (!ok) t.setOnClickListener {
+            try { fix() } catch (e: Exception) { toast("Tidak bisa membuka pengaturan: ${e.message}") }
+        }
+        statusBox.addView(t)
+    }
+
+    private fun open(action: String, withPackage: Boolean) {
+        val i = Intent(action)
+        if (withPackage) i.data = Uri.parse("package:$packageName")
+        startActivity(i)
+    }
+
+    // ---------------- kalender ----------------
+    private fun refreshCalendars() {
+        calBox.removeAllViews()
+        calChecks.clear()
+        calBox.addView(Ui.title(this, "Kalender yang dipantau"))
+        val cals = CalendarRepo.calendars(this)
+        if (cals.isEmpty()) {
+            calBox.addView(Ui.text(this, "Belum ada kalender terbaca. Beri izin kalender dan pastikan akun Google tersinkron.", 14f, grey))
+            return
+        }
+        val chosen = prefs.calendarIds
+        for (c in cals) {
+            val cb = CheckBox(this).apply {
+                text = "${c.name}\n${c.account}" + if (!c.visible) "  (disembunyikan di Google Calendar)" else ""
+                isChecked = chosen.isEmpty() || c.id.toString() in chosen
+                isEnabled = c.visible
+                Ui.tint(this)
+            }
+            calChecks += c.id to cb
+            calBox.addView(cb)
+        }
+    }
+
+    private fun refreshUpcoming() {
+        upcomingBox.removeAllViews()
+        upcomingBox.addView(Ui.title(this, "Akan berbunyi (2 hari ke depan)"))
+        val list = try { Scheduler.candidates(this).take(12) } catch (e: Exception) { emptyList() }
+        if (list.isEmpty()) {
+            upcomingBox.addView(Ui.text(this, "Belum ada.", 14f, grey))
+            return
+        }
+        for (r in list) {
+            val what = when {
+                r.isSnooze -> "tunda"
+                r.lead < 0 -> "seharian"
+                else -> "${r.lead} mnt sebelum"
+            }
+            upcomingBox.addView(Ui.text(this, "${Scheduler.fmt("EEE dd/MM HH:mm", r.triggerAt)}  •  ${r.title}  ($what)", 14f))
+        }
+    }
+
+    // ---------------- aksi ----------------
+    private fun save() {
+        prefs.enabled = swEnabled.isChecked
+        prefs.leadText = edLead.text.toString().ifBlank { "10" }
+        prefs.snoozeMinutes = edSnooze.text.toString().toIntOrNull() ?: 5
+        prefs.ringSeconds = edRing.text.toString().toIntOrNull() ?: 60
+        prefs.useTts = swTts.isChecked
+        prefs.useAlarmTone = swAlarmTone.isChecked
+        prefs.maxVolume = swMaxVol.isChecked
+        prefs.includeAllDay = swAllDay.isChecked
+        if (calChecks.isNotEmpty()) {
+            val checked = calChecks.filter { it.second.isChecked && it.second.isEnabled }.map { it.first.toString() }.toSet()
+            val all = calChecks.filter { it.second.isEnabled }.map { it.first.toString() }.toSet()
+            prefs.calendarIds = if (checked == all) emptySet() else checked
+        }
+        edLead.setText(prefs.leads.joinToString(","))
+        Scheduler.reschedule(this)
+        refreshAll()
+        toast("Tersimpan. Menit sebelum acara: ${prefs.leads.joinToString(", ")}")
+    }
+
+    private fun test() {
+        val now = System.currentTimeMillis()
+        Scheduler.addSnoozes(this, listOf(
+            Reminder(
+                key = "test|$now", triggerAt = now + 10_000, eventId = -1, begin = now + 10 * 60_000L,
+                title = "Tes pengingat", location = "Ruang uji coba", lead = 10, isSnooze = true,
+            )
+        ))
+        Scheduler.reschedule(this)
+        refreshAll()
+        toast("Kunci layar HP sekarang. Dering dalam 10 detik.")
+    }
+
+    // ---------------- widget kecil ----------------
+    private fun switch(parent: LinearLayout, label: String, value: Boolean): Switch = Switch(this).apply {
+        text = label
+        textSize = 15f
+        isChecked = value
+        setPadding(0, Ui.dp(this@MainActivity, 8), 0, Ui.dp(this@MainActivity, 8))
+        Ui.tint(this)
+        parent.addView(this)
+    }
+
+    private fun field(parent: LinearLayout, label: String, value: String, type: Int): EditText {
+        parent.addView(Ui.text(this, label, 13f, grey))
+        return EditText(this).apply {
+            setText(value); inputType = type; textSize = 16f
+            Ui.tint(this)
+            parent.addView(this)
+        }
+    }
+
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+}
