@@ -25,7 +25,9 @@ object Cloud {
     data class Task(
         val id: String, val projectId: String?, val title: String, val notes: String, val status: String,
         val due: String?, val estimateMin: Int?, val position: Double, val createdAt: Long,
+        val priority: Int?,
     )
+    data class Subtask(val id: String, val taskId: String, val title: String, val done: Boolean, val position: Double, val createdAt: Long)
     data class Block(
         val id: String, val taskId: String?, val title: String?, val start: String, val end: String,
         val startTs: Long, val endTs: Long, val ring: Boolean, val ringLeadMin: Int,
@@ -108,12 +110,17 @@ object Cloud {
 
     private fun file(ctx: Context) = File(ctx.filesDir, "cloud.json")
 
+    private val TABLES = listOf("projects", "tasks", "subtasks", "blocks")
+
+    private fun empty() = JSONObject().put("rev", 0).apply { for (t in TABLES) put(t, JSONObject()) }
+
     private fun load(ctx: Context): JSONObject = synchronized(lock) {
         val f = file(ctx)
-        if (!f.exists()) return JSONObject().put("rev", 0).put("projects", JSONObject()).put("tasks", JSONObject()).put("blocks", JSONObject())
-        try { JSONObject(f.readText()) } catch (_: Exception) {
-            JSONObject().put("rev", 0).put("projects", JSONObject()).put("tasks", JSONObject()).put("blocks", JSONObject())
-        }
+        if (!f.exists()) return empty()
+        val o = try { JSONObject(f.readText()) } catch (_: Exception) { return empty() }
+        // Cache dari versi lama belum punya tabel subtasks: mulai ulang dari rev 0 supaya semuanya terunduh.
+        if (TABLES.any { !o.has(it) }) return empty()
+        o
     }
 
     private fun save(ctx: Context, o: JSONObject) = synchronized(lock) {
@@ -131,7 +138,7 @@ object Cloud {
         val res = request(ctx, "GET", "/v1/sync?since=${cache.optLong("rev", 0)}") as JSONObject
         synchronized(lock) {
             val cur = load(ctx)
-            for (table in listOf("projects", "tasks", "blocks")) {
+            for (table in TABLES) {
                 val map = cur.getJSONObject(table)
                 val rows = res.optJSONArray(table) ?: JSONArray()
                 for (i in 0 until rows.length()) {
@@ -166,7 +173,16 @@ object Cloud {
                 it.getString("id"), it.str("project_id"), it.getString("title"), it.optString("notes"),
                 it.optString("status", "todo"), it.str("due"), if (it.isNull("estimate_min")) null else it.optInt("estimate_min"),
                 it.optDouble("position", 0.0), it.optLong("created_at"),
+                if (it.isNull("priority")) null else it.optInt("priority").takeIf { p -> p in 1..3 },
             )
+        }.sortedWith(compareBy({ it.position }, { it.createdAt })).toList()
+    }
+
+    fun subtasks(ctx: Context): List<Subtask> {
+        val m = load(ctx).getJSONObject("subtasks")
+        return m.keys().asSequence().map { m.getJSONObject(it) }.map {
+            Subtask(it.getString("id"), it.getString("task_id"), it.getString("title"), it.optBoolean("done"),
+                it.optDouble("position", 0.0), it.optLong("created_at"))
         }.sortedWith(compareBy({ it.position }, { it.createdAt })).toList()
     }
 
@@ -201,6 +217,21 @@ object Cloud {
 
     fun deleteTask(ctx: Context, id: String) {
         request(ctx, "DELETE", "/v1/tasks/$id")
+        sync(ctx)
+    }
+
+    fun createSubtask(ctx: Context, taskId: String, title: String) {
+        request(ctx, "POST", "/v1/tasks/$taskId/subtasks", JSONObject().put("title", title).put("position", System.currentTimeMillis() / 1000.0))
+        sync(ctx)
+    }
+
+    fun setSubtaskDone(ctx: Context, id: String, done: Boolean) {
+        request(ctx, "PATCH", "/v1/subtasks/$id", JSONObject().put("done", done))
+        sync(ctx)
+    }
+
+    fun deleteSubtask(ctx: Context, id: String) {
+        request(ctx, "DELETE", "/v1/subtasks/$id")
         sync(ctx)
     }
 

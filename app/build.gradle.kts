@@ -11,8 +11,8 @@ android {
         applicationId = "com.pengingat.jadwal"
         minSdk = 27
         targetSdk = 35
-        versionCode = 9
-        versionName = "2.0"
+        versionCode = 10
+        versionName = "2.1"
     }
 
     // Keystore tetap supaya update APK berikutnya bisa langsung di-install di atas versi lama.

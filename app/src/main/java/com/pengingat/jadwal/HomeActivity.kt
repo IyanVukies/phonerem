@@ -13,6 +13,9 @@ import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
+import android.graphics.Typeface
+import android.widget.CheckBox
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -329,7 +332,11 @@ class HomeActivity : Activity() {
         content.addView(card)
     }
 
+    private val PRIO = mapOf(1 to "Tinggi", 2 to "Sedang", 3 to "Rendah")
+    private fun prioColor(p: Int) = when (p) { 1 -> 0xFFA33A22.toInt(); 2 -> 0xFF7A5C12.toInt(); else -> 0xFF3F6A28.toInt() }
+
     private fun taskRow(t: Cloud.Task, projects: Map<String, Cloud.Project>): View {
+        val subs = Cloud.subtasks(this).filter { it.taskId == t.id }
         val nextBlock = Cloud.blocks(this).filter { it.taskId == t.id && it.endTs * 1000 > System.currentTimeMillis() }.minByOrNull { it.startTs }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -350,13 +357,21 @@ class HomeActivity : Activity() {
             if (t.status == "done") paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
         })
         val sub = SpannableStringBuilder()
+        t.priority?.let { pr ->
+            val s = sub.length
+            sub.append("⚑ ${PRIO[pr]}")
+            sub.setSpan(ForegroundColorSpan(prioColor(pr)), s, sub.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sub.setSpan(StyleSpan(Typeface.BOLD), s, sub.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         t.projectId?.let { projects[it] }?.let { p ->
+            if (sub.isNotEmpty()) sub.append("  ·  ")
             val s = sub.length
             sub.append("● ")
             sub.setSpan(ForegroundColorSpan(parseColor(p.color)), s, s + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             sub.append(p.name)
         }
         fun part(x: String) { if (sub.isNotEmpty()) sub.append("  ·  "); sub.append(x) }
+        if (subs.isNotEmpty()) part("☑ ${subs.count { it.done }}/${subs.size}")
         t.due?.let { part("deadline ${prettyDate(it)}") }
         t.estimateMin?.let { part("$it mnt") }
         nextBlock?.let { part("jadwal ${Scheduler.fmt("EEE HH.mm", it.startTs * 1000)}") }
@@ -399,6 +414,70 @@ class HomeActivity : Activity() {
             projChips += p?.id to c; projRow.addView(c)
         }
         box.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(projRow) })
+
+        // Prioritas
+        var priority = t.priority
+        box.addView(Ui.text(this, "Prioritas", 13f, C.MUTED).apply { setPadding(0, Ui.dp(this@HomeActivity, 10), 0, 0) })
+        val prioRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val prioChips = mutableListOf<Pair<Int?, TextView>>()
+        fun paintPrio() = prioChips.forEach { (v, c) -> styleChip(c, v == priority) }
+        listOf<Int?>(null, 1, 2, 3).forEach { v ->
+            val c = chip(v?.let { PRIO[it]!! } ?: "—", v?.let { prioColor(it) }, v == priority) { priority = v; paintPrio() }
+            prioChips += v to c; prioRow.addView(c)
+        }
+        box.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(prioRow) })
+
+        // Subtask (langsung tersimpan)
+        val subHead = Ui.text(this, "Subtask", 13f, C.MUTED).apply { setPadding(0, Ui.dp(this@HomeActivity, 12), 0, 0) }
+        box.addView(subHead)
+        val subList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(subList)
+        fun paintSubs() {
+            subList.removeAllViews()
+            val list = Cloud.subtasks(this).filter { it.taskId == t.id }
+            subHead.text = if (list.isEmpty()) "Subtask" else "Subtask  ${list.count { it.done }}/${list.size}"
+            for (st in list) subList.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(CheckBox(this@HomeActivity).apply {
+                    text = st.title
+                    textSize = 15f
+                    isChecked = st.done
+                    setTextColor(if (st.done) C.MUTED else C.INK)
+                    if (st.done) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+                    buttonTintList = android.content.res.ColorStateList.valueOf(0xFF55803A.toInt())
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    setOnCheckedChangeListener { _, on -> act({ Cloud.setSubtaskDone(this@HomeActivity, st.id, on) }) { paintSubs() } }
+                })
+                addView(TextView(this@HomeActivity).apply {
+                    text = "✕"
+                    textSize = 16f
+                    setTextColor(C.MUTED)
+                    contentDescription = "Hapus subtask ${st.title}"
+                    val pd = Ui.dp(this@HomeActivity, 12)
+                    setPadding(pd, pd / 2, pd / 2, pd / 2)
+                    setOnClickListener { act({ Cloud.deleteSubtask(this@HomeActivity, st.id) }) { paintSubs() } }
+                })
+            })
+        }
+        paintSubs()
+        val subRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val subInput = EditText(this).apply {
+            hint = "Tambah subtask…"
+            textSize = 15f
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            Ui.tint(this)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val addSub = {
+            val v = subInput.text.toString().trim()
+            if (v.isNotEmpty()) { subInput.setText(""); act({ Cloud.createSubtask(this, t.id, v) }) { paintSubs() } }
+        }
+        subInput.setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_DONE) { addSub(); true } else false }
+        subRow.addView(subInput)
+        subRow.addView(smallButton("Tambah") { addSub() })
+        box.addView(subRow)
 
         // Deadline + estimasi
         var due = t.due
@@ -450,6 +529,7 @@ class HomeActivity : Activity() {
                 val newTitle = title.text.toString().trim()
                 if (newTitle.isNotEmpty() && newTitle != t.title) ch.put("title", newTitle)
                 if (status != t.status) ch.put("status", status)
+                if (priority != t.priority) ch.put("priority", priority ?: JSONObject.NULL)
                 if (project != t.projectId) ch.put("project_id", project ?: JSONObject.NULL)
                 if (due != t.due) ch.put("due", due ?: JSONObject.NULL)
                 val e = est.text.toString().toIntOrNull()
