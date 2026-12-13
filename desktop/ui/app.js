@@ -3,7 +3,7 @@
    Data datang dari server (api.tegariman.my.id) lewat /v1/sync dan disimpan di localStorage. */
 
 const DEFAULT_SERVER = "https://api.tegariman.my.id";
-const HOUR_PX = 44, DAY_START = 7, DAY_END = 21;
+const HOUR_PX = 44, DAY_START = 0, DAY_END = 24; // grid 24 jam, bisa di-scroll
 const COLORS = ["#D97757", "#6A9BCC", "#55803A", "#B5452E", "#8B6CC1", "#C9A227", "#7A776C"];
 const PRIO = IMPORTANCE; // dari priority.js (kolom priority = Kepentingan)
 const STATUS = [["todo", "Belum"], ["doing", "Sedang jalan"], ["done", "Selesai"]];
@@ -176,11 +176,21 @@ function render(force) {
   UI.pending = false;
   if (openPop) { openPop.remove(); openPop = null; }
   const scroll = document.querySelector(".main")?.scrollTop || 0;
+  const calEl = document.getElementById("cal-scroll");
+  if (calEl) UI.calScroll = calEl.scrollTop;
   const dscroll = document.querySelector(".drawer")?.scrollTop || 0;
   app.replaceChildren(S.token ? shell() : loginView());
   if (S.token && UI.open && S.tasks[UI.open]) app.append(drawer(S.tasks[UI.open]));
   if (UI.modalEl) app.append(UI.modalEl);
   const m = document.querySelector(".main"); if (m) m.scrollTop = scroll;
+  const cal = document.getElementById("cal-scroll");
+  if (cal) {
+    if (UI.calScroll == null) { // pertama kali dibuka: ke jam sekarang - 1 (atau 07.00)
+      const hr = sameDay(mondayOf(new Date()), UI.week) ? Math.max(0, new Date().getHours() - 1) : 7;
+      UI.calScroll = Math.min(hr, 15) * HOUR_PX;
+    }
+    cal.scrollTop = UI.calScroll;
+  }
   const d = document.querySelector(".drawer"); if (d) d.scrollTop = dscroll;
   if (UI.focus) { document.getElementById(UI.focus)?.focus(); UI.focus = null; }
 }
@@ -230,7 +240,7 @@ function sidebar() {
     h("button", { class: "proj", style: { color: "var(--accent-dk)" }, onclick: newProjectModal }, "+ Project baru"),
     pomoCard(),
     h("div", { class: "side-foot" },
-      h("span", {}, `${S.user}${UI.lastSync ? " · " + hm(UI.lastSync) : ""}`),
+      h("span", { title: UI.version ? `Pengingat v${UI.version}` : null }, `${S.user}${UI.lastSync ? " · " + hm(UI.lastSync) : ""}${UI.version ? " · v" + UI.version : ""}`),
       h("button", { class: "btn ghost", style: { height: "30px", padding: "0 8px" }, onclick: () => act(async () => { await api("POST", "/v1/auth/logout"); logoutLocal(); }) }, "Keluar")));
 }
 
@@ -624,8 +634,8 @@ function calendarView() {
       const t = S.tasks[b.task_id];
       if (t && !visible(t)) continue;
       const p = t && S.projects[t.project_id], c = p ? p.color : "#D97757";
-      const top = Math.max(0, ((bs.getHours() * 60 + bs.getMinutes() - DAY_START * 60) / 60) * HOUR_PX);
-      const height = Math.max(22, (((be - bs) / 60e3) / 60) * HOUR_PX - 3);
+      const top = bs < d0 ? 0 : Math.max(0, ((bs.getHours() * 60 + bs.getMinutes() - DAY_START * 60) / 60) * HOUR_PX);
+      const height = Math.min(H - top, Math.max(22, (((be - bs) / 60e3) / 60) * HOUR_PX - 3));
       const el = h("div", { class: "blk" + (height < 50 ? " compact" : ""), draggable: "true", title: `${t ? t.title : b.title || "Blok"} · ${hm(bs)}–${hm(be)}`,
         style: { top: top + "px", height: height + "px", background: mix(c, "#FFFFFF", 0.78), color: mix(c, "#000000", 0.45), opacity: be < now ? 0.55 : 1 },
         ondragstart: (e) => e.dataTransfer.setData("text/plain", "block:" + b.id),
@@ -661,7 +671,7 @@ function calendarView() {
       h("section", { class: "week", "aria-label": "Grid minggu" },
         h("div", { class: "days" }, h("div", { class: "gut" }),
           days.map((d) => h("div", { class: sameDay(d, now) ? "today" : "" }, h("b", {}, HARI[d.getDay()]), " " + d.getDate()))),
-        h("div", { class: "grid" },
+        h("div", { class: "grid", id: "cal-scroll" },
           h("div", { class: "hours", style: { height: H + "px" } },
             [...Array(DAY_END - DAY_START + 1)].map((_, i) => h("span", { style: { top: i * HOUR_PX + "px" } }, `${pad(DAY_START + i)}.00`))),
           days.map(dayCol)),
@@ -812,6 +822,7 @@ async function flushFocus() {
   } finally { flushing = false; }
 }
 
+if (TAURI && window.__TAURI__.app) window.__TAURI__.app.getVersion().then((v) => { UI.version = v; render(); }).catch(() => {});
 if (TAURI) {
   TAURI.invoke("pomo_state").then((p) => { if (p) { UI.pomo = p; render(); } }).catch(() => {});
   window.__TAURI__.event.listen("pomo", (e) => { UI.pomo = e.payload; render(true); flushFocus(); });

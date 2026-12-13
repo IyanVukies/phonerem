@@ -120,7 +120,7 @@ textarea.input { height: 90px; padding: 8px 10px; resize: vertical; }
 .days > div:not(.gut) { flex: 1; text-align: center; }
 .days b { color: var(--ink); }
 .days .today b, .days .today { color: var(--accent-dk); }
-.grid { display: flex; position: relative; }
+.grid { display: flex; position: relative; max-height: calc(100vh - 240px); min-height: 320px; overflow-y: auto; padding-top: 8px; }
 .hours { width: 46px; flex: none; position: relative; font-size: 11px; color: var(--muted); }
 .hours span { position: absolute; transform: translateY(-6px); }
 .day { flex: 1; min-width: 0; position: relative; border-left: 1px solid var(--line);
