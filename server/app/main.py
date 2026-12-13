@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from . import auth, db
 
-app = FastAPI(title="Pengingat Telepon API", version="0.4.0")
+app = FastAPI(title="Pengingat Telepon API", version="0.4.1")
 
 
 class MethodOverride:
@@ -93,7 +93,7 @@ class TaskIn(BaseModel):
     notes: str = Field("", max_length=10_000)
     status: Status = Status.todo
     due: Date | None = None
-    estimate_min: int | None = Field(None, ge=1, le=24 * 60)
+    estimate_min: int | None = Field(60, ge=1, le=24 * 60, description="durasi (menit); task baru default 60")
     # Kepentingan (kolom lama "priority"): 1 tinggi, 2 normal, 3 rendah. Task baru default Normal.
     priority: int | None = Field(2, ge=1, le=3, description="kepentingan: 1 tinggi, 2 normal, 3 rendah")
     # Tingkat kesulitan (bukan durasi): 1 ringan, 2 sedang, 3 berat. Kosong = belum diklasifikasi.

@@ -156,3 +156,8 @@ def test_importance_default_and_complexity(c):
     assert t["complexity"] == 3 and t["priority"] == 1
     assert c.patch(f"/v1/tasks/{t['id']}", json={"complexity": 4}).status_code == 422
     assert c.patch(f"/v1/tasks/{t['id']}", json={"complexity": None}).json()["complexity"] is None
+
+
+def test_new_task_default_duration(c):
+    assert c.post("/v1/tasks", json={"title": "x"}).json()["estimate_min"] == 60
+    assert c.post("/v1/tasks", json={"title": "y", "estimate_min": 30}).json()["estimate_min"] == 30

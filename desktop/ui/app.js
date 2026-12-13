@@ -163,13 +163,14 @@ const visible = (t) => !UI.project || t.project_id === UI.project;
 function render(force) {
   const app = document.getElementById("app");
   const a = document.activeElement;
-  if (UI.resizing) { UI.pending = true; return; }
+  if (UI.resizing || (openPop && !force)) { UI.pending = true; return; }
   if (!force && a && app.contains(a) && ["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName)) {
     // Kolom "+ tambah" yang kosong boleh digambar ulang (fokus dikembalikan); kolom yang sedang diketik ditunda.
     if (a.id && a.tagName === "INPUT" && a.value === "") UI.focus = a.id;
     else if (a.tagName !== "SELECT") { UI.pending = true; return; }
   }
   UI.pending = false;
+  if (openPop) { openPop.remove(); openPop = null; }
   const scroll = document.querySelector(".main")?.scrollTop || 0;
   const dscroll = document.querySelector(".drawer")?.scrollTop || 0;
   app.replaceChildren(S.token ? shell() : loginView());
@@ -303,6 +304,79 @@ function chips(t, nb) {
   return c.length ? h("div", { class: "chips" }, c) : null;
 }
 
+/* ------------------------------------------------------------------ dropdown & kalender custom */
+let openPop = null;
+function closePop() { if (openPop) { openPop.remove(); openPop = null; if (UI.pending) render(); } }
+document.addEventListener("mousedown", (e) => { if (openPop && !openPop.contains(e.target) && !e.target.closest(".pop-trigger")) closePop(); });
+function popOver(wrap, content) {
+  closePop(); openPop = h("div", { class: "pop" }, content); wrap.append(openPop);
+  // rata kanan kalau popover akan keluar dari tepi panel/jendela
+  const box = wrap.closest(".drawer, .modal") || document.body, r = openPop.getBoundingClientRect(), b = box.getBoundingClientRect();
+  if (r.right > Math.min(b.right, window.innerWidth) - 8) { openPop.style.left = "auto"; openPop.style.right = "0"; }
+  return openPop;
+}
+const CHEV = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+const CAL = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>';
+
+/** Dropdown: options [{value,label,color?}], memperbarui dirinya sendiri lalu memanggil onChange(value). */
+function dropdown(options, value, onChange, label) {
+  let cur = options.find((o) => o.value === value) || options[0];
+  const wrap = h("div", { class: "pick" });
+  const face = () => [cur.color ? dot(cur.color) : h("span", { class: "dot", style: { border: "1.5px solid #B8B3A4" } }),
+    h("span", { class: "grow" }, cur.label), h("span", { class: "chev", svg: CHEV })];
+  const btn = h("button", { type: "button", class: "input pick-btn pop-trigger", "aria-haspopup": "listbox", "aria-label": label,
+    onclick: () => {
+      if (openPop && openPop.parentElement === wrap) { closePop(); return; }
+      popOver(wrap, h("div", { class: "menu", role: "listbox" }, options.map((o) =>
+        h("button", { type: "button", class: "menu-item" + (o.value === cur.value ? " on" : ""), role: "option", "aria-selected": o.value === cur.value ? "true" : "false",
+          onclick: () => { closePop(); if (o.value === cur.value) return; cur = o; btn.replaceChildren(...face()); onChange(o.value); } },
+          o.color ? dot(o.color) : h("span", { class: "dot", style: { border: "1.5px solid #B8B3A4" } }), h("span", { class: "grow" }, o.label), o.value === cur.value ? "✓" : null))));
+    } }, face());
+  wrap.append(btn);
+  return wrap;
+}
+
+/** Kalender: value "YYYY-MM-DD" atau null. onPick(iso|null). opts: { clear, placeholder, label } */
+function datePicker(value, onPick, opts = {}) {
+  let cur = value;
+  const wrap = h("div", { class: "pick" });
+  const fmtLong = (iso) => { const [y, m, d] = iso.split("-").map(Number); const x = new Date(y, m - 1, d); return `${HARI[x.getDay()]}, ${d} ${BULAN[m - 1]} ${y}`; };
+  const face = () => [h("span", { class: "chev", svg: CAL }), h("span", { class: "grow" + (cur ? "" : " muted") }, cur ? fmtLong(cur) : (opts.placeholder || "Pilih tanggal"))];
+  const pick = (iso) => { closePop(); cur = iso; btn.replaceChildren(...face()); onPick(iso); };
+  let month;
+  const draw = (pop) => {
+    const first = new Date(month.getFullYear(), month.getMonth(), 1), today = isoDate(new Date());
+    const lead = (first.getDay() + 6) % 7, days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+    const cells = [];
+    for (let i = 0; i < lead; i++) cells.push(h("span"));
+    for (let d = 1; d <= days; d++) {
+      const iso = isoDate(new Date(month.getFullYear(), month.getMonth(), d));
+      cells.push(h("button", { type: "button", class: "day-c" + (iso === cur ? " on" : "") + (iso === today ? " today" : "") + (iso < today ? " past" : ""),
+        "aria-label": fmtLong(iso), onclick: () => pick(iso) }, String(d)));
+    }
+    const nav = (n) => () => { month = new Date(month.getFullYear(), month.getMonth() + n, 1); draw(pop); };
+    pop.replaceChildren(h("div", { class: "cal" },
+      h("div", { class: "cal-h" }, h("button", { type: "button", class: "x", "aria-label": "Bulan sebelumnya", onclick: nav(-1) }, "‹"),
+        h("b", {}, `${BULAN_L[month.getMonth()]} ${month.getFullYear()}`),
+        h("button", { type: "button", class: "x", "aria-label": "Bulan berikutnya", onclick: nav(1) }, "›")),
+      h("div", { class: "cal-g" }, ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"].map((w) => h("span", { class: "wd" }, w)), cells),
+      h("div", { class: "cal-f" },
+        h("button", { type: "button", class: "chip-btn", onclick: () => pick(isoDate(new Date())) }, "Hari ini"),
+        h("button", { type: "button", class: "chip-btn", onclick: () => pick(isoDate(addDays(new Date(), 1))) }, "Besok"),
+        h("button", { type: "button", class: "chip-btn", onclick: () => pick(isoDate(addDays(new Date(), 7))) }, "+1 minggu"),
+        opts.clear && cur ? h("button", { type: "button", class: "chip-btn", style: { marginLeft: "auto" }, onclick: () => pick(null) }, "Hapus") : null)));
+  };
+  const btn = h("button", { type: "button", class: "input pick-btn pop-trigger", "aria-haspopup": "dialog", "aria-label": opts.label || "Pilih tanggal",
+    onclick: () => {
+      if (openPop && openPop.parentElement === wrap) { closePop(); return; }
+      const base = cur ? cur.split("-").map(Number) : null;
+      month = base ? new Date(base[0], base[1] - 1, 1) : new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+      const inner = h("div"); draw(inner); popOver(wrap, inner);
+    } }, face());
+  wrap.append(btn);
+  return wrap;
+}
+
 /* ------------------------------------------------------------------ panel detail task */
 function drawer(t) {
   const close = () => { UI.open = null; UI.confirmDelete = null; render(true); };
@@ -313,17 +387,19 @@ function drawer(t) {
   const upcoming = blocks.filter((b) => b.end_ts * 1000 > Date.now());
 
   const next = new Date(); next.setMinutes(0, 0, 0); next.setHours(next.getHours() + 1);
-  const dateIn = h("input", { class: "input", value: dmy(next), placeholder: "dd/mm/yyyy", inputmode: "numeric", "aria-label": "Tanggal (dd/mm/yyyy)" });
+  let schedDate = isoDate(next);
+  const dateIn = datePicker(schedDate, (iso) => { schedDate = iso || isoDate(next); }, { label: "Tanggal sesi" });
   const timeIn = h("input", { class: "input", value: `${pad(next.getHours())}:00`, placeholder: "hh:mm", inputmode: "numeric", "aria-label": "Jam mulai (hh:mm)" });
   const schedule = () => {
-    const r = parseTyped(dateIn.value, timeIn.value);
+    const [yy, mm, dd] = schedDate.split("-");
+    const r = parseTyped(`${dd}/${mm}/${yy}`, timeIn.value);
     if (r.error) { toast(r.error); return; }
     if (r.date <= new Date()) { toast("Waktu itu sudah lewat."); return; }
     const m = t.estimate_min || 60;
     document.activeElement?.blur();
     act(() => api("POST", "/v1/blocks", { task_id: t.id, start: iso(r.date), end: iso(new Date(r.date.getTime() + m * 60e3)), ring: true, ring_lead_min: 10 }));
   };
-  for (const x of [dateIn, timeIn]) x.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); schedule(); } });
+  for (const x of [timeIn]) x.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); schedule(); } });
 
   const panel = h("aside", { class: "drawer", role: "dialog", "aria-label": "Detail task", onclick: (e) => e.stopPropagation() },
     h("div", { class: "drawer-h" },
@@ -333,18 +409,9 @@ function drawer(t) {
     h("div", { class: "seg", role: "group", "aria-label": "Status" },
       STATUS.map(([st, label]) => h("button", { class: t.status === st ? "on" : "", onclick: () => patch({ status: st }) }, label))),
     h("div", { class: "grid2" },
-      field("Project", h("select", { class: "input", onchange: (e) => patch({ project_id: e.target.value || null }) },
-        h("option", { value: "" }, "Tanpa project"),
-        projects().map((p) => h("option", { value: p.id, selected: p.id === t.project_id ? "selected" : null }, p.name)))),
-      field("Deadline · dd/mm/yyyy", h("input", { class: "input", value: t.due ? t.due.split("-").reverse().join("/") : "", placeholder: "dd/mm/yyyy", inputmode: "numeric",
-        onchange: (e) => {
-          const v = e.target.value.trim();
-          if (!v) { patch({ due: null }); return; }
-          const r = parseTyped(v, "00:00");
-          if (r.error) { toast(r.error); e.target.value = t.due ? t.due.split("-").reverse().join("/") : ""; return; }
-          patch({ due: isoDate(r.date) });
-        } })),
-      field("Durasi (mnt) · = panjang blok", h("input", { class: "input", type: "number", min: "1", value: t.estimate_min || "",
+      h("div", { class: "field" }, h("span", {}, "Project"), dropdown(projOptions(), t.project_id || "", (v) => patch({ project_id: v || null }), "Project")),
+      h("div", { class: "field" }, h("span", {}, "Deadline"), datePicker(t.due || null, (iso) => patch({ due: iso }), { clear: true, placeholder: "Belum ada", label: "Deadline" })),
+      field("Durasi (mnt) · = panjang blok", h("input", { class: "input", type: "number", min: "1", step: "15", value: t.estimate_min || 60,
         onchange: (e) => patch({ estimate_min: e.target.value ? Number(e.target.value) : null }) }))),
 
     h("div", { class: "field" }, h("span", {}, "Kepentingan"),
@@ -383,7 +450,7 @@ function drawer(t) {
           h("button", { class: "x", "aria-label": "Hapus jadwal", onclick: () => act(() => api("DELETE", "/v1/blocks/" + b.id)) }, "✕"));
       }) : h("div", { class: "sess-empty" }, "Isi tanggal dan jam di bawah, atau tarik task ini ke Calendar."),
       h("div", { class: "row", style: { alignItems: "flex-end" } },
-        h("label", { class: "field grow" }, h("span", {}, upcoming.length ? "Tambah sesi · dd/mm/yyyy" : "Tanggal · dd/mm/yyyy"), dateIn),
+        h("label", { class: "field grow" }, h("span", {}, upcoming.length ? "Tambah sesi" : "Tanggal"), dateIn),
         h("label", { class: "field", style: { width: "96px" } }, h("span", {}, "Jam · hh:mm"), timeIn),
         h("button", { class: upcoming.length ? "btn" : "btn primary", onclick: schedule }, upcoming.length ? "+ Sesi" : "Jadwalkan"))),
 
@@ -421,6 +488,7 @@ const allBlocks = () => Object.values(S.blocks);
 function icLabel(t) { const q = Prio.icQuadrant(t); return q === "unclassified" ? "Unclassified" : IC_QUADS[q].title; }
 function eisLabel(t) { const q = Prio.eisQuadrant(t, allBlocks()); return q === "nodeadline" ? "Belum ada deadline" : EIS_QUADS[q].title; }
 
+function projOptions() { return [{ value: "", label: "Tanpa project" }, ...projects().map((p) => ({ value: p.id, label: p.name, color: safeColor(p.color) }))]; }
 function setDue(t, d) { t.due = isoDate(d); act(() => api("PATCH", "/v1/tasks/" + t.id, { due: t.due })); }
 function endOfWeek() { const d = new Date(); const n = (7 - d.getDay()) % 7 || 7; return addDays(d, n); }
 
@@ -599,12 +667,12 @@ function calendarView() {
 
 function quickScheduleModal(start) {
   const title = h("input", { class: "input", id: "qs-title", placeholder: "Mis. Revisi Bab 3" });
-  const proj = h("select", { class: "input" }, h("option", { value: "" }, "Tanpa project"),
-    projects().map((p) => h("option", { value: p.id, selected: p.id === UI.project ? "selected" : null }, p.name)));
+  let projVal = UI.project || "";
+  const proj = dropdown(projOptions(), projVal, (v) => { projVal = v; }, "Project");
   const close = () => { UI.modalEl = null; render(true); };
   const create = () => {
     const t = title.value.trim(); if (!t) { toast("Isi judul task."); return; }
-    const m = 60, pid = proj.value || undefined; close();
+    const m = 60, pid = projVal || undefined; close();
     act(async () => {
       const task = await api("POST", "/v1/tasks", { title: t, status: "todo", project_id: pid, estimate_min: m, position: Date.now() / 1000 });
       await api("POST", "/v1/blocks", { task_id: task.id, start: iso(start), end: iso(new Date(start.getTime() + m * 60e3)), ring: true, ring_lead_min: 10 });
@@ -679,6 +747,7 @@ document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n" && S.token) {
     e.preventDefault(); UI.view = "projects"; UI.focus = "quick-todo"; render(true);
   } else if (e.key === "Escape") {
+    if (openPop) { closePop(); return; }
     if (UI.modalEl) { UI.modalEl = null; render(true); } else if (UI.open) { UI.open = null; render(true); }
   }
 });
