@@ -37,6 +37,27 @@ function when(d) {
 const openMain = () => T && T.invoke("open_main");
 
 let pomo = null;
+
+/* Baris Daily Life di bawah widget: +1 teguk, urungkan, Sleep/Wake. Aksinya dijalankan jendela utama
+   (lewat event), supaya hanya ada satu penulis data dan antrean offline tetap satu. */
+const daily = (kind) => window.__TAURI__ && window.__TAURI__.event.emit("daily-action", kind);
+const SV = (d) => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+function dailyBar(S) {
+  const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+  const rows = Object.values(S.hydration || {}).filter((r) => r.ts * 1000 >= d0.getTime());
+  const sips = rows.reduce((a, r) => a + r.sips, 0), ml = rows.reduce((a, r) => a + r.sips * r.ml_per_sip, 0);
+  const tgt = Number(S.prefs && S.prefs["hydration.target_ml"] && S.prefs["hydration.target_ml"].value) || 2000;
+  const asleep = Object.values(S.sleep || {}).find((r) => r.wake_ts == null);
+  return h("div", { class: "w-d" },
+    h("span", { class: "w-di", svg: SV('<path d="M12 3c3 4 6 7 6 11a6 6 0 0 1-12 0c0-4 3-7 6-11z"/>') }),
+    h("span", { title: `≈ ${ml} / ${tgt} ml` }, h("b", {}, String(sips)), ml >= tgt ? " ✓" : ""),
+    h("div", { class: "w-dbar", "aria-hidden": "true" }, h("i", { style: { width: `${Math.min(100, Math.round((ml / tgt) * 100))}%` } })),
+    h("button", { class: "w-btn", title: "+1 teguk", "aria-label": "Tambah satu teguk", onclick: () => daily("sip") }, "+1"),
+    h("button", { class: "w-x", title: "Urungkan teguk terakhir", "aria-label": "Urungkan teguk terakhir", disabled: !sips || null, onclick: () => daily("undo") }, "↶"),
+    h("div", { class: "sp" }),
+    h("span", { class: "w-di", svg: SV('<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>') }),
+    h("button", { class: "w-btn" + (asleep ? " on" : ""), title: asleep ? "Akhiri sesi tidur" : "Mulai sesi tidur", onclick: () => daily("sleep") }, asleep ? "Wake" : "Sleep"));
+}
 const mmss = (ms) => { const x = Math.max(0, Math.round(ms / 1000)); return `${pad(Math.floor(x / 60))}:${pad(x % 60)}`; };
 const PLABEL = { focus: "FOKUS 🍅", break: "ISTIRAHAT", long: "ISTIRAHAT PANJANG" };
 
@@ -57,7 +78,8 @@ function renderPomo(S) {
       h("button", { class: "w-btn", onclick: () => T && T.invoke(pomo.paused_left_ms ? "pomo_resume" : "pomo_pause") }, pomo.paused_left_ms ? "Lanjut" : "Jeda"),
       h("button", { class: "w-btn", onclick: () => T && T.invoke("pomo_skip") }, "Lewati"),
       h("button", { class: "w-btn", onclick: () => T && T.invoke("pomo_stop") }, "Berhenti"),
-      h("span", { style: { marginLeft: "auto", alignSelf: "center" } }, "🍅".repeat(Math.min(pomo.done, 6)))));
+      h("span", { style: { marginLeft: "auto", alignSelf: "center" } }, "🍅".repeat(Math.min(pomo.done, 6)))),
+    dailyBar(S));
 }
 
 function render() {
@@ -92,6 +114,7 @@ function render() {
       return h("div", {}, h("b", {}, hm(new Date(b.start_ts * 1000))), h("span", {}, tt ? tt.title : b.title || "Blok waktu"));
     })));
   }
+  if (S.token) kids.push(dailyBar(S));
   document.getElementById("w").replaceChildren(...kids);
 }
 window.addEventListener("storage", render);

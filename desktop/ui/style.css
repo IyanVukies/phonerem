@@ -346,3 +346,18 @@ textarea.input { height: 90px; padding: 8px 10px; resize: vertical; }
 .segc button.on { background: #fff; color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
 @media (prefers-reduced-motion: reduce) { .switch, .switch i, .act-bar i { transition: none; } }
 .daily:has(.dl-panel) .act-bar, .daily:has(.dl-panel) .act-bar-sp { width: 72px; }
+.btn.dark { background: var(--ink); border-color: var(--ink); color: #FAF9F5; font-weight: 600; min-width: 84px; }
+.btn.dark:hover { background: #2B2A27; }
+.dl-bars { display: flex; gap: 2px; }
+.dl-bar { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); }
+.dl-bar-box { height: 52px; width: 100%; display: flex; align-items: flex-end; justify-content: center; }
+.dl-bar-box i { width: 14px; border-radius: 4px; display: block; }
+.dl-bar:last-child { color: var(--ink); font-weight: 600; }
+.dl-time { display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: 13px; }
+.dl-time > .muted:first-child { width: 52px; }
+.dl-add { display: flex; gap: 6px; align-items: center; padding-top: 8px; flex-wrap: wrap; }
+.dl-add .input { height: 32px; }
+.dl-add input[type=date] { width: 140px; }
+.btn.muted-btn { color: var(--muted); }
+.btn.danger-txt { color: var(--bad); }
+.dl-panel { overflow-y: auto; max-height: 100vh; position: sticky; top: 0; box-sizing: border-box; }

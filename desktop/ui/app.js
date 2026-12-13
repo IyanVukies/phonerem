@@ -11,14 +11,15 @@ const HARI = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
 const HARI_L = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 const BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 const BULAN_L = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
-const TABLES = ["projects", "tasks", "subtasks", "blocks", "focus"];
+const TABLES = ["projects", "tasks", "subtasks", "blocks", "focus", "hydration", "sleep", "prefs"];
 
-const EMPTY = { schema: 3, server: DEFAULT_SERVER, token: "", user: "", rev: 0, projects: {}, tasks: {}, subtasks: {}, blocks: {}, focus: {}, focusQueue: [] };
+const EMPTY = { schema: 4, server: DEFAULT_SERVER, token: "", user: "", rev: 0, projects: {}, tasks: {}, subtasks: {}, blocks: {}, focus: {}, focusQueue: [],
+  hydration: {}, sleep: {}, prefs: {}, dlQueue: [] };
 let S = Object.assign({}, EMPTY, safeParse(localStorage.getItem("pengingat")));
 // Naikkan angka ini kalau server menambah kolom: cache lokal dibuang dan semua data diunduh ulang,
 // supaya PC tidak menampilkan nilai yang tidak pernah tersimpan di server.
-const DATA_SCHEMA = 3; // 3 = tabel focus (pomodoro, server 0.6+)
-if (S.schema !== DATA_SCHEMA) { S = Object.assign({}, EMPTY, { server: S.server, user: S.user, token: S.token, schema: DATA_SCHEMA, focusQueue: S.focusQueue || [] }); }
+const DATA_SCHEMA = 4; // 3 = tabel focus (server 0.6+), 4 = hydration, sleep, prefs (server 0.7+)
+if (S.schema !== DATA_SCHEMA) { S = Object.assign({}, EMPTY, { server: S.server, user: S.user, token: S.token, schema: DATA_SCHEMA, focusQueue: S.focusQueue || [], dlQueue: S.dlQueue || [] }); }
 const UI = { pmode: localStorage.getItem("pmode") || "board", pa: localStorage.getItem("pa") || "ic", view: "projects", project: null, open: null, week: mondayOf(new Date()), lastSync: null,
   focus: null, pending: false, modalEl: null, confirmDelete: null };
 
@@ -135,7 +136,7 @@ function sync() {
     if (!S.token) return;
     try {
       const r = await api("GET", "/v1/sync?since=" + S.rev);
-      for (const t of TABLES) for (const row of r[t] || []) { if (row.deleted) delete S[t][row.id]; else S[t][row.id] = row; }
+      for (const t of TABLES) for (const row of r[t] || []) { S[t] = S[t] || {}; if (row.deleted) delete S[t][row.id]; else S[t][row.id] = row; }
       S.rev = r.rev; UI.lastSync = new Date(); save(); pushAlarms();
     } catch (e) { toast(e.message); }
     render();
@@ -930,8 +931,230 @@ function dailyView() {
     h("div", { class: "daily-rows" },
       h("div", { class: "head" }, h("h1", { style: { flex: "0 0 auto" } }, "Daily Life"),
         h("span", { class: "muted", style: { fontSize: "14px" } }, `${HARI_L[now.getDay()]}, ${now.getDate()} ${BULAN_L[now.getMonth()]}`)),
-      h("div", { class: "act-list" }, focusRow())),
-    UI.dailyPanel === "focus" ? focusPanel() : null);
+      h("div", { class: "act-list" }, hydRow(), sleepRow(), focusRow())),
+    UI.dailyPanel === "hyd" ? hydPanel() : UI.dailyPanel === "sleep" ? sleepPanel() : UI.dailyPanel === "focus" ? focusPanel() : null);
+}
+
+/* ------------------------------------------------------------------ Daily Life: data hidrasi & tidur
+   Dicatat langsung di layar (optimistis), lalu dikirim ke server lewat antrean S.dlQueue
+   supaya tetap aman saat offline dan tidak dobel (setiap catatan punya id sendiri). */
+const uid = (p) => `${p}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+const nowS = () => Math.floor(Date.now() / 1000);
+const pref = (k, d) => { const v = Number(S.prefs && S.prefs[k] && S.prefs[k].value); return v > 0 ? v : d; };
+const mlPerSip = () => pref("hydration.ml_per_sip", 20);
+const targetMl = () => pref("hydration.target_ml", 2000);
+const dayStart = (d = new Date()) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+const fmtDur = (sec) => { const m = Math.max(0, Math.round(sec / 60)); return `${Math.floor(m / 60)} j ${pad(m % 60)} m`; };
+
+function dlQueue(op) { S.dlQueue = [...(S.dlQueue || []), op]; save(); flushDaily(); }
+let dlFlushing = false;
+async function flushDaily() {
+  if (!S.token || dlFlushing) return;
+  dlFlushing = true;
+  let sent = false;
+  try {
+    while ((S.dlQueue || []).length) {
+      const op = S.dlQueue[0];
+      try {
+        if (op.op === "hyd_add") await api("POST", "/v1/hydration", op.body);
+        else if (op.op === "hyd_del") await api("DELETE", "/v1/hydration/" + op.id).catch((e) => { if (!/tidak ditemukan/.test(e.message)) throw e; });
+        else if (op.op === "sleep_start") {
+          const row = await api("POST", "/v1/sleep/start", op.body);
+          if (row.id !== op.body.id) { // perangkat lain sudah menekan Sleep: pakai sesi itu
+            delete S.sleep[op.body.id]; S.sleep[row.id] = row;
+            for (const q of S.dlQueue) if (q.id === op.body.id) q.id = row.id;
+          }
+        } else if (op.op === "sleep_wake") await api("POST", `/v1/sleep/${op.id}/wake`, { ts: op.ts });
+        else if (op.op === "sleep_patch") await api("PATCH", "/v1/sleep/" + op.id, op.body);
+        else if (op.op === "sleep_manual") await api("POST", "/v1/sleep", op.body);
+        else if (op.op === "sleep_del") await api("DELETE", "/v1/sleep/" + op.id);
+        else if (op.op === "pref") await api("PUT", "/v1/prefs/" + op.key, { value: op.value });
+      } catch (e) {
+        if (/menghubungi server/.test(e.message)) break; // offline: coba lagi nanti
+        if (e.message === "Not Found") { // server lama (< 0.7) belum punya fitur ini: simpan dulu, kirim setelah server diperbarui
+          if (!UI.dlOldServer) { UI.dlOldServer = true; toast("Server belum diperbarui ke 0.7 — catatan Daily Life disimpan dulu di PC."); }
+          break;
+        }
+        toast(e.message); // ditolak server (mis. waktu tidak valid): buang supaya antrean tidak macet
+      }
+      S.dlQueue.shift(); save(); sent = true;
+    }
+  } finally { dlFlushing = false; }
+  if (sent) sync();
+}
+
+// --- hidrasi
+function hydToday() {
+  const d0 = dayStart().getTime() / 1000;
+  return Object.values(S.hydration || {}).filter((r) => r.ts >= d0).sort((a, b) => b.ts - a.ts);
+}
+const hydSum = (rows) => ({ sips: rows.reduce((a, r) => a + r.sips, 0), ml: rows.reduce((a, r) => a + r.sips * r.ml_per_sip, 0) });
+function addSip() {
+  const row = { id: uid("pch"), ts: nowS(), sips: 1, ml_per_sip: mlPerSip() };
+  S.hydration[row.id] = row; dlQueue({ op: "hyd_add", body: row }); render(true);
+}
+function removeHyd(ids) {
+  for (const id of ids) {
+    delete S.hydration[id];
+    const i = (S.dlQueue || []).findIndex((q) => q.op === "hyd_add" && q.body.id === id);
+    if (i >= 0) S.dlQueue.splice(i, 1); else S.dlQueue = [...(S.dlQueue || []), { op: "hyd_del", id }];
+  }
+  save(); flushDaily(); render(true);
+}
+function undoSip() { const last = hydToday()[0]; if (last) removeHyd([last.id]); else toast("Belum ada teguk hari ini."); }
+/** Teguk yang berdekatan (≤ 2 menit) digabung jadi satu baris di riwayat. */
+function hydGroups(rows) {
+  const out = [];
+  for (const r of rows) {
+    const g = out[out.length - 1];
+    if (g && g.first - r.ts <= 120) { g.ids.push(r.id); g.sips += r.sips; g.ml += r.sips * r.ml_per_sip; g.first = r.ts; }
+    else out.push({ ts: r.ts, first: r.ts, ids: [r.id], sips: r.sips, ml: r.sips * r.ml_per_sip });
+  }
+  return out;
+}
+
+// --- tidur
+const sleepEff = (r) => [r.actual_sleep_ts ?? r.sleep_ts, r.actual_wake_ts ?? r.wake_ts];
+const activeSleep = () => Object.values(S.sleep || {}).find((r) => r.wake_ts == null);
+const doneSleeps = () => Object.values(S.sleep || {}).filter((r) => r.wake_ts != null).sort((a, b) => sleepEff(b)[1] - sleepEff(a)[1]);
+function sleepToggle() {
+  const a = activeSleep();
+  if (a) {
+    const ts = nowS();
+    if (ts <= sleepEff(a)[0]) { toast("Waktu bangun harus setelah waktu tidur."); return; }
+    a.wake_ts = ts; dlQueue({ op: "sleep_wake", id: a.id, ts });
+    toast(`Tidur tercatat · ${fmtDur(ts - sleepEff(a)[0])}`);
+  } else {
+    const row = { id: uid("pcs"), sleep_ts: nowS(), wake_ts: null, actual_sleep_ts: null, actual_wake_ts: null, source: "button" };
+    S.sleep[row.id] = row; dlQueue({ op: "sleep_start", body: { id: row.id, ts: row.sleep_ts } });
+  }
+  render(true);
+}
+/** Jam "hh:mm" → timestamp terdekat dengan acuan (bisa melewati tengah malam). */
+function nearTs(refTs, hhmm) {
+  const m = /^(\d{1,2})[.:](\d{2})$/.exec((hhmm || "").trim()); if (!m || +m[1] > 23 || +m[2] > 59) return null;
+  const d = new Date(refTs * 1000); d.setHours(+m[1], +m[2], 0, 0);
+  let ts = Math.floor(d.getTime() / 1000);
+  if (ts - refTs > 12 * 3600) ts -= 86400; else if (refTs - ts > 12 * 3600) ts += 86400;
+  return ts;
+}
+function patchSleep(r, field, hhmm) {
+  const ref = field === "actual_sleep_ts" ? r.sleep_ts : r.wake_ts;
+  const ts = hhmm === null ? null : nearTs(ref, hhmm);
+  if (hhmm !== null && ts == null) { toast("Format jam hh:mm, mis. 23:30"); return; }
+  const next = Object.assign({}, r, { [field]: ts }), [s, w] = sleepEff(next);
+  if (w != null && (w <= s || w - s > 86400)) { toast("Waktu bangun harus setelah waktu tidur (maks. 24 jam)."); render(true); return; }
+  S.sleep[r.id] = next; dlQueue({ op: "sleep_patch", id: r.id, body: { [field]: ts } }); render(true);
+}
+function deleteSleep(r) {
+  delete S.sleep[r.id];
+  const pending = (S.dlQueue || []).some((q) => (q.op === "sleep_start" && q.body.id === r.id) || (q.op === "sleep_manual" && q.body.id === r.id));
+  if (pending) S.dlQueue = S.dlQueue.filter((q) => q.id !== r.id && !(q.body && q.body.id === r.id));
+  else S.dlQueue = [...(S.dlQueue || []), { op: "sleep_del", id: r.id }];
+  save(); flushDaily(); render(true);
+}
+const dayName = (ts) => { const d = new Date(ts * 1000); return `${HARI[d.getDay()]} ${d.getDate()}`; };
+
+// --- aksi cepat dari widget / Toki (lewat event Tauri, dijalankan di jendela utama)
+function dailyAction(kind) {
+  if (!S.token) return;
+  if (kind === "sip") addSip();
+  else if (kind === "undo") undoSip();
+  else if (kind === "sleep") sleepToggle();
+}
+if (window.__TAURI__ && window.__TAURI__.event) window.__TAURI__.event.listen("daily-action", (e) => dailyAction(e.payload));
+setInterval(flushDaily, 20_000);
+
+// --- baris & panel
+const ICON_DROP = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c3 4 6 7 6 11a6 6 0 0 1-12 0c0-4 3-7 6-11z"/></svg>';
+const ICON_MOON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>';
+ICON.drop = ICON_DROP; ICON.moon = ICON_MOON;
+
+function hydRow() {
+  const sum = hydSum(hydToday()), tgt = targetMl();
+  return activityRow({ key: "hyd", iconName: "drop", tint: ["#F6E3D9", "#A34A2B"], name: "HYDRATION",
+    primary: `${sum.sips} teguk`, support: `≈ ${sum.ml.toLocaleString("id-ID")} / ${tgt.toLocaleString("id-ID")} ml${sum.ml >= tgt ? " · target tercapai ✓" : ""}`,
+    pct: Math.min(100, Math.round((sum.ml / tgt) * 100)),
+    actions: [h("button", { class: "btn primary", onclick: addSip }, "+1 teguk"),
+      h("button", { class: "btn ghost muted-btn", onclick: undoSip, disabled: !sum.sips }, "Urungkan")] });
+}
+function sleepRow() {
+  const a = activeSleep(), last = doneSleeps()[0];
+  let primary = "—", support = "Belum ada catatan tidur";
+  if (a) { primary = fmtDur(nowS() - sleepEff(a)[0]); support = `Sedang tidur · sejak ${hm(new Date(sleepEff(a)[0] * 1000))}`; }
+  else if (last) { const [s, w] = sleepEff(last); primary = fmtDur(w - s); support = `Tidur ${hm(new Date(s * 1000))} · Bangun ${hm(new Date(w * 1000))}`; }
+  return activityRow({ key: "sleep", iconName: "moon", tint: ["#E3E8EF", "#3E5675"], name: "SLEEP", primary, support, pct: null,
+    actions: [h("button", { class: "btn dark", onclick: sleepToggle }, a ? "Wake" : "Sleep")] });
+}
+function bars(vals, labels, color, dim, fmt) {
+  const max = Math.max(1, ...vals);
+  return h("div", { class: "dl-bars", role: "img", "aria-label": labels.map((l, i) => `${l}: ${fmt(vals[i])}`).join(", ") },
+    vals.map((v, i) => h("div", { class: "dl-bar", title: `${labels[i]} · ${fmt(v)}` },
+      h("div", { class: "dl-bar-box" }, h("i", { style: { height: Math.max(3, Math.round((v / max) * 52)) + "px", background: i === vals.length - 1 ? color : dim } })),
+      h("span", {}, labels[i]))));
+}
+function panelHead(title) {
+  return h("div", { class: "row", style: { justifyContent: "space-between" } }, h("h2", { style: { fontSize: "22px" } }, title),
+    h("button", { class: "x", "aria-label": "Tutup", onclick: () => { UI.dailyPanel = null; render(true); } }, "✕"));
+}
+function hydPanel() {
+  const rows = hydToday(), sum = hydSum(rows), tgt = targetMl();
+  const days = [...Array(7)].map((_, i) => { const d = dayStart(); d.setDate(d.getDate() - (6 - i)); return d; });
+  const perDay = days.map((d) => { const a = d.getTime() / 1000, b = a + 86400;
+    return hydSum(Object.values(S.hydration || {}).filter((r) => r.ts >= a && r.ts < b)).ml; });
+  return h("aside", { class: "dl-panel", "aria-label": "Detail Hydration" }, panelHead("Hydration"),
+    h("div", {}, `${sum.sips} teguk ≈ ${sum.ml.toLocaleString("id-ID")} ml · `, h("span", { class: "muted" }, `${Math.round((sum.ml / tgt) * 100)}% dari ${tgt.toLocaleString("id-ID")} ml`)),
+    h("section", {}, h("h3", { class: "dl-lbl" }, "HARI INI"),
+      rows.length ? hydGroups(rows).map((g) => h("div", { class: "dl-log" },
+        h("span", { class: "muted", style: { width: "52px" } }, hm(new Date(g.ts * 1000))),
+        h("span", { class: "grow" }, `+${g.sips} teguk`), h("span", { class: "muted" }, `≈ ${g.ml} ml`),
+        h("button", { class: "x", style: { width: "24px", height: "22px" }, "aria-label": `Hapus catatan ${hm(new Date(g.ts * 1000))}`, onclick: () => removeHyd(g.ids) }, "✕")))
+        : h("div", { class: "muted", style: { fontSize: "13px" } }, "Belum ada teguk hari ini.")),
+    h("section", {}, h("h3", { class: "dl-lbl" }, "7 HARI · ml"), bars(perDay, days.map((d) => HARI[d.getDay()]), "#D97757", "#EBC9B8", (v) => `${v} ml`)),
+    h("div", { class: "muted", style: { fontSize: "12px", marginTop: "auto" } }, `1 teguk ≈ ${mlPerSip()} ml (estimasi pribadi) · `,
+      h("button", { class: "linkbtn", onclick: () => { UI.view = "settings"; render(true); } }, "ubah di Settings")));
+}
+function timeField(r, field, label, pressedTs) {
+  const val = r[field] != null ? r[field] : field === "actual_sleep_ts" ? r.sleep_ts : r.wake_ts;
+  const edited = r[field] != null;
+  return h("div", { class: "dl-time" },
+    h("span", { class: "muted" }, label),
+    h("input", { class: "input", style: { width: "76px", height: "32px", textAlign: "center" }, value: val != null ? hm(new Date(val * 1000)).replace(".", ":") : "", "aria-label": label,
+      disabled: val == null, onchange: (e) => patchSleep(r, field, e.target.value) }),
+    h("span", { class: "muted", style: { fontSize: "12px" } }, pressedTs != null ? `ditekan ${hm(new Date(pressedTs * 1000))}` : "belum"),
+    edited ? h("button", { class: "linkbtn", style: { fontSize: "12px" }, onclick: () => patchSleep(r, field, null) }, "pakai waktu tombol") : null);
+}
+function sleepPanel() {
+  const a = activeSleep(), done = doneSleeps(), cur = a || done[0];
+  const nights = [...Array(7)].map((_, i) => { const d = dayStart(); d.setDate(d.getDate() - (6 - i)); return d; });
+  const perNight = nights.map((d) => { const a0 = d.getTime() / 1000, b0 = a0 + 86400;
+    return done.filter((r) => { const w = sleepEff(r)[1]; return w >= a0 && w < b0; }).reduce((t, r) => t + (sleepEff(r)[1] - sleepEff(r)[0]) / 3600, 0); });
+  const add = UI.sleepAdd;
+  return h("aside", { class: "dl-panel", "aria-label": "Detail Sleep" }, panelHead("Sleep"),
+    cur ? h("section", {}, h("h3", { class: "dl-lbl" }, a ? "SESI BERJALAN" : "SESI TERAKHIR"),
+      timeField(cur, "actual_sleep_ts", "Tidur", cur.sleep_ts),
+      a ? null : timeField(cur, "actual_wake_ts", "Bangun", cur.wake_ts),
+      a ? null : h("div", { class: "muted", style: { fontSize: "13px", paddingTop: "6px" } }, `Durasi ${fmtDur(sleepEff(cur)[1] - sleepEff(cur)[0])}`))
+      : h("div", { class: "muted", style: { fontSize: "13px" } }, "Tekan Sleep sebelum tidur dan Wake setelah bangun."),
+    h("section", {}, h("h3", { class: "dl-lbl" }, "RIWAYAT"),
+      done.slice(0, 6).map((r) => { const [s, w] = sleepEff(r);
+        return h("div", { class: "dl-log" }, h("span", { class: "grow" }, `${dayName(s)} → ${dayName(w)}`), h("span", {}, fmtDur(w - s)),
+          h("button", { class: "x", style: { width: "24px", height: "22px" }, "aria-label": `Hapus sesi ${dayName(s)}`, onclick: () => deleteSleep(r) }, "✕")); }),
+      add ? h("div", { class: "dl-add" },
+        h("input", { class: "input", id: "sa-date", type: "date", value: isoDate(addDays(new Date(), -1)), "aria-label": "Tanggal tidur" }),
+        h("input", { class: "input", id: "sa-s", placeholder: "23:00", "aria-label": "Jam tidur", style: { width: "70px" } }),
+        h("input", { class: "input", id: "sa-w", placeholder: "06:30", "aria-label": "Jam bangun", style: { width: "70px" } }),
+        h("button", { class: "btn primary", onclick: () => {
+          const v = (id) => document.getElementById(id).value, base = new Date(v("sa-date") + "T12:00:00");
+          const sTs = nearTs(Math.floor(base.getTime() / 1000) + 11 * 3600, v("sa-s")), wTs0 = nearTs(Math.floor(base.getTime() / 1000) + 18 * 3600, v("sa-w"));
+          if (sTs == null || wTs0 == null) { toast("Isi jam tidur & bangun (hh:mm)."); return; }
+          const wTs = wTs0 <= sTs ? wTs0 + 86400 : wTs0;
+          if (wTs - sTs > 86400) { toast("Sesi tidur maksimal 24 jam."); return; }
+          const row = { id: uid("pcm"), sleep_ts: sTs, wake_ts: wTs, actual_sleep_ts: sTs, actual_wake_ts: wTs, source: "manual" };
+          S.sleep[row.id] = row; dlQueue({ op: "sleep_manual", body: { id: row.id, sleep_ts: sTs, wake_ts: wTs } }); UI.sleepAdd = false; render(true);
+        } }, "Simpan"))
+        : h("button", { class: "linkbtn", style: { fontSize: "13px", paddingTop: "8px" }, onclick: () => { UI.sleepAdd = true; render(true); } }, "+ Tambah sesi yang lupa dicatat")),
+    h("section", {}, h("h3", { class: "dl-lbl" }, "7 MALAM · jam"), bars(perNight, nights.map((d) => HARI[d.getDay()]), "#4F6A8A", "#C4CFDC", (v) => `${v.toFixed(1)} jam`)));
 }
 
 /* ------------------------------------------------------------------ Settings */
@@ -951,6 +1174,15 @@ const sw = (on, label, onchange, disabled) => h("button", { class: "switch" + (o
 const segc = (opts, val, onpick, disabled) => h("div", { class: "segc", role: "radiogroup" }, opts.map(([v, label]) =>
   h("button", { class: val === v ? "on" : "", role: "radio", "aria-checked": val === v ? "true" : "false", disabled: !!disabled, onclick: () => onpick(v) }, label)));
 const srow = (title, desc, ctrl) => h("div", { class: "srow" }, h("div", { class: "grow" }, h("div", { class: "srow-t" }, title), desc ? h("div", { class: "srow-d" }, desc) : null), ctrl);
+function prefNum(key, val, lo, hi, unit) {
+  return h("label", { class: "row", style: { gap: "6px", fontSize: "13px", color: "var(--muted)" } },
+    h("input", { class: "input snum", style: { width: "76px" }, type: "number", min: String(lo), max: String(hi), value: String(val), "aria-label": key,
+      onchange: (e) => {
+        const v = Math.round(Number(e.target.value));
+        if (!(v >= lo && v <= hi)) { toast(`Nilai harus ${lo}–${hi}`); render(true); return; }
+        S.prefs[key] = Object.assign({}, S.prefs[key], { id: key, value: String(v) }); dlQueue({ op: "pref", key, value: v }); render(true);
+      } }), unit);
+}
 const sgroup = (name, rows) => h("section", { class: "sgroup" }, h("h2", {}, name), rows);
 function settingsView() {
   if (TAURI && !UI.settings && !UI.settingsLoading) { UI.settingsLoading = true; loadSettings(); }
@@ -984,6 +1216,8 @@ function settingsView() {
     sgroup("DAILY LIFE", [
       srow("Pomodoro", "Fokus · istirahat · istirahat panjang (menit) · setiap … 🍅",
         h("div", { class: "row", style: { gap: "8px" } }, pnum("focus_min", 180), pnum("break_min", 60), pnum("long_min", 90), pnum("every", 12))),
+      srow("1 teguk ≈", "Estimasi pribadi, bukan ukuran pasti. Catatan lama tidak ikut berubah.", prefNum("hydration.ml_per_sip", mlPerSip(), 1, 500, "ml")),
+      srow("Target hidrasi harian", "Preferensi pribadi, bukan rekomendasi medis.", prefNum("hydration.target_ml", targetMl(), 100, 10000, "ml")),
     ]),
     sgroup("ABOUT", [
       srow(`Timeloo untuk Windows${UI.version ? " v" + UI.version : ""}`, `Server ${S.server.replace(/^https?:\/\//, "")} · masuk sebagai ${S.user}`,

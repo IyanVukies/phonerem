@@ -88,6 +88,7 @@ impl Default for Settings {
 }
 
 const WIDGET_W: f64 = 300.0;
+const WIDGET_H: f64 = 276.0; // + baris Daily Life (teguk & tidur)
 const PET_W: f64 = 210.0;
 const PET_H: f64 = 200.0;
 
@@ -230,7 +231,7 @@ fn widget_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
     let fresh = !app.path().app_config_dir().map(|d| d.join(".window-state.json").exists()).unwrap_or(false);
     let w = WebviewWindowBuilder::new(app, "widget", WebviewUrl::App("widget.html".into()))
         .title("Timeloo · Widget")
-        .inner_size(WIDGET_W, 236.0)
+        .inner_size(WIDGET_W, WIDGET_H)
         .resizable(false)
         .decorations(false)
         .transparent(true)
@@ -241,6 +242,8 @@ fn widget_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
         .visible(false)
         .build()
         .ok()?;
+    // ukuran lama dari window-state (236 px) diganti: widget kini lebih tinggi
+    let _ = w.set_size(tauri::LogicalSize::new(WIDGET_W, WIDGET_H));
     if fresh {
         place_widget_default(app, &w);
     }

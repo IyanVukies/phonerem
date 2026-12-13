@@ -6,15 +6,29 @@ Satu sistem, tiga bagian yang saling sinkron:
 
 | Bagian | Versi terbaru | Isi |
 |---|---|---|
-| 🖥️ **PC (Windows)** | **0.7.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
+| 🖥️ **PC (Windows)** | **0.8.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
 | 📱 **HP (Android)** | **2.6** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
-| ☁️ **Server** | **0.6.1** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
+| ☁️ **Server** | **0.7.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
 
 Urutan: terbaru di atas. Semua tanggal 2026.
 
 ---
 
 ## 🖥️ PC (Windows)
+
+### 0.8.0 — 14 Des · Hydration & Sleep (Patch 2)
+- **Hydration** di Daily Life, dicatat per teguk:
+  - Sekali klik **+1 teguk** langsung tercatat, tanpa dialog. Ada tombol **Urungkan**.
+  - Baris menampilkan jumlah teguk, estimasi ml terhadap target, dan progress.
+  - Panel detail berisi riwayat hari ini (teguk berdekatan digabung, bisa dihapus ✕) dan grafik 7 hari.
+- **Sleep** di Daily Life, cukup tombol **Sleep** lalu **Wake**:
+  - Baris menampilkan durasi tidur terakhir, atau "Sedang tidur" kalau sesi masih berjalan.
+  - Panel detail: koreksi waktu **Tidur/Bangun aktual** (jam tombol ditekan tetap disimpan), "pakai waktu tombol", tambah sesi yang lupa dicatat, hapus sesi, dan grafik 7 malam.
+  - Sesi yang melewati tengah malam didukung. Bangun sebelum tidur atau sesi lebih dari 24 jam ditolak.
+- **Widget**: baris baru di bawah berisi jumlah teguk dengan bar mini, **+1**, ↶ urungkan, dan **Sleep/Wake**. Widget sedikit lebih tinggi.
+- **Toki**: tidur selama sesi tidur berjalan. Klik kanan sekarang ada **+1 teguk** dan **Sleep/Wake**.
+- **Settings › Daily Life**: atur "1 teguk ≈ … ml" dan target hidrasi harian. Keduanya ikut sinkron ke HP.
+- Semua catatan tersimpan dulu di PC lalu dikirim ke server, jadi aman saat offline dan tidak dobel.
 
 ### 0.7.0 — 14 Des · Settings & Daily Life (Patch 1)
 - **Daily Life** (menu baru di bawah Calendar): pusat kendali aktivitas harian. Patch ini baru berisi **Focus**:
@@ -172,6 +186,16 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## ☁️ Server
+
+### 0.7.0 — 14 Des · Daily Life
+- **Tabel baru: `hydration`** (teguk + ml per catatan, supaya histori tidak berubah saat ml/teguk diganti).
+  - `POST /v1/hydration` aman dikirim ulang, `DELETE` untuk urungkan.
+- **Tabel baru: `sleep`**:
+  - `POST /v1/sleep/start` dijaga **hanya satu sesi aktif**: kalau HP sudah menekan Sleep, PC mendapat sesi yang sama.
+  - `POST /v1/sleep/{id}/wake` untuk mengakhiri sesi.
+  - `PATCH` untuk koreksi waktu aktual, `POST /v1/sleep` untuk sesi manual, `DELETE` untuk menghapus.
+- **Tabel baru: `prefs`** (ml per teguk, target harian), diatur lewat `PUT /v1/prefs/{key}`.
+- Ketiganya ikut `/v1/sync`. Aplikasi HP lama tetap jalan normal.
 
 ### 0.6.1 — 13 Des
 - Halaman login Claude (OAuth) dan konektor MCP memakai nama dan logo **Timeloo**.
