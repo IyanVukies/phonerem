@@ -241,7 +241,6 @@ function projectsView() {
       h("div", { class: "tabs", role: "group", "aria-label": "Tampilan" }, mode("board", "Board"), mode("summary", "Ringkasan")),
       h("button", { class: "btn primary", onclick: () => { UI.pmode = "board"; UI.focus = "quick-todo"; render(true); } }, "+ Task", h("span", { class: "kbd" }, "Ctrl+N"))),
     UI.pmode === "summary" ? summaryView(list) : [
-      h("p", { class: "sub" }, "Tarik kartu antar kolom untuk ganti status. Klik kartu untuk detail, subtask, dan jadwal."),
       h("div", { class: "board" }, STATUS.map(([st, label]) => column(st, label, list.filter((t) => t.status === st))))]);
 }
 
@@ -411,13 +410,13 @@ function drawer(t) {
     h("div", { class: "grid2" },
       h("div", { class: "field" }, h("span", {}, "Project"), dropdown(projOptions(), t.project_id || "", (v) => patch({ project_id: v || null }), "Project")),
       h("div", { class: "field" }, h("span", {}, "Deadline"), datePicker(t.due || null, (iso) => patch({ due: iso }), { clear: true, placeholder: "Belum ada", label: "Deadline" })),
-      field("Durasi (mnt) · = panjang blok", h("input", { class: "input", type: "number", min: "1", step: "15", value: t.estimate_min || 60,
+      field("Durasi (mnt)", h("input", { class: "input", type: "number", min: "1", step: "15", value: t.estimate_min || 60,
         onchange: (e) => patch({ estimate_min: e.target.value ? Number(e.target.value) : null }) }))),
 
     h("div", { class: "field" }, h("span", {}, "Kepentingan"),
       h("div", { class: "seg3", role: "group", "aria-label": "Kepentingan" },
         [3, 2, 1].map((n) => h("button", { class: Prio.importance(t) === n ? "on" : "", onclick: () => patch({ priority: n }) }, IMPORTANCE[n])))),
-    h("div", { class: "field" }, h("span", {}, "Complexity · seberapa sulit, bukan seberapa lama"),
+    h("div", { class: "field", title: "Tingkat kesulitan, bukan lama pengerjaan" }, h("span", {}, "Complexity"),
       h("div", { class: "seg3", role: "group", "aria-label": "Complexity" },
         [1, 2, 3].map((n) => h("button", { class: t.complexity === n ? "on" : "", title: t.complexity === n ? "Klik lagi untuk mengosongkan" : null,
           onclick: () => patch({ complexity: t.complexity === n ? null : n }) }, COMPLEXITY[n])))),
@@ -448,7 +447,7 @@ function drawer(t) {
             h("div", { class: "sess-s" }, past ? "Sudah lewat"
               : b.ring ? [icon("ring"), `berdering ${hm(new Date(b.start_ts * 1000 - b.ring_lead_min * 60e3))} di HP & PC`] : "tanpa dering")),
           h("button", { class: "x", "aria-label": "Hapus jadwal", onclick: () => act(() => api("DELETE", "/v1/blocks/" + b.id)) }, "✕"));
-      }) : h("div", { class: "sess-empty" }, "Isi tanggal dan jam di bawah, atau tarik task ini ke Calendar."),
+      }) : null,
       h("div", { class: "row", style: { alignItems: "flex-end" } },
         h("label", { class: "field grow" }, h("span", {}, upcoming.length ? "Tambah sesi" : "Tanggal"), dateIn),
         h("label", { class: "field", style: { width: "96px" } }, h("span", {}, "Jam · hh:mm"), timeIn),
@@ -515,17 +514,15 @@ function summaryView(list) {
       h("div", { class: "stat prog-card" },
         h("div", { class: "row", style: { justifyContent: "space-between" } }, h("b", { style: { fontSize: "13px", fontFamily: "var(--sans)" } }, "Progress"), h("span", { class: "muted" }, `${pr.done} dari ${pr.total} task selesai`)),
         h("div", { class: "pbar" }, h("i", { style: { width: pr.pct + "%" } })),
-        h("b", {}, pr.pct + "%"),
-        h("span", { class: "muted", style: { fontSize: "11px" } }, "dihitung per task; subtask tidak ikut dihitung"))),
+        h("b", {}, pr.pct + "%"))),
     h("div", { class: "sum-wrap" },
       h("div", { class: "sum-left" },
         h("section", { class: "panel" },
           h("div", { class: "panel-h" }, h("h3", { class: "red" }, "Lewat deadline"), h("span", { class: "muted" }, String(late.length))),
-          late.length ? late.map((t) => dlRow(t, true)) : h("div", { class: "muted small" }, "Tidak ada. Mantap.")),
+          late.length ? late.map((t) => dlRow(t, true)) : h("div", { class: "muted small" }, "Tidak ada")),
         h("section", { class: "panel" },
           h("div", { class: "panel-h" }, h("h3", {}, "Deadline 7 hari"), h("span", { class: "muted" }, String(soon.length))),
-          soon.length ? soon.map((t) => dlRow(t, false)) : h("div", { class: "muted small" }, "Tidak ada deadline 7 hari ke depan.")),
-        h("div", { class: "muted small", style: { padding: "0 4px" } }, `Semua angka mengikuti filter project di sidebar.${UI.project ? "" : ' Pilih satu project untuk ringkasan khusus project itu.'}`)),
+          soon.length ? soon.map((t) => dlRow(t, false)) : h("div", { class: "muted small" }, "Tidak ada"))),
       h("div", { class: "grow", style: { minWidth: 0 } }, priorityAnalysis(open, blocks, now)))];
 }
 
@@ -549,11 +546,10 @@ function priorityAnalysis(open, blocks, now) {
     const by = (k) => open.filter((t) => Prio.icQuadrant(t) === k).sort(Prio.byImportanceThenDue);
     const un = by("unclassified");
     body = [
-      h("div", { class: "muted small" }, "Kepentingan × tingkat kesulitan (bukan durasi). Penting = Tinggi/Normal · Kompleks = Sedang/Berat · urut: kepentingan, lalu deadline. Task selesai tidak ditampilkan."),
       grid(["Ringan", "Sedang · Berat"], ["Tinggi · Normal", "Rendah"],
         ["quick", "major", "fill", "low"].map((k) => quad(IC_QUADS[k], by(k), impMeta))),
       un.length ? h("div", { class: "strip" },
-        h("div", { class: "strip-h" }, h("b", {}, `Unclassified · ${un.length}`), h("span", { class: "muted" }, "Complexity belum diisi — klik task untuk mengisi")),
+        h("div", { class: "strip-h" }, h("b", {}, `Unclassified · ${un.length}`)),
         un.map((t) => prow(t, "isi Complexity ▸", "muted"))) : null];
   } else {
     const by = (k) => open.filter((t) => Prio.eisQuadrant(t, blocks, now) === k).sort(Prio.byDue);
@@ -561,11 +557,10 @@ function priorityAnalysis(open, blocks, now) {
     const nd = by("nodeadline").sort(Prio.byImportanceThenDue);
     const chip = (label, d, t) => h("button", { class: "chip-btn", title: `Deadline ${fmtDate(isoDate(d))} (bukan jadwal)`, onclick: () => setDue(t, d) }, label);
     body = [
-      h("div", { class: "muted small" }, `Kepentingan × urgency otomatis. Mendesak = deadline lewat, atau sisa hari ≤ ${RULES.URGENT_BUFFER_DAYS} + sisa durasi ÷ ${RULES.WORK_HOURS_PER_DAY} jam · urut: deadline terdekat. Kategori hanya saran.`),
       grid(["Mendesak", "Tidak mendesak"], ["Penting", "Tidak penting"],
         ["do", "schedule", "minimize", "review"].map((k) => quad(EIS_QUADS[k], by(k), urgMeta))),
       nd.length ? h("div", { class: "strip" },
-        h("div", { class: "strip-h" }, h("b", {}, `Belum ada deadline · ${nd.length}`), h("span", { class: "muted" }, "tidak dianggap tidak mendesak; tetapkan deadline untuk mengklasifikasikan")),
+        h("div", { class: "strip-h" }, h("b", {}, `Belum ada deadline · ${nd.length}`)),
         nd.map((t) => h("div", { class: "row" }, h("div", { class: "grow", style: { minWidth: 0 } }, prow(t, IMPORTANCE[Prio.importance(t)], "muted")),
           h("span", { class: "muted small", style: { whiteSpace: "nowrap" } }, "⚑ Tetapkan deadline:"),
           chip("Hari ini", new Date(), t), chip("Besok", addDays(new Date(), 1), t), chip("Minggu ini", endOfWeek(), t)))) : null];
@@ -644,7 +639,6 @@ function calendarView() {
         h("span", { style: { fontWeight: 600, padding: "0 6px" } }, range),
         h("button", { class: "btn", "aria-label": "Minggu berikutnya", onclick: () => { UI.week = addDays(UI.week, 7); render(true); } }, "›"),
         h("button", { class: "btn ghost", onclick: () => { UI.week = mondayOf(new Date()); render(true); } }, "Minggu ini"))),
-    h("p", { class: "sub" }, "Klik dua kali jam kosong untuk buat task baru di jam itu, atau tarik task dari kiri. Geser blok untuk memindah jadwal."),
     h("div", { class: "cal-wrap" },
       h("aside", { class: "pool", "aria-label": "Belum dijadwalkan" },
         h("div", { class: "col-h" }, h("span", {}, "Belum dijadwalkan"), h("span", {}, String(pool.length))),
@@ -736,7 +730,6 @@ function todayView() {
   const dueToday = open.filter((t) => t.due === today), late = open.filter((t) => t.due < today);
   return h("div", {},
     h("div", { class: "head" }, h("h1", {}, `${HARI_L[now.getDay()]}, ${now.getDate()} ${BULAN_L[now.getMonth()]}`)),
-    h("p", { class: "sub" }, "Jadwal hari ini dari task yang sudah dijadwalkan."),
     h("div", { class: "tl" }, rows.length ? rows : h("div", { class: "empty" }, "Belum ada jadwal hari ini. Buka Calendar dan tarik task ke jam kosong.")),
     dueToday.length ? h("div", { class: "list-sec" }, h("h2", {}, "Deadline hari ini"), h("div", { class: "board" }, h("div", { class: "col" }, dueToday.map(card)))) : null,
     late.length ? h("div", { class: "list-sec" }, h("h2", {}, "Terlambat"), h("div", { class: "board" }, h("div", { class: "col" }, late.map(card)))) : null);

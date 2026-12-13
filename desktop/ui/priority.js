@@ -77,14 +77,14 @@ const Prio = {
 function dueKey(t) { return t.due ? Number(t.due.replace(/-/g, "")) : 99999999; }
 
 const IC_QUADS = {
-  quick: { title: "Quick Wins", sub: "penting · ringan", bg: "#E4EDDC" },
-  major: { title: "Major Work", sub: "penting · kompleks", bg: "#F6E3D9" },
-  fill: { title: "Fill-ins", sub: "tidak penting · ringan", bg: "#EFEDE4" },
-  low: { title: "Low Value", sub: "tidak penting · kompleks", bg: "#EFEDE4" },
+  quick: { title: "Quick Wins", sub: "", bg: "#E4EDDC" },
+  major: { title: "Major Work", sub: "", bg: "#F6E3D9" },
+  fill: { title: "Fill-ins", sub: "", bg: "#EFEDE4" },
+  low: { title: "Low Value", sub: "", bg: "#EFEDE4" },
 };
 const EIS_QUADS = {
   do: { title: "Kerjakan", sub: "", bg: "#F7E1DB" },
   schedule: { title: "Jadwalkan", sub: "", bg: "#F6E3D9" },
-  minimize: { title: "Minimalkan", sub: "saran: persingkat", bg: "#EFEDE4" },
-  review: { title: "Tinjau ulang", sub: "saran: perlu dikerjakan?", bg: "#EFEDE4" },
+  minimize: { title: "Minimalkan", sub: "", bg: "#EFEDE4" },
+  review: { title: "Tinjau ulang", sub: "", bg: "#EFEDE4" },
 };
