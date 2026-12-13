@@ -1,0 +1,13 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="horizontal" android:background="@drawable/w_bg" android:padding="0dp" android:gravity="center_vertical" android:paddingStart="14dp" android:paddingEnd="16dp">
+    <FrameLayout android:layout_width="36dp" android:layout_height="36dp" android:background="@drawable/w_ok_circle">
+        <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_w_check" android:tint="@color/w_ok_fg" android:importantForAccessibility="no" android:layout_gravity="center"/>
+    </FrameLayout>
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" android:orientation="vertical">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Tidak ada dering lagi hari ini" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/w_ink" android:maxLines="1" android:ellipsize="end" />
+        <TextView android:id="@+id/tv_sub" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Besok 08.00 — Rapat lab" android:textSize="13sp" android:textColor="@color/w_muted" android:maxLines="1" android:ellipsize="end" />
+    </LinearLayout>
+</LinearLayout>

@@ -5,7 +5,7 @@
         <ImageView android:layout_width="20dp" android:layout_height="20dp" android:layout_gravity="center" android:src="@drawable/ic_w_check" android:tint="@color/w_ok_fg" android:importantForAccessibility="no" />
     </FrameLayout>
     <TextView android:id="@+id/tv_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp"
-        android:text="Tidak ada dering lagi hari ini" android:fontFamily="serif" android:textSize="20sp" android:textColor="@color/w_ink" android:maxLines="2" android:ellipsize="end" />
+        android:text="Tidak ada dering lagi hari ini" android:fontFamily="@font/source_serif" android:textSize="20sp" android:textColor="@color/w_ink" android:maxLines="2" android:ellipsize="end" />
     <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
     <TextView android:id="@+id/tv_sub" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:text="Besok · pertama 08.00 — Rapat lab" android:textSize="13sp" android:textColor="@color/w_muted" android:maxLines="1" android:ellipsize="end" />

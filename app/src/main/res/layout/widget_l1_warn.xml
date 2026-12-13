@@ -1,0 +1,11 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="horizontal" android:background="@drawable/w_bg_warn" android:padding="0dp" android:gravity="center_vertical" android:paddingStart="14dp" android:paddingEnd="16dp">
+    <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_w_alert" android:tint="@color/w_warn" android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" android:orientation="vertical">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Pengingat belum siap" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/w_warn" />
+        <TextView android:id="@+id/tv_body" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Ketuk untuk memperbaiki" android:textSize="13sp" android:textColor="@color/w_muted" android:maxLines="1" android:ellipsize="end" />
+    </LinearLayout>
+</LinearLayout>

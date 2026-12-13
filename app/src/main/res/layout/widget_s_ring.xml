@@ -1,0 +1,14 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@drawable/w_bg_ring" android:padding="14dp" >
+    <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+        <ImageView android:layout_width="14dp" android:layout_height="14dp" android:src="@drawable/ic_w_bell_ring" android:tint="#FFFFFF" android:importantForAccessibility="no" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp"
+            android:text="BERDERING" android:textSize="11sp" android:textStyle="bold" android:letterSpacing="0.08" android:textColor="#FFFFFF" />
+    </LinearLayout>
+    <TextView android:id="@+id/tv_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+        android:text="Bimbingan tesis" android:fontFamily="@font/source_serif" android:textSize="19sp" android:textColor="#FFFFFF" android:maxLines="2" android:ellipsize="end" />
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:minHeight="4dp" />
+    <TextView android:id="@+id/btn_stop" android:layout_width="match_parent" android:layout_height="40dp" android:gravity="center" android:background="@drawable/w_btn_white"
+        android:text="Matikan" android:textSize="14sp" android:textStyle="bold" android:textColor="#8E3F22" />
+</LinearLayout>

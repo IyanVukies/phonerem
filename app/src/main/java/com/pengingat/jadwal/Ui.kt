@@ -52,11 +52,15 @@ object Ui {
         text = s
         textSize = sizeSp
         setTextColor(color)
-        val family = if (serif) Typeface.SERIF else Typeface.SANS_SERIF
+        val family = if (serif) serifFont(ctx) else Typeface.SANS_SERIF
         typeface = Typeface.create(family, if (bold) Typeface.BOLD else Typeface.NORMAL)
         setLineSpacing(0f, 1.15f)
         setPadding(0, dp(ctx, 3), 0, dp(ctx, 3))
     }
+
+    /** Source Serif 4 yang ditanam di aplikasi (font tema HP tidak bisa menggantinya). */
+    fun serifFont(ctx: Context): Typeface =
+        try { ctx.resources.getFont(R.font.source_serif) } catch (_: Exception) { Typeface.SERIF }
 
     fun title(ctx: Context, s: String, dark: Boolean = false) =
         text(ctx, s, 19f, if (dark) C.DARK_INK else C.INK, serif = true).apply {

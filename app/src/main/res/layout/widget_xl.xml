@@ -1,0 +1,83 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@drawable/w_bg" android:padding="16dp" >
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Hari ini" android:fontFamily="@font/source_serif" android:textSize="23sp" android:textColor="@color/w_ink" />
+        <TextView android:id="@+id/tv_date" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="8dp"
+            android:text="Min, 13 Des" android:textSize="13sp" android:textColor="@color/w_muted" android:maxLines="1" />
+        <TextView android:id="@+id/tv_status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/w_pill_ok"
+            android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="3dp" android:paddingBottom="3dp"
+            android:text="● Aktif" android:textSize="12sp" android:textStyle="bold" android:textColor="@color/w_ok_fg" />
+    </LinearLayout>
+    <TextView android:id="@+id/tv_allday" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:background="@drawable/w_allday"
+        android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="6dp" android:paddingBottom="6dp"
+        android:text="Seharian · Batas kumpul revisi" android:textSize="12sp" android:textColor="@color/w_muted" android:maxLines="1" android:ellipsize="end" />
+    <TextView android:id="@+id/tv_none" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp"
+        android:text="Tidak ada acara lagi hari ini" android:fontFamily="@font/source_serif" android:textSize="18sp" android:textColor="@color/w_ink" android:visibility="gone" />
+    
+    <LinearLayout android:id="@+id/row0" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+        android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="7dp" android:paddingBottom="7dp">
+        <TextView android:id="@+id/t0" android:layout_width="46dp" android:layout_height="wrap_content"
+            android:text="13.00" android:textSize="13sp" android:textStyle="bold" android:textColor="@color/w_ink" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:id="@+id/n0" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Acara" android:textSize="14sp" android:textColor="@color/w_ink" android:maxLines="1" android:ellipsize="end" />
+            <TextView android:id="@+id/s0" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Berdering 12.50" android:textSize="12sp" android:textColor="@color/w_muted" android:maxLines="1" android:ellipsize="end" />
+        </LinearLayout>
+        <ImageView android:id="@+id/i0" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginStart="8dp" android:src="@drawable/ic_w_check" android:importantForAccessibility="no" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/row1" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+        android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="7dp" android:paddingBottom="7dp">
+        <TextView android:id="@+id/t1" android:layout_width="46dp" android:layout_height="wrap_content"
+            android:text="13.00" android:textSize="13sp" android:textStyle="bold" android:textColor="@color/w_ink" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:id="@+id/n1" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Acara" android:textSize="14sp" android:textColor="@color/w_ink" android:maxLines="1" android:ellipsize="end" />
+            <TextView android:id="@+id/s1" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Berdering 12.50" android:textSize="12sp" android:textColor="@color/w_muted" android:maxLines="1" android:ellipsize="end" />
+        </LinearLayout>
+        <ImageView android:id="@+id/i1" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginStart="8dp" android:src="@drawable/ic_w_check" android:importantForAccessibility="no" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/row2" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+        android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="7dp" android:paddingBottom="7dp">
+        <TextView android:id="@+id/t2" android:layout_width="46dp" android:layout_height="wrap_content"
+            android:text="13.00" android:textSize="13sp" android:textStyle="bold" android:textColor="@color/w_ink" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:id="@+id/n2" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Acara" android:textSize="14sp" android:textColor="@color/w_ink" android:maxLines="1" android:ellipsize="end" />
+            <TextView android:id="@+id/s2" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Berdering 12.50" android:textSize="12sp" android:textColor="@color/w_muted" android:maxLines="1" android:ellipsize="end" />
+        </LinearLayout>
+        <ImageView android:id="@+id/i2" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginStart="8dp" android:src="@drawable/ic_w_check" android:importantForAccessibility="no" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/row3" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+        android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="7dp" android:paddingBottom="7dp">
+        <TextView android:id="@+id/t3" android:layout_width="46dp" android:layout_height="wrap_content"
+            android:text="13.00" android:textSize="13sp" android:textStyle="bold" android:textColor="@color/w_ink" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:id="@+id/n3" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Acara" android:textSize="14sp" android:textColor="@color/w_ink" android:maxLines="1" android:ellipsize="end" />
+            <TextView android:id="@+id/s3" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Berdering 12.50" android:textSize="12sp" android:textColor="@color/w_muted" android:maxLines="1" android:ellipsize="end" />
+        </LinearLayout>
+        <ImageView android:id="@+id/i3" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginStart="8dp" android:src="@drawable/ic_w_check" android:importantForAccessibility="no" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/row4" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+        android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="7dp" android:paddingBottom="7dp">
+        <TextView android:id="@+id/t4" android:layout_width="46dp" android:layout_height="wrap_content"
+            android:text="13.00" android:textSize="13sp" android:textStyle="bold" android:textColor="@color/w_ink" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:id="@+id/n4" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Acara" android:textSize="14sp" android:textColor="@color/w_ink" android:maxLines="1" android:ellipsize="end" />
+            <TextView android:id="@+id/s4" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Berdering 12.50" android:textSize="12sp" android:textColor="@color/w_muted" android:maxLines="1" android:ellipsize="end" />
+        </LinearLayout>
+        <ImageView android:id="@+id/i4" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginStart="8dp" android:src="@drawable/ic_w_check" android:importantForAccessibility="no" />
+    </LinearLayout>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:minHeight="4dp" />
+    <FrameLayout android:layout_width="match_parent" android:layout_height="1dp" android:background="@drawable/w_divider" />
+    <TextView android:id="@+id/tv_foot" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+        android:text="Besok · 2 acara, pertama 08.00" android:textSize="12sp" android:textColor="@color/w_muted" android:maxLines="1" android:ellipsize="end" />
+</LinearLayout>

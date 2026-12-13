@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Pengingat Telepon</string>
-    <string name="widget_label">Pengingat berikutnya</string>
+    <string name="widget_label">Sedang 4×2 · Berikutnya</string>
+    <string name="widget_s_label">Kecil 2×2 · Jam berikutnya</string>
+    <string name="widget_l1_label">Tipis 4×1 · Satu baris</string>
+    <string name="widget_xl_label">Besar 4×4 · Agenda hari ini</string>
     <string name="widget_desc">Jadwal berikutnya, hitung mundur ke dering, dan tombol lewati.</string>
 </resources>
