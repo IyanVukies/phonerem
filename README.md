@@ -69,3 +69,11 @@ Aplikasi terhubung ke server pribadi (`server/`, di `https://api.tegariman.my.id
 Keystore ada di `keystore/release.jks` (password `pengingat123`). **Jangan hilangkan file ini**:
 update APK hanya bisa di-install di atas versi lama jika ditandatangani dengan keystore yang sama.
 Simpan repo sebagai **privat**.
+
+## Aplikasi PC (Windows) — `desktop/`
+
+Tauri v2 + HTML/CSS/JS biasa (`desktop/ui`). Isinya: **Today**, **Projects** (board drag antar kolom, prioritas, subtask), dan **Calendar** (tarik task ke jam kosong; blok bisa digeser).
+
+- Installer: tab **Actions → Desktop Windows →** artifact `Pengingat-Windows-Installer` (`Pengingat_x.y.z_x64-setup.exe`).
+- Login memakai akun server yang sama dengan HP. Server minimal **0.2.1** (CORS).
+- Coba di browser tanpa build: `cd desktop/ui && python -m http.server 5500`, lalu jalankan server dengan `PHONEREM_CORS=http://localhost:5500`.
