@@ -196,7 +196,7 @@ function loginView() {
     } catch (err) { toast(err.message); }
   };
   return h("form", { class: "login", onsubmit: go },
-    h("div", { class: "logo" }, icon("bell")),
+    h("img", { class: "logo logo-lg", src: "logo.svg", alt: "" }),
     h("h1", {}, "Pengingat"),
     h("p", {}, "Masuk ke server pribadimu. Task dan jadwal di sini sama dengan yang ada di HP."),
     field("Alamat server", server), field("Username", user), field("Password", pass),
@@ -217,7 +217,7 @@ function sidebar() {
     onclick: () => { UI.project = p ? p.id : null; if (UI.view === "today") UI.view = "projects"; render(true); } },
     p ? dot(p.color) : h("span", { class: "dot", style: { border: "1.5px solid #9A9586" } }), p ? p.name : "Semua", h("span", { class: "n" }, String(open(p && p.id))));
   return h("nav", { class: "side", "aria-label": "Navigasi" },
-    h("div", { class: "brand" }, h("div", { class: "logo" }, icon("bell")), h("span", {}, "Pengingat")),
+    h("div", { class: "brand" }, h("img", { class: "logo", src: "logo.svg", alt: "" }), h("span", {}, "Pengingat")),
     nav("today", "Today"), nav("projects", "Projects"), nav("calendar", "Calendar"),
     soon("goals", "Goals"), soon("insights", "Insights"),
     h("div", { class: "side-h", title: "Angka = task aktif (Belum + Sedang jalan)" }, "PROJECT", h("span", { style: { float: "right", fontWeight: 400, letterSpacing: 0 } }, "task aktif")),

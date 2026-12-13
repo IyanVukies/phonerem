@@ -82,3 +82,7 @@ Tauri v2 + HTML/CSS/JS biasa (`desktop/ui`). Isinya: **Today**, **Projects** (bo
 - **Kepentingan** (kolom `priority`: 1 Tinggi, 2 Normal, 3 Rendah; default Normal) dan **Complexity** (1 Ringan, 2 Sedang, 3 Berat; boleh kosong).
 - Aturan ada di satu file: `desktop/ui/priority.js` (konstanta `RULES`). Tes: `node desktop/tests/priority.test.js desktop/ui/priority.js`.
 - Projects → **Ringkasan**: angka, progress per task, deadline, Impact–Complexity, dan Eisenhower otomatis. WIP limit di kolom Sedang jalan (klik angkanya untuk ubah).
+
+## Logo
+Logo resmi ada di `branding/` (SVG + PNG 1024). Palet: `#D87756` (blob), `#FAFBF8` (∞ & latar), `#141414` (batang). Varian `Logo Pengingat gelap.svg` untuk latar gelap.
+Dipakai di: ikon adaptif Android (`ic_launcher_fg/mono/bg`, `ic_stat`), ikon Tauri (`npx tauri icon branding/...1024.png`), dan `desktop/ui/logo.svg`.

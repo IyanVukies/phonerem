@@ -7,7 +7,6 @@ const pad = (n) => String(n).padStart(2, "0");
 const hm = (d) => `${pad(d.getHours())}.${pad(d.getMinutes())}`;
 const sameDay = (a, b) => a.toDateString() === b.toDateString();
 const safeColor = (c) => (/^#[0-9a-f]{6}$/i.test(c || "") ? c : "#D97757");
-const BELL = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#FFF5EA" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
 
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
@@ -44,7 +43,7 @@ function render() {
   const upcoming = blocks.filter((b) => b.end_ts * 1000 > now.getTime());
   const next = upcoming[0];
   const head = h("div", { class: "w-h" },
-    h("div", { class: "logo", svg: BELL }),
+    h("img", { class: "logo", src: "logo.svg", alt: "" }),
     h("span", { "data-tauri-drag-region": "" }, next && next.start_ts * 1000 <= now ? "SEKARANG" : "BERIKUTNYA"),
     h("div", { class: "sp", "data-tauri-drag-region": "" }),
     h("button", { class: "w-x", title: "Sembunyikan widget (bisa dimunculkan lagi dari ikon tray)", "aria-label": "Sembunyikan widget", onclick: () => T && T.invoke("hide_widget") }, "✕"));

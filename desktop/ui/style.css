@@ -39,7 +39,8 @@ textarea.input { height: 90px; padding: 8px 10px; resize: vertical; }
 .shell { display: flex; height: 100vh; }
 .side { width: 240px; flex: none; background: var(--side); border-right: 1px solid var(--line); padding: 18px 14px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 16px; }
-.logo { width: 34px; height: 34px; border-radius: 10px; background: var(--accent); display: grid; place-items: center; }
+.logo { width: 38px; height: 38px; display: block; object-fit: contain; }
+.logo-lg { width: 64px; height: 64px; }
 .brand span { font-family: var(--serif); font-size: 21px; }
 .nav { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; border: 1px solid transparent; background: transparent; text-align: left; color: var(--muted); width: 100%; }
 .nav:hover { background: var(--card); }
