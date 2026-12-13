@@ -1,18 +1,26 @@
-# Patch Notes — Pengingat
+# Patch Notes — Timeloo
+
+> Mulai 13 Des 2026 aplikasi **Pengingat** berganti nama menjadi **Timeloo**.
 
 Satu sistem, tiga bagian yang saling sinkron:
 
 | Bagian | Versi terbaru | Isi |
 |---|---|---|
-| 🖥️ **PC (Windows)** | **0.5.1** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
-| 📱 **HP (Android)** | **2.5** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
-| ☁️ **Server** | **0.6.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
+| 🖥️ **PC (Windows)** | **0.6.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
+| 📱 **HP (Android)** | **2.6** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
+| ☁️ **Server** | **0.6.1** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
 
 Urutan: terbaru di atas. Semua tanggal 2026.
 
 ---
 
 ## 🖥️ PC (Windows)
+
+### 0.6.0 — 13 Des · Timeloo
+- **Nama baru: Timeloo**, tampil di title bar, sidebar, login, tray, widget, dan jendela dering.
+- **Logo baru**: logo lama di dalam tile putih bersudut membulat (radius 26%), plus tulisan **Timel∞** serif bold dengan "oo" diganti ∞.
+- Ikon `.exe`, taskbar, dan tray memakai tile baru. Installer bertema Timeloo; file aplikasinya sekarang `timeloo.exe`.
+- ⚠️ **Uninstall Pengingat dulu** sebelum memasang Timeloo, supaya tidak ada dua aplikasi dan dua autostart. Data tetap ada di server.
 
 ### 0.5.1 — 13 Des
 - **Calendar 24 jam** (00.00–24.00) yang bisa di-scroll; sesi malam tidak lagi jatuh di luar grid.
@@ -93,6 +101,11 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 
 ## 📱 HP (Android)
 
+### 2.6 — 13 Des · Timeloo
+- **Nama aplikasi Timeloo** dan tulisan **Timel∞** di header Hari ini dan Pengaturan.
+- Ikon di dalam aplikasi berupa tile putih bersudut membulat. Ikon launcher tetap mengikuti bentuk ikon HP.
+- Bisa dipasang menimpa 2.5; data dan pengaturan tetap.
+
 ### 2.5 — 13 Des · Pomodoro, Ringkasan, Toki
 - **Pomodoro di HP** (25/5, istirahat panjang 15 mnt tiap 4🍅, bisa diatur):
   - Mulai dari kartu **Fokus** di Hari ini, atau tombol **▶ Fokus** di detail task.
@@ -138,6 +151,9 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## ☁️ Server
+
+### 0.6.1 — 13 Des
+- Halaman login Claude (OAuth) dan konektor MCP memakai nama dan logo **Timeloo**.
 
 ### 0.6.0 — 13 Des
 - Tabel **`focus`** untuk catatan 🍅, beserta endpoint `POST /v1/focus` (aman dikirim ulang) dan ikut sinkronisasi.

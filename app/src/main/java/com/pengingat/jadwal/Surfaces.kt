@@ -497,7 +497,7 @@ object Surfaces {
         if (h >= 21 || h < 6 || (!st.nextToday && h >= 17))
             return Mood(R.drawable.toki_tidur, "ZZZ…", if (next != null) "Berikutnya ${short(next.title)}" else "Tidak ada jadwal",
                 next?.let { Scheduler.fmt("EEE HH.mm", it.begin) } ?: "")
-        if (next == null) return Mood(R.drawable.toki_santai, "SANTAI", "Belum ada jadwal", "Ketuk untuk buka Pengingat")
+        if (next == null) return Mood(R.drawable.toki_santai, "SANTAI", "Belum ada jadwal", "Ketuk untuk buka Timeloo")
         return Mood(R.drawable.toki_santai, "SANTAI", short(next.title),
             "${if (st.nextToday) "Hari ini" else Scheduler.fmt("EEE", next.begin)} ${eventTime(next)} · dering ${hm(next.triggerAt)}")
     }

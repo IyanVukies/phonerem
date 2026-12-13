@@ -1,4 +1,6 @@
-# Pengingat Telepon
+# Timeloo (dulu: Pengingat Telepon)
+
+![Timeloo](branding/timeloo/timeloo-lockup.png)
 
 Aplikasi Android yang **berdering seperti telepon** beberapa menit sebelum acara Google Calendar:
 nada dering + getar + suara Bahasa Indonesia yang membacakan jadwal, dengan layar penuh di atas lock screen.

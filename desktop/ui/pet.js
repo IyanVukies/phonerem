@@ -48,7 +48,7 @@ function compute() {
   const h = now.getHours();
 
   frac = 0;
-  if (!S.token) return ["tidur", { title: "Belum masuk", text: "Buka Pengingat lalu masuk dulu." }];
+  if (!S.token) return ["tidur", { title: "Belum masuk", text: "Buka Timeloo lalu masuk dulu." }];
   if (ringing) return ["berdering", { title: short(ringing.title), text: "Waktunya! Cek jendela dering." }];
   if (next && minsTo <= SOON_MIN) return ["siap", { title: short(title(next)), text: `${minsTo} mnt lagi!` }];
   if (pomo && pomo.active) {

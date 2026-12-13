@@ -1,4 +1,4 @@
-// Pengingat untuk Windows: jendela utama, ikon tray, widget desktop, dan dering jadwal.
+// Timeloo untuk Windows: jendela utama, ikon tray, widget desktop, dan dering jadwal.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use serde::{Deserialize, Serialize};
@@ -213,7 +213,7 @@ fn widget_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
     }
     let fresh = !app.path().app_config_dir().map(|d| d.join(".window-state.json").exists()).unwrap_or(false);
     let w = WebviewWindowBuilder::new(app, "widget", WebviewUrl::App("widget.html".into()))
-        .title("Pengingat · Widget")
+        .title("Timeloo · Widget")
         .inner_size(WIDGET_W, 236.0)
         .resizable(false)
         .decorations(false)
@@ -313,7 +313,7 @@ fn open_ring_window(app: &AppHandle, a: &Alarm) {
         return;
     }
     let _ = WebviewWindowBuilder::new(app, "ring", WebviewUrl::App("ring.html".into()))
-        .title("Pengingat · Jadwal")
+        .title("Timeloo · Jadwal")
         .inner_size(440.0, 300.0)
         .resizable(false)
         .decorations(false)
@@ -557,7 +557,7 @@ async fn pet_to_widget(app: AppHandle) {
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let s = app.state::<AppState>().settings.lock().unwrap().clone();
     let auto_on = app.autolaunch().is_enabled().unwrap_or(false);
-    let open = MenuItem::with_id(app, "open", "Buka Pengingat", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Buka Timeloo", true, None::<&str>)?;
     let widget = CheckMenuItem::with_id(app, "widget", "Widget desktop", true, s.widget, None::<&str>)?;
     let ring = CheckMenuItem::with_id(app, "ring", "Dering di PC", true, s.ring, None::<&str>)?;
     let autostart = CheckMenuItem::with_id(app, "autostart", "Jalan saat Windows mulai", true, auto_on, None::<&str>)?;
@@ -569,7 +569,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     app.manage(TrayItems { widget: widget.clone(), ring: ring.clone(), autostart: autostart.clone() });
 
     let mut tray = TrayIconBuilder::with_id("main")
-        .tooltip("Pengingat")
+        .tooltip("Timeloo")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, ev| match ev.id().as_ref() {
@@ -666,5 +666,5 @@ fn main() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("gagal menjalankan Pengingat");
+        .expect("gagal menjalankan Timeloo");
 }

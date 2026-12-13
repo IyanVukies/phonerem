@@ -1,10 +1,10 @@
 """OAuth 2.1 untuk konektor MCP (Claude).
 
 Kerangka protokol (metadata, /register, /authorize, /token, PKCE S256) ditangani SDK `mcp`;
-modul ini hanya menyediakan penyimpanan di SQLite dan halaman login Pengingat.
+modul ini hanya menyediakan penyimpanan di SQLite dan halaman login Timeloo.
 
 Alur: Claude mendaftar otomatis (DCR) → membuka /authorize → kami arahkan ke /oauth/login →
-pengguna masuk dengan akun Pengingat → kode dikirim ke callback Claude → Claude menukar kode
+pengguna masuk dengan akun Timeloo → kode dikirim ke callback Claude → Claude menukar kode
 dengan access token + refresh token (keduanya diputar saat refresh)."""
 
 import hashlib
@@ -182,9 +182,9 @@ class PengingatOAuthProvider:
 
 provider = PengingatOAuthProvider()
 
-# ------------------------------------------------------------------ halaman login (gaya Pengingat)
+# ------------------------------------------------------------------ halaman login (gaya Timeloo)
 _PAGE = """<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Masuk · Pengingat</title><style>
+<title>Masuk · Timeloo</title><style>
 body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#F5F4ED;color:#3D3929;font-family:"Segoe UI",system-ui,-apple-system,sans-serif}}
 .c{{width:min(380px,92vw);background:#FAF9F5;border:1px solid #E3E0D4;border-radius:18px;padding:28px;box-sizing:border-box;display:flex;flex-direction:column;gap:14px}}
 h1{{margin:0;font-family:Georgia,"Source Serif 4",serif;font-weight:600;font-size:28px}}
@@ -195,9 +195,10 @@ input:focus{{outline:2px solid #D87756;outline-offset:1px}}
 button{{height:42px;border:0;border-radius:10px;background:#D87756;color:#1F1E1D;font:inherit;font-weight:600;font-size:15px;cursor:pointer}}
 .err{{background:#F7E1DB;color:#A33A22;border-radius:10px;padding:9px 12px;font-size:13px}}
 .logo{{width:56px;height:56px}}
+.wm{{height:34px;width:auto;display:block}}
 </style></head><body><form class="c" method="post" action="/oauth/login">
 <img class="logo" src="/oauth/logo.svg" alt="">
-<h1>Pengingat</h1>
+<h1><img class="wm" src="/oauth/wordmark.svg" alt="Timeloo"></h1>
 <p><b>{client}</b> meminta akses untuk membaca dan mengatur task serta jadwalmu.</p>
 {error}
 <input type="hidden" name="req" value="{req}">
@@ -207,6 +208,7 @@ button{{height:42px;border:0;border-radius:10px;background:#D87756;color:#1F1E1D
 </form></body></html>"""
 
 _LOGO = os.path.join(os.path.dirname(__file__), "logo.svg")
+_WORDMARK = os.path.join(os.path.dirname(__file__), "wordmark.svg")
 
 
 def _page(req: str, client: str, error: str = "") -> HTMLResponse:
@@ -235,8 +237,16 @@ async def login_page(request: Request) -> Response:
     return RedirectResponse(url, status_code=302)
 
 
-async def logo(request: Request) -> Response:
+def _svg(path: str) -> Response:
     try:
-        return Response(open(_LOGO, "rb").read(), media_type="image/svg+xml", headers={"Cache-Control": "max-age=86400"})
+        return Response(open(path, "rb").read(), media_type="image/svg+xml", headers={"Cache-Control": "max-age=86400"})
     except OSError:
         return Response(status_code=404)
+
+
+async def logo(request: Request) -> Response:
+    return _svg(_LOGO)
+
+
+async def wordmark(request: Request) -> Response:
+    return _svg(_WORDMARK)

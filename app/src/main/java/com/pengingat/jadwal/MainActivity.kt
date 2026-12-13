@@ -67,7 +67,10 @@ class MainActivity : Activity() {
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(Ui.dp(this@MainActivity, 12), 0, 0, 0)
-                addView(Ui.text(this@MainActivity, "Pengingat Telepon", 26f, C.INK, serif = true))
+                addView(android.widget.ImageView(this@MainActivity).apply {
+                    setImageResource(R.drawable.timeloo_wordmark); contentDescription = "Timeloo"; adjustViewBounds = true
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(this@MainActivity, 30))
+                })
                 addView(Ui.text(this@MainActivity, "Berdering sebelum acara Google Calendar", 14f, grey))
             })
         })
@@ -128,7 +131,7 @@ class MainActivity : Activity() {
             addView(Ui.title(this@MainActivity, "Tips khusus Infinix (XOS)"))
             addView(Ui.text(this@MainActivity,
                 "1. Buka Info aplikasi → Baterai → pilih \"Tanpa batasan\".\n" +
-                "2. Cari menu Auto-start / Peluncuran aplikasi (di Pengaturan atau aplikasi Phone Master) → aktifkan Pengingat Telepon.\n" +
+                "2. Cari menu Auto-start / Peluncuran aplikasi (di Pengaturan atau aplikasi Phone Master) → aktifkan Timeloo.\n" +
                 "3. Di layar Recent apps, kunci (gembok) aplikasi ini.\n" +
                 "4. Pastikan volume Alarm tidak nol & Mode Jangan Ganggu mengizinkan Alarm.\n" +
                 "5. Lakukan Tes dering dengan layar HP terkunci.", 14f, grey))

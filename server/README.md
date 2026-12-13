@@ -1,4 +1,4 @@
-# Server Pengingat Telepon (tahap 1)
+# Server Timeloo (dulu: Pengingat Telepon)
 
 API pusat untuk Android, aplikasi PC, dan (nanti) Claude lewat MCP.
 FastAPI + SQLite, satu proses, ±60 MB RAM. Alamat: `https://api.tegariman.my.id`.

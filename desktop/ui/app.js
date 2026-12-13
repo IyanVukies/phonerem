@@ -1,5 +1,5 @@
 "use strict";
-/* Pengingat untuk PC — satu halaman, tanpa framework.
+/* Timeloo untuk PC — satu halaman, tanpa framework.
    Data datang dari server (api.tegariman.my.id) lewat /v1/sync dan disimpan di localStorage. */
 
 const DEFAULT_SERVER = "https://api.tegariman.my.id";
@@ -212,7 +212,7 @@ function loginView() {
   };
   return h("form", { class: "login", onsubmit: go },
     h("img", { class: "logo logo-lg", src: "logo.svg", alt: "" }),
-    h("h1", {}, "Pengingat"),
+    h("h1", {}, h("img", { class: "wordmark wordmark-lg", src: "wordmark.svg", alt: "Timeloo" })),
     h("p", {}, "Masuk ke server pribadimu. Task dan jadwal di sini sama dengan yang ada di HP."),
     field("Alamat server", server), field("Username", user), field("Password", pass),
     h("button", { class: "btn primary", type: "submit" }, "Masuk"));
@@ -232,7 +232,7 @@ function sidebar() {
     onclick: () => { UI.project = p ? p.id : null; if (UI.view === "today") UI.view = "projects"; render(true); } },
     p ? dot(p.color) : h("span", { class: "dot", style: { border: "1.5px solid #9A9586" } }), p ? p.name : "Semua", h("span", { class: "n" }, String(open(p && p.id))));
   return h("nav", { class: "side", "aria-label": "Navigasi" },
-    h("div", { class: "brand" }, h("img", { class: "logo", src: "logo.svg", alt: "" }), h("span", {}, "Pengingat")),
+    h("div", { class: "brand" }, h("img", { class: "logo", src: "logo.svg", alt: "" }), h("img", { class: "wordmark", src: "wordmark.svg", alt: "Timeloo" })),
     nav("today", "Today"), nav("projects", "Projects"), nav("calendar", "Calendar"),
     soon("goals", "Goals"), soon("insights", "Insights"),
     h("div", { class: "side-h", title: "Angka = task aktif (Belum + Sedang jalan)" }, "PROJECT", h("span", { style: { float: "right", fontWeight: 400, letterSpacing: 0 } }, "task aktif")),
@@ -240,7 +240,7 @@ function sidebar() {
     h("button", { class: "proj", style: { color: "var(--accent-dk)" }, onclick: newProjectModal }, "+ Project baru"),
     pomoCard(),
     h("div", { class: "side-foot" },
-      h("span", { title: UI.version ? `Pengingat v${UI.version}` : null }, `${S.user}${UI.lastSync ? " · " + hm(UI.lastSync) : ""}${UI.version ? " · v" + UI.version : ""}`),
+      h("span", { title: UI.version ? `Timeloo v${UI.version}` : null }, `${S.user}${UI.lastSync ? " · " + hm(UI.lastSync) : ""}${UI.version ? " · v" + UI.version : ""}`),
       h("button", { class: "btn ghost", style: { height: "30px", padding: "0 8px" }, onclick: () => act(async () => { await api("POST", "/v1/auth/logout"); logoutLocal(); }) }, "Keluar")));
 }
 

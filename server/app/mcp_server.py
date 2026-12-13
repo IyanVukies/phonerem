@@ -1,4 +1,4 @@
-"""Server MCP Pengingat (Tahap 3): Claude bisa membaca dan mengatur task serta jadwal.
+"""Server MCP Timeloo (Tahap 3): Claude bisa membaca dan mengatur task serta jadwal.
 
 - Endpoint: POST/GET {PUBLIC_URL}/mcp (Streamable HTTP), dilindungi OAuth (lihat oauth.py).
 - Tool memanggil fungsi API yang sama dengan aplikasi HP/PC, jadi aturan, validasi, sinkronisasi
@@ -19,7 +19,7 @@ from mcp.types import ToolAnnotations
 
 from . import db
 from . import priority as P
-from .oauth import PUBLIC_URL, SCOPE, login_page, logo, provider
+from .oauth import PUBLIC_URL, SCOPE, login_page, logo, provider, wordmark
 
 TZ = timezone(timedelta(hours=7))  # Asia/Jakarta
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
@@ -32,10 +32,10 @@ STATUS_IN = {"belum": "todo", "todo": "todo", "jalan": "doing", "sedang jalan": 
 STATUS_OUT = {"todo": "Belum", "doing": "Sedang jalan", "done": "Selesai"}
 
 mcp = MCPServer(
-    name="Pengingat",
-    title="Pengingat — task & jadwal pribadi",
+    name="Timeloo",
+    title="Timeloo — task & jadwal pribadi",
     instructions=(
-        "Pengingat adalah aplikasi task & jadwal pribadi Tegar (HP Android + PC Windows, satu server). "
+        "Timeloo (dulu bernama Pengingat) adalah aplikasi task & jadwal pribadi Tegar (HP Android + PC Windows, satu server). "
         "Zona waktu Asia/Jakarta (+07:00). Bahasa pengguna: Indonesia. "
         "Sesi kerja (jadwal) akan BERDERING seperti telepon di HP & PC sebelum mulai, jadi konfirmasikan "
         "tanggal & jam sebelum menjadwalkan bila permintaan pengguna ambigu. "
@@ -57,6 +57,7 @@ mcp = MCPServer(
 )
 mcp.custom_route("/oauth/login", methods=["GET", "POST"])(login_page)
 mcp.custom_route("/oauth/logo.svg", methods=["GET"])(logo)
+mcp.custom_route("/oauth/wordmark.svg", methods=["GET"])(wordmark)
 
 
 async def _prm_root(request):
@@ -423,7 +424,7 @@ def geser_jadwal(
 @mcp.prompt(title="Weekly review", description="Review mingguan terpandu: rekap, evaluasi prioritas, lalu rencana & jadwal minggu depan.")
 def weekly_review() -> str:
     return (
-        "Pandu aku melakukan weekly review di Pengingat, dalam bahasa Indonesia yang santai dan ringkas. Langkah:\n"
+        "Pandu aku melakukan weekly review di Timeloo, dalam bahasa Indonesia yang santai dan ringkas. Langkah:\n"
         "1. Panggil `rekap_minggu` dan `analisis_prioritas`. Rangkum: apa yang selesai, jam terjadwal, yang lewat deadline, "
         "dan task yang sedang jalan (ingatkan kalau melebihi batas WIP).\n"
         "2. Untuk tiap task yang lewat deadline, tanyakan satu per satu: geser deadline, kerjakan, atau turunkan kepentingan.\n"

@@ -74,7 +74,7 @@ function render() {
     h("button", { class: "w-x", title: "Sembunyikan widget (bisa dimunculkan lagi dari ikon tray)", "aria-label": "Sembunyikan widget", onclick: () => T && T.invoke("hide_widget") }, "✕"));
   const kids = [head];
   if (!S.token) {
-    kids.push(h("div", { class: "w-e" }, "Buka aplikasi Pengingat dan masuk dulu."));
+    kids.push(h("div", { class: "w-e" }, "Buka aplikasi Timeloo dan masuk dulu."));
   } else if (!next) {
     kids.push(h("div", { class: "w-t", onclick: openMain }, "Tidak ada jadwal"), h("div", { class: "w-e" }, "Buka Calendar untuk menjadwalkan task."));
   } else {

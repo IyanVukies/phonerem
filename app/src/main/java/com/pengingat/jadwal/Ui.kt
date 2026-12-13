@@ -110,8 +110,18 @@ object Ui {
         gravity = Gravity.START
     }
 
+    /** Ikon Timeloo: tile putih bersudut membulat (radius 26%) berisi logo. */
     fun appIcon(ctx: Context, sizeDp: Int) = ImageView(ctx).apply {
         setImageResource(R.mipmap.ic_launcher)
+        contentDescription = null
+        val r = dp(ctx, sizeDp) * 0.26f
+        outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(v: android.view.View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, r)
+        }
+        clipToOutline = true
+        foreground = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = r; setStroke(maxOf(1, dp(ctx, 1) / 2 + 1), Color.parseColor("#D6D2C4"))
+        }
         layoutParams = LinearLayout.LayoutParams(dp(ctx, sizeDp), dp(ctx, sizeDp))
     }
 

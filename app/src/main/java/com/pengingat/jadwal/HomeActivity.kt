@@ -65,7 +65,10 @@ class HomeActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(Ui.dp(this@HomeActivity, 10), 0, 0, 0)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                addView(Ui.text(this@HomeActivity, "Pengingat", 24f, C.INK, serif = true))
+                addView(android.widget.ImageView(this@HomeActivity).apply {
+                    setImageResource(R.drawable.timeloo_wordmark); contentDescription = "Timeloo"; adjustViewBounds = true
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(this@HomeActivity, 26))
+                })
                 syncText = Ui.text(this@HomeActivity, "", 12f, C.MUTED)
                 addView(syncText)
             })

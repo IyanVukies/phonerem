@@ -1,4 +1,4 @@
-"""API Pengingat Telepon (tahap 1).
+"""API Timeloo (dulu Pengingat Telepon).
 
 Tiga jenis data:
 - project : nama + warna
@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from . import auth, db
 
-api = FastAPI(title="Pengingat Telepon API", version="0.6.0")
+api = FastAPI(title="Timeloo API", version="0.6.1")
 
 
 class MethodOverride:
