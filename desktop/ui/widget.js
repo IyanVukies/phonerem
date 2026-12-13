@@ -36,9 +36,33 @@ function when(d) {
 }
 const openMain = () => T && T.invoke("open_main");
 
+let pomo = null;
+const mmss = (ms) => { const x = Math.max(0, Math.round(ms / 1000)); return `${pad(Math.floor(x / 60))}:${pad(x % 60)}`; };
+const PLABEL = { focus: "FOKUS 🍅", break: "ISTIRAHAT", long: "ISTIRAHAT PANJANG" };
+
+function renderPomo(S) {
+  const t = (S.tasks || {})[pomo.task_id];
+  const left = pomo.ends_ms - Date.now(), total = Math.max(1, pomo.ends_ms - pomo.started_ms);
+  const head = h("div", { class: "w-h" },
+    h("img", { class: "logo", src: "logo.svg", alt: "" }),
+    h("span", { "data-tauri-drag-region": "" }, PLABEL[pomo.phase] || "FOKUS"),
+    h("div", { class: "sp", "data-tauri-drag-region": "" }),
+    h("button", { class: "w-x", title: "Kecilkan jadi Toki", "aria-label": "Kecilkan jadi Toki", onclick: () => T && T.invoke("widget_to_pet") }, "▾"),
+    h("button", { class: "w-x", title: "Sembunyikan widget", "aria-label": "Sembunyikan widget", onclick: () => T && T.invoke("hide_widget") }, "✕"));
+  document.getElementById("w").replaceChildren(head,
+    h("div", { class: "w-t", style: { fontSize: "34px", fontVariantNumeric: "tabular-nums" }, onclick: openMain }, mmss(left)),
+    h("div", { class: "w-m" }, t ? t.title : (pomo.title || "Fokus umum")),
+    h("div", { class: "w-pbar" }, h("i", { style: { width: `${Math.round((1 - left / total) * 100)}%` } })),
+    h("div", { class: "w-l", style: { flexDirection: "row", gap: "6px" } },
+      h("button", { class: "w-btn", onclick: () => T && T.invoke("pomo_skip") }, "Lewati"),
+      h("button", { class: "w-btn", onclick: () => T && T.invoke("pomo_stop") }, "Berhenti"),
+      h("span", { style: { marginLeft: "auto", alignSelf: "center" } }, "🍅".repeat(Math.min(pomo.done, 6)))));
+}
+
 function render() {
   let S = {};
   try { S = JSON.parse(localStorage.getItem("pengingat")) || {}; } catch { /* kosong */ }
+  if (pomo && pomo.active && S.token) { renderPomo(S); return; }
   const now = new Date(), blocks = Object.values(S.blocks || {}).sort((a, b) => a.start_ts - b.start_ts);
   const upcoming = blocks.filter((b) => b.end_ts * 1000 > now.getTime());
   const next = upcoming[0];
@@ -70,5 +94,10 @@ function render() {
   document.getElementById("w").replaceChildren(...kids);
 }
 window.addEventListener("storage", render);
+if (T) {
+  T.invoke("pomo_state").then((p) => { pomo = p; render(); }).catch(() => {});
+  window.__TAURI__.event.listen("pomo", (e) => { pomo = e.payload; render(); });
+  setInterval(() => { if (pomo && pomo.active) render(); }, 1000);
+}
 setInterval(render, 20_000);
 render();

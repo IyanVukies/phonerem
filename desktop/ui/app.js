@@ -11,14 +11,14 @@ const HARI = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
 const HARI_L = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 const BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 const BULAN_L = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
-const TABLES = ["projects", "tasks", "subtasks", "blocks"];
+const TABLES = ["projects", "tasks", "subtasks", "blocks", "focus"];
 
-const EMPTY = { schema: 2, server: DEFAULT_SERVER, token: "", user: "", rev: 0, projects: {}, tasks: {}, subtasks: {}, blocks: {} };
+const EMPTY = { schema: 3, server: DEFAULT_SERVER, token: "", user: "", rev: 0, projects: {}, tasks: {}, subtasks: {}, blocks: {}, focus: {}, focusQueue: [] };
 let S = Object.assign({}, EMPTY, safeParse(localStorage.getItem("pengingat")));
 // Naikkan angka ini kalau server menambah kolom: cache lokal dibuang dan semua data diunduh ulang,
 // supaya PC tidak menampilkan nilai yang tidak pernah tersimpan di server.
-const DATA_SCHEMA = 2; // 2 = kolom complexity + durasi default (server 0.4+)
-if (S.schema !== DATA_SCHEMA) { S = Object.assign({}, EMPTY, { server: S.server, user: S.user, token: S.token, schema: DATA_SCHEMA }); }
+const DATA_SCHEMA = 3; // 3 = tabel focus (pomodoro, server 0.6+)
+if (S.schema !== DATA_SCHEMA) { S = Object.assign({}, EMPTY, { server: S.server, user: S.user, token: S.token, schema: DATA_SCHEMA, focusQueue: S.focusQueue || [] }); }
 const UI = { pmode: localStorage.getItem("pmode") || "board", pa: localStorage.getItem("pa") || "ic", view: "projects", project: null, open: null, week: mondayOf(new Date()), lastSync: null,
   focus: null, pending: false, modalEl: null, confirmDelete: null };
 
@@ -146,7 +146,7 @@ function pushAlarms() {
   const now = Date.now(), until = now + 2 * 86400e3;
   const alarms = S.token ? Object.values(S.blocks).filter((b) => b.ring && b.end_ts * 1000 > now && b.start_ts * 1000 < until).map((b) => {
     const t = S.tasks[b.task_id], p = t && S.projects[t.project_id], bs = bStart(b), be = bEnd(b);
-    return { key: `blk:${b.id}|${b.start_ts}|${b.ring_lead_min}`, title: t ? t.title : b.title || "Blok waktu",
+    return { key: `blk:${b.id}|${b.start_ts}|${b.ring_lead_min}`, task_id: b.task_id || null, title: t ? t.title : b.title || "Blok waktu",
       subtitle: `${p ? p.name + " · " : ""}${fmtWhen(bs)}–${hm(be)}`,
       start_ms: b.start_ts * 1000, end_ms: b.end_ts * 1000, ring_at_ms: b.start_ts * 1000 - b.ring_lead_min * 60e3 };
   }) : [];
@@ -228,6 +228,7 @@ function sidebar() {
     h("div", { class: "side-h", title: "Angka = task aktif (Belum + Sedang jalan)" }, "PROJECT", h("span", { style: { float: "right", fontWeight: 400, letterSpacing: 0 } }, "task aktif")),
     proj(null), projects().map(proj),
     h("button", { class: "proj", style: { color: "var(--accent-dk)" }, onclick: newProjectModal }, "+ Project baru"),
+    pomoCard(),
     h("div", { class: "side-foot" },
       h("span", {}, `${S.user}${UI.lastSync ? " · " + hm(UI.lastSync) : ""}`),
       h("button", { class: "btn ghost", style: { height: "30px", padding: "0 8px" }, onclick: () => act(async () => { await api("POST", "/v1/auth/logout"); logoutLocal(); }) }, "Keluar")));
@@ -297,8 +298,11 @@ function card(t) {
     chips(t, nb));
   return el;
 }
+function focusCount(taskId) { return Object.values(S.focus || {}).filter((f) => f.task_id === taskId).length; }
 function chips(t, nb) {
   const c = [];
+  const fc = focusCount(t.id);
+  if (fc) c.push(h("span", { class: "chip", title: `${fc} sesi fokus selesai` }, `🍅 ${fc}`));
   const imp = Prio.importance(t);
   if (imp !== 2) c.push(h("span", { class: "chip p" + imp }, imp === 1 ? "⚑ Tinggi" : "Rendah"));
   if (nb) c.push(h("span", { class: "chip when" }, icon("ring"), fmtWhen(bStart(nb))));
@@ -409,6 +413,7 @@ function drawer(t) {
       h("input", { class: "title-in", value: t.title, "aria-label": "Judul task",
         onchange: (e) => { const v = e.target.value.trim(); if (v && v !== t.title) patch({ title: v }); } }),
       h("button", { class: "x", "aria-label": "Tutup", onclick: close }, "✕")),
+    pomoTaskRow(t),
     h("div", { class: "seg", role: "group", "aria-label": "Status" },
       STATUS.map(([st, label]) => h("button", { class: t.status === st ? "on" : "", onclick: () => patch({ status: st }) }, label))),
     h("div", { class: "grid2" },
@@ -737,6 +742,86 @@ function todayView() {
     h("div", { class: "tl" }, rows.length ? rows : h("div", { class: "empty" }, "Belum ada jadwal hari ini. Buka Calendar dan tarik task ke jam kosong.")),
     dueToday.length ? h("div", { class: "list-sec" }, h("h2", {}, "Deadline hari ini"), h("div", { class: "board" }, h("div", { class: "col" }, dueToday.map(card)))) : null,
     late.length ? h("div", { class: "list-sec" }, h("h2", {}, "Terlambat"), h("div", { class: "board" }, h("div", { class: "col" }, late.map(card)))) : null);
+}
+
+
+/* ------------------------------------------------------------------ Pomodoro (timer berjalan di Rust) */
+const POMO_LABEL = { focus: "Fokus", break: "Istirahat", long: "Istirahat panjang" };
+UI.pomo = { active: false, config: { focus_min: 25, break_min: 5, long_min: 15, every: 4 } };
+const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`; };
+const pomoInvoke = (cmd, args) => (TAURI ? TAURI.invoke(cmd, args).catch((e) => toast(String(e))) : Promise.resolve(null));
+
+function pomoStart(task) {
+  if (!TAURI) { toast("Timer fokus hanya ada di aplikasi Windows."); return; }
+  pomoInvoke("pomo_start", { taskId: task ? task.id : null, title: task ? task.title : "" });
+}
+
+function pomoCard() {
+  const p = UI.pomo, c = p.config;
+  if (!p.active) {
+    const cfg = UI.pomoCfg ? h("div", { class: "pomo-cfg" },
+      [["focus_min", "Fokus"], ["break_min", "Istirahat"], ["long_min", "Panjang"]].map(([k, label]) =>
+        h("label", {}, h("span", {}, label), h("input", { class: "input", type: "number", min: "1", max: "180", id: "pc-" + k, value: String(c[k]) }))),
+      h("button", { class: "btn primary", style: { height: "32px" }, onclick: () => {
+        const v = (k) => Math.max(1, Number(document.getElementById("pc-" + k).value) || 1);
+        pomoInvoke("pomo_config", { focusMin: v("focus_min"), breakMin: v("break_min"), longMin: v("long_min") });
+        UI.pomoCfg = false; render(true);
+      } }, "Simpan")) : null;
+    return h("div", { class: "pomo idle" },
+      h("div", { class: "row" },
+        h("button", { class: "pomo-go", onclick: () => pomoStart(null), title: "Mulai fokus tanpa task" }, "🍅 Fokus"),
+        h("button", { class: "pomo-set", title: "Atur durasi", "aria-expanded": UI.pomoCfg ? "true" : "false",
+          onclick: () => { UI.pomoCfg = !UI.pomoCfg; render(true); } }, `${c.focus_min}/${c.break_min}`)),
+      cfg);
+  }
+  const t = p.task_id && S.tasks[p.task_id];
+  return h("div", { class: "pomo " + p.phase },
+    h("div", { class: "pomo-h" }, h("span", {}, POMO_LABEL[p.phase] || "Fokus"), h("span", {}, "🍅".repeat(Math.min(p.done, 8)) || "")),
+    h("div", { class: "pomo-time", id: "pomo-time" }, mmss(p.ends_ms - Date.now())),
+    h("button", { class: "pomo-task", disabled: !t, onclick: () => { if (t) { UI.open = t.id; render(true); } } }, t ? t.title : (p.title || "Fokus umum")),
+    h("div", { class: "row" },
+      h("button", { class: "btn", style: { height: "30px", flex: 1 }, onclick: () => pomoInvoke("pomo_skip") }, "Lewati"),
+      h("button", { class: "btn", style: { height: "30px", flex: 1 }, onclick: () => pomoInvoke("pomo_stop") }, "Berhenti")));
+}
+
+function pomoTaskRow(t) {
+  const p = UI.pomo, mine = p.active && p.task_id === t.id, fc = focusCount(t.id);
+  const mins = Object.values(S.focus || {}).filter((f) => f.task_id === t.id).reduce((a, f) => a + f.minutes, 0);
+  return h("div", { class: "row pomo-row" },
+    mine ? h("span", { class: "pomo-live" }, `${POMO_LABEL[p.phase]} · `, h("b", { id: "pomo-time-task" }, mmss(p.ends_ms - Date.now())))
+      : h("button", { class: "btn primary", style: { height: "34px" }, onclick: () => pomoStart(t) }, `▶ Fokus ${p.config.focus_min} mnt`),
+    fc ? h("span", { class: "muted", style: { fontSize: "12px", marginLeft: "auto" } }, `🍅 ${fc} · ${mins} mnt fokus`) : null);
+}
+
+/* catatan 🍅 dari Rust → antrean lokal → server (aman kalau sedang offline) */
+let flushing = false;
+async function flushFocus() {
+  if (!TAURI || !S.token || flushing) return;
+  flushing = true;
+  try {
+    const fresh = (await TAURI.invoke("pomo_take_logs").catch(() => [])) || [];
+    if (fresh.length) { S.focusQueue = [...(S.focusQueue || []), ...fresh]; save(); }
+    let sent = false;
+    while ((S.focusQueue || []).length) {
+      const f = S.focusQueue[0];
+      if (f.task_id && !S.tasks[f.task_id]) f.task_id = null; // task sudah dihapus: simpan sebagai fokus umum
+      try { await api("POST", "/v1/focus", f); } catch { break; }
+      S.focusQueue.shift(); save(); sent = true;
+    }
+    if (sent) sync();
+  } finally { flushing = false; }
+}
+
+if (TAURI) {
+  TAURI.invoke("pomo_state").then((p) => { if (p) { UI.pomo = p; render(); } }).catch(() => {});
+  window.__TAURI__.event.listen("pomo", (e) => { UI.pomo = e.payload; render(true); flushFocus(); });
+  setInterval(flushFocus, 15_000);
+  // hitung mundur tanpa menggambar ulang seluruh halaman
+  setInterval(() => {
+    if (!UI.pomo.active) return;
+    const txt = mmss(UI.pomo.ends_ms - Date.now());
+    for (const id of ["pomo-time", "pomo-time-task"]) { const e = document.getElementById(id); if (e) e.textContent = txt; }
+  }, 1000);
 }
 
 /* ------------------------------------------------------------------ keyboard & mulai */

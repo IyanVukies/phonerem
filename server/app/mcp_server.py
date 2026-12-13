@@ -124,7 +124,13 @@ def _fmt(ts: int) -> str:
     return f"{hari} {d.day:02d}/{d.month:02d} {d.strftime('%H.%M')}"
 
 
-def _task_view(t: dict, blocks: list[dict], projects: dict, now: datetime) -> dict:
+def _focus_stats() -> dict[str, tuple[int, int]]:
+    rows = db.get_con().execute(
+        "SELECT task_id, COUNT(*) n, SUM(minutes) m FROM focus WHERE deleted = 0 AND task_id IS NOT NULL GROUP BY task_id")
+    return {r["task_id"]: (r["n"], r["m"] or 0) for r in rows}
+
+
+def _task_view(t: dict, blocks: list[dict], projects: dict, now: datetime, focus: dict | None = None) -> dict:
     up = sorted((b for b in blocks if b.get("task_id") == t["id"] and b["end_ts"] > now.timestamp()), key=lambda b: b["start_ts"])
     p = projects.get(t.get("project_id") or "")
     v = {
@@ -144,6 +150,9 @@ def _task_view(t: dict, blocks: list[dict], projects: dict, now: datetime) -> di
         dt = P.due_text(t, blocks, now)
         if dt:
             v["keterangan_deadline"] = dt
+    n, m = (focus if focus is not None else _focus_stats()).get(t["id"], (0, 0))
+    if n:
+        v["pomodoro"] = f"{n}🍅 · {m} mnt fokus"
     if t.get("notes"):
         v["catatan"] = t["notes"]
     return v
@@ -267,8 +276,17 @@ def rekap_minggu(senin: Annotated[str | None, Field(description="YYYY-MM-DD hari
     next_a, next_b = b.date(), (b + timedelta(days=7)).date()
     nxt = [t for t in rows if t["status"] != "done" and t.get("due") and next_a.isoformat() <= t["due"] < next_b.isoformat()]
     late = [t for t in rows if t["status"] != "done" and t.get("due") and t["due"] < now.date().isoformat()]
+    fr = [dict(r) for r in db.get_con().execute(
+        "SELECT task_id, minutes FROM focus WHERE deleted = 0 AND start_ts >= ? AND start_ts < ?",
+        (int(a.timestamp()), int(b.timestamp())))]
+    per: dict[str, int] = {}
+    for r in fr:
+        key = (tasks.get(r["task_id"] or "") or {}).get("title") or "Fokus umum"
+        per[key] = per.get(key, 0) + r["minutes"]
     return {
         "minggu": f"{start.isoformat()} s.d. {(b - timedelta(days=1)).date().isoformat()}",
+        "pomodoro": {"jumlah": len(fr), "menit_fokus": sum(r["minutes"] for r in fr),
+                     "per_task_menit": dict(sorted(per.items(), key=lambda kv: -kv[1]))},
         "selesai": [_task_view(t, blocks, projects, now) for t in done],
         "jam_terjadwal": round(sum(x["end_ts"] - x["start_ts"] for x in sess) / 3600, 1),
         "sesi": [_session_view(x, tasks, projects) for x in sess],

@@ -26,7 +26,7 @@ const hm = (d) => `${pad(d.getHours())}.${pad(d.getMinutes())}`;
 const isoDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const short = (s, n = 22) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
-let ringing = null;
+let ringing = null, pomo = null;
 let state = "santai", info = { title: "", text: "" }, frac = 0;
 
 function load() { try { return JSON.parse(localStorage.getItem("pengingat")) || {}; } catch { return {}; } }
@@ -51,6 +51,13 @@ function compute() {
   if (!S.token) return ["tidur", { title: "Belum masuk", text: "Buka Pengingat lalu masuk dulu." }];
   if (ringing) return ["berdering", { title: short(ringing.title), text: "Waktunya! Cek jendela dering." }];
   if (next && minsTo <= SOON_MIN) return ["siap", { title: short(title(next)), text: `${minsTo} mnt lagi!` }];
+  if (pomo && pomo.active) {
+    const left = pomo.ends_ms - nowMs, total = Math.max(1, pomo.ends_ms - pomo.started_ms);
+    const mm = `${pad(Math.floor(Math.max(0, left) / 60000))}:${pad(Math.floor(Math.max(0, left) / 1000) % 60)}`;
+    const name = short((S.tasks || {})[pomo.task_id]?.title || pomo.title || "Fokus umum");
+    if (pomo.phase === "focus") { frac = Math.max(0, Math.min(1, left / total)); return ["fokus", { title: `🍅 ${name}`, text: `Fokus · ${mm}` }]; }
+    return ["santai", { title: "Istirahat dulu~", text: `${mm} · lalu ${name}` }];
+  }
   if (live) {
     const dur = live.end_ts - live.start_ts, left = live.end_ts * 1000 - nowMs;
     frac = Math.max(0, Math.min(1, left / (dur * 1000)));
@@ -86,6 +93,7 @@ function showBubble(ms) {
 
 async function refresh() {
   ringing = await invoke("ring_info");
+  pomo = await invoke("pomo_state");
   const [s, i] = compute();
   const changed = s !== state;
   state = s; info = i;
@@ -125,6 +133,8 @@ document.getElementById("m-open").onclick = () => { el.menu.classList.remove("sh
 document.getElementById("m-hide").onclick = () => { el.menu.classList.remove("show"); invoke("hide_widget"); };
 
 window.addEventListener("storage", refresh);
+if (T) T.event.listen("pomo", refresh);
+setInterval(() => { if (pomo && pomo.active) refresh(); }, 1000);
 setInterval(refresh, 5000);
 refresh();
 requestAnimationFrame(tick);

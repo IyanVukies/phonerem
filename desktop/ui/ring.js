@@ -17,6 +17,7 @@ const act = (a) => T && T.core.invoke("ring_action", { action: a });
 document.getElementById("close").onclick = () => act("dismiss");
 document.getElementById("snooze").onclick = () => act("snooze");
 document.getElementById("open").onclick = () => act("open");
+document.getElementById("focus").onclick = () => act("focus");
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") act("dismiss"); });
 if (T) {
   T.core.invoke("ring_info").then(show);

@@ -265,3 +265,26 @@ textarea.input { height: 90px; padding: 8px 10px; resize: vertical; }
 .framed .main { padding-top: 44px; }
 .framed .drawer { padding-top: 54px; }
 .framed .login { margin-top: calc(12vh + 20px); }
+
+/* ---------- Pomodoro ---------- */
+.pomo { margin: 10px 4px 6px; padding: 10px 12px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.pomo.idle { padding: 8px; }
+.pomo.focus { border-color: var(--accent); background: #FBF1EB; }
+.pomo.break, .pomo.long { border-color: #9DC08B; background: #F0F5EC; }
+.pomo-go { flex: 1; height: 34px; border: 0; border-radius: 10px; background: var(--accent-soft); color: #8E3F22; font-weight: 600; }
+.pomo-go:hover { background: #F1D3C4; }
+.pomo-set { height: 34px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--muted); font-size: 12px; padding: 0 9px; }
+.pomo-cfg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; align-items: end; margin-top: 4px; }
+.pomo-cfg label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--muted); }
+.pomo-cfg .input { height: 30px; padding: 0 6px; }
+.pomo-cfg .btn { grid-column: 1 / -1; }
+.pomo-h { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: #8E3F22; }
+.pomo.break .pomo-h, .pomo.long .pomo-h { color: #3F6A28; }
+.pomo-time { font-family: var(--serif); font-weight: 600; font-size: 34px; line-height: 1; letter-spacing: .5px; font-variant-numeric: tabular-nums; }
+.pomo-task { border: 0; background: transparent; padding: 0; text-align: left; font-size: 13px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pomo-task:not([disabled]):hover { text-decoration: underline; }
+.pomo-row { gap: 10px; }
+.pomo-live { font-size: 13px; color: #8E3F22; padding: 8px 12px; border-radius: 10px; background: var(--accent-soft); }
+.pomo-live b { font-variant-numeric: tabular-nums; }
+.side > .pomo { margin-top: auto; }
+.side > .pomo + .side-foot { margin-top: 0; }

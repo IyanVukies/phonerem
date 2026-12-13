@@ -161,3 +161,15 @@ def test_importance_default_and_complexity(c):
 def test_new_task_default_duration(c):
     assert c.post("/v1/tasks", json={"title": "x"}).json()["estimate_min"] == 60
     assert c.post("/v1/tasks", json={"title": "y", "estimate_min": 30}).json()["estimate_min"] == 30
+
+
+def test_focus_log(c):
+    t = c.post("/v1/tasks", json={"title": "Fokus"}).json()
+    f = c.post("/v1/focus", json={"id": "f1", "task_id": t["id"], "start_ts": 1000, "end_ts": 2500, "minutes": 25})
+    assert f.status_code == 201 and f.json()["minutes"] == 25
+    # kirim ulang (antrean offline) tidak menggandakan
+    assert c.post("/v1/focus", json={"id": "f1", "task_id": t["id"], "start_ts": 1000, "end_ts": 2500, "minutes": 25}).json()["id"] == "f1"
+    assert c.post("/v1/focus", json={"start_ts": 3000, "end_ts": 4500, "minutes": 25}).status_code == 201  # fokus umum
+    assert c.post("/v1/focus", json={"start_ts": 3000, "end_ts": 2000, "minutes": 25}).status_code == 422
+    s = c.get("/v1/sync", params={"since": 0}).json()
+    assert len(s["focus"]) == 2

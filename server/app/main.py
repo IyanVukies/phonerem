@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from . import auth, db
 
-api = FastAPI(title="Pengingat Telepon API", version="0.5.0")
+api = FastAPI(title="Pengingat Telepon API", version="0.6.0")
 
 
 class MethodOverride:
@@ -169,6 +169,7 @@ TABLES = {
     "tasks": ["id", "project_id", "title", "notes", "status", "due", "estimate_min", "priority", "complexity", "position", "done_at"],
     "subtasks": ["id", "task_id", "title", "done", "position"],
     "blocks": ["id", "task_id", "title", "start", "end", "start_ts", "end_ts", "ring", "ring_lead_min"],
+    "focus": ["id", "task_id", "start_ts", "end_ts", "minutes"],
 }
 BOOL_COLS = {"archived", "ring", "deleted", "done"}
 
@@ -208,7 +209,7 @@ def _insert(table: str, values: dict) -> dict:
             raise HTTPException(409, "id sudah dipakai")
         if table == "tasks":
             _exists(con, "projects", values.get("project_id"))
-        if table in ("blocks", "subtasks"):
+        if table in ("blocks", "subtasks") or (table == "focus" and values.get("task_id")):
             _exists(con, "tasks", values.get("task_id"))
         rev = db.next_rev(con)
         cols = list(values) + ["created_at", "updated_at", "rev"]
@@ -248,7 +249,7 @@ def _soft_delete(table: str, id_: str) -> None:
             con.execute("UPDATE tasks SET project_id = NULL, updated_at = ?, rev = ? WHERE project_id = ?",
                         (db.now_ms(), rev, id_))
         if table == "tasks":
-            for child in ("blocks", "subtasks"):
+            for child in ("blocks", "subtasks", "focus"):
                 con.execute(f"UPDATE {child} SET deleted = 1, updated_at = ?, rev = ? WHERE task_id = ? AND deleted = 0",
                             (db.now_ms(), rev, id_))
 
@@ -489,6 +490,27 @@ def today(
     overdue = [_row(r) for r in con.execute(
         "SELECT * FROM tasks WHERE deleted = 0 AND status != 'done' AND due < ? ORDER BY due", (day.isoformat(),))]
     return {"date": day.isoformat(), "tz": tz, "blocks": blocks, "due": due, "overdue": overdue}
+
+
+# --- pomodoro: satu baris per 🍅 (sesi fokus) yang selesai
+class FocusIn(BaseModel):
+    id: str | None = Field(None, max_length=64)
+    task_id: str | None = None
+    start_ts: int = Field(ge=0)
+    end_ts: int = Field(ge=0)
+    minutes: int = Field(ge=1, le=240)
+
+
+@api.post("/v1/focus", status_code=201)
+def create_focus(body: FocusIn, user=Depends(auth.current_user)):
+    if body.end_ts <= body.start_ts:
+        raise HTTPException(422, "end_ts harus setelah start_ts")
+    if body.id:  # klien bisa mengirim ulang (antrean offline): abaikan kalau sudah ada
+        try:
+            return _get("focus", body.id)
+        except HTTPException:
+            pass
+    return _insert("focus", body.model_dump())
 
 
 # --- sinkronisasi

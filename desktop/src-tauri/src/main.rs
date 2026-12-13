@@ -24,6 +24,45 @@ struct Alarm {
     start_ms: i64,
     end_ms: i64,
     ring_at_ms: i64,
+    #[serde(default)]
+    task_id: Option<String>,
+}
+
+// ------------------------------------------------------------------ Pomodoro
+#[derive(Clone, Serialize, Deserialize, Debug)]
+#[serde(default)]
+struct PomoConfig {
+    focus_min: u32,
+    break_min: u32,
+    long_min: u32,
+    every: u32, // istirahat panjang tiap N 🍅
+}
+impl Default for PomoConfig {
+    fn default() -> Self {
+        PomoConfig { focus_min: 25, break_min: 5, long_min: 15, every: 4 }
+    }
+}
+
+#[derive(Clone, Serialize, Debug, Default)]
+struct PomoState {
+    active: bool,
+    phase: String, // focus | break | long
+    task_id: Option<String>,
+    title: String,
+    started_ms: i64,
+    ends_ms: i64,
+    done: u32, // 🍅 selesai dalam rangkaian ini
+    config: PomoConfig,
+}
+
+/// Satu 🍅 selesai, menunggu dikirim ke server oleh jendela utama.
+#[derive(Clone, Serialize, Deserialize, Debug)]
+struct FocusLog {
+    id: String,
+    task_id: Option<String>,
+    start_ts: i64,
+    end_ts: i64,
+    minutes: u32,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -33,11 +72,12 @@ struct Settings {
     widget: bool,
     /// Widget sedang diperkecil jadi Toki (maskot slime)
     pet: bool,
+    pomo: PomoConfig,
     first_run_done: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { ring: true, widget: true, pet: false, first_run_done: false }
+        Settings { ring: true, widget: true, pet: false, pomo: PomoConfig::default(), first_run_done: false }
     }
 }
 
@@ -51,6 +91,8 @@ struct AppState {
     snoozes: Mutex<Vec<Alarm>>,
     fired: Mutex<HashSet<String>>,
     current: Mutex<Option<Alarm>>,
+    pomo: Mutex<PomoState>,
+    pomo_logs: Mutex<Vec<FocusLog>>,
     settings: Mutex<Settings>,
 }
 
@@ -118,11 +160,33 @@ mod sound {
             PlaySoundW(std::ptr::null(), std::ptr::null_mut(), 0);
         }
     }
+
+    /// Bunyi pendek sekali (pergantian fokus/istirahat), bukan dering telepon.
+    pub fn chime() {
+        let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
+        let file = ["Windows Notify Calendar.wav", "Windows Notify System Generic.wav", "Alarm02.wav"]
+            .iter()
+            .map(|f| format!("{}\\Media\\{}", windir, f))
+            .find(|p| std::path::Path::new(p).exists());
+        unsafe {
+            match file {
+                Some(p) => {
+                    let w: Vec<u16> = p.encode_utf16().chain(Some(0)).collect();
+                    PlaySoundW(w.as_ptr(), std::ptr::null_mut(), SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
+                }
+                None => {
+                    let w: Vec<u16> = "SystemAsterisk".encode_utf16().chain(Some(0)).collect();
+                    PlaySoundW(w.as_ptr(), std::ptr::null_mut(), SND_ALIAS | SND_ASYNC);
+                }
+            }
+        }
+    }
 }
 #[cfg(not(windows))]
 mod sound {
     pub fn start() {}
     pub fn stop() {}
+    pub fn chime() {}
 }
 
 // ------------------------------------------------------------------ jendela
@@ -283,6 +347,13 @@ fn alarm_loop(app: AppHandle) {
     loop {
         thread::sleep(Duration::from_secs(2));
         let st = app.state::<AppState>();
+        let pomo_due = {
+            let p = st.pomo.lock().unwrap();
+            p.active && now_ms() >= p.ends_ms
+        };
+        if pomo_due {
+            pomo_advance(&app, true);
+        }
         if !st.settings.lock().unwrap().ring {
             continue;
         }
@@ -307,6 +378,121 @@ fn alarm_loop(app: AppHandle) {
     }
 }
 
+// ------------------------------------------------------------------ Pomodoro: mesin keadaan
+fn pomo_emit(app: &AppHandle) {
+    let st = app.state::<AppState>();
+    let mut p = st.pomo.lock().unwrap().clone();
+    p.config = st.settings.lock().unwrap().pomo.clone();
+    let _ = app.emit("pomo", p);
+}
+
+/// Lanjut ke fase berikutnya. `completed=false` berarti dilewati (fokus yang dilewati tidak dicatat).
+fn pomo_advance(app: &AppHandle, completed: bool) {
+    let st = app.state::<AppState>();
+    let cfg = st.settings.lock().unwrap().pomo.clone();
+    let now = now_ms();
+    let (title, body) = {
+        let mut p = st.pomo.lock().unwrap();
+        if !p.active {
+            return;
+        }
+        let name = if p.title.is_empty() { "Fokus umum".to_string() } else { p.title.clone() };
+        if p.phase == "focus" {
+            if completed {
+                p.done += 1;
+                st.pomo_logs.lock().unwrap().push(FocusLog {
+                    id: format!("pc{}", now),
+                    task_id: p.task_id.clone(),
+                    start_ts: p.started_ms / 1000,
+                    end_ts: now / 1000,
+                    minutes: ((now - p.started_ms) / 60_000).max(1) as u32,
+                });
+            }
+            let long = p.done > 0 && cfg.every > 0 && p.done % cfg.every == 0 && completed;
+            let m = if long { cfg.long_min } else { cfg.break_min };
+            p.phase = if long { "long".into() } else { "break".into() };
+            p.started_ms = now;
+            p.ends_ms = now + m as i64 * 60_000;
+            ("🍅 Fokus selesai".to_string(), format!("{} · istirahat {} menit", name, m))
+        } else {
+            p.phase = "focus".into();
+            p.started_ms = now;
+            p.ends_ms = now + cfg.focus_min as i64 * 60_000;
+            ("Istirahat selesai".to_string(), format!("Lanjut fokus: {} ({} menit)", name, cfg.focus_min))
+        }
+    };
+    if completed {
+        if st.current.lock().unwrap().is_none() {
+            sound::chime(); // jangan memotong dering jadwal yang sedang bunyi
+        }
+        let _ = app.notification().builder().title(&title).body(&body).show();
+    }
+    pomo_emit(app);
+}
+
+fn pomo_begin(app: &AppHandle, task_id: Option<String>, title: String) {
+    let st = app.state::<AppState>();
+    let cfg = st.settings.lock().unwrap().pomo.clone();
+    let now = now_ms();
+    {
+        let mut p = st.pomo.lock().unwrap();
+        let same = p.active && p.task_id == task_id;
+        *p = PomoState {
+            active: true,
+            phase: "focus".into(),
+            task_id,
+            title,
+            started_ms: now,
+            ends_ms: now + cfg.focus_min as i64 * 60_000,
+            done: if same { p.done } else { 0 },
+            config: cfg,
+        };
+    }
+    pomo_emit(app);
+}
+
+#[tauri::command]
+fn pomo_state(app: AppHandle) -> PomoState {
+    let st = app.state::<AppState>();
+    let mut p = st.pomo.lock().unwrap().clone();
+    p.config = st.settings.lock().unwrap().pomo.clone();
+    p
+}
+
+#[tauri::command]
+fn pomo_start(app: AppHandle, task_id: Option<String>, title: String) {
+    pomo_begin(&app, task_id, title);
+}
+
+#[tauri::command]
+fn pomo_stop(app: AppHandle) {
+    app.state::<AppState>().pomo.lock().unwrap().active = false;
+    pomo_emit(&app);
+}
+
+#[tauri::command]
+fn pomo_skip(app: AppHandle) {
+    pomo_advance(&app, false);
+}
+
+#[tauri::command]
+fn pomo_config(app: AppHandle, focus_min: u32, break_min: u32, long_min: u32) {
+    {
+        let st = app.state::<AppState>();
+        let mut s = st.settings.lock().unwrap();
+        s.pomo.focus_min = focus_min.clamp(1, 180);
+        s.pomo.break_min = break_min.clamp(1, 60);
+        s.pomo.long_min = long_min.clamp(1, 90);
+    }
+    save_settings(&app);
+    pomo_emit(&app);
+}
+
+#[tauri::command]
+fn pomo_take_logs(app: AppHandle) -> Vec<FocusLog> {
+    std::mem::take(&mut *app.state::<AppState>().pomo_logs.lock().unwrap())
+}
+
 // ------------------------------------------------------------------ perintah dari halaman web
 #[tauri::command]
 fn set_alarms(state: tauri::State<AppState>, alarms: Vec<Alarm>) {
@@ -323,6 +509,7 @@ fn ring_action(app: AppHandle, action: String) {
     sound::stop();
     let st = app.state::<AppState>();
     let cur = st.current.lock().unwrap().take();
+    let focused_alarm = cur.clone();
     if let (Some(a), "snooze") = (cur, action.as_str()) {
         let at = now_ms() + SNOOZE_MS;
         st.snoozes.lock().unwrap().push(Alarm {
@@ -337,6 +524,11 @@ fn ring_action(app: AppHandle, action: String) {
     }
     if action == "open" {
         show_main(&app);
+    }
+    if action == "focus" {
+        if let Some(a) = focused_alarm {
+            pomo_begin(&app, a.task_id.clone(), a.title.clone());
+        }
     }
 }
 
@@ -437,7 +629,8 @@ fn main() {
                 .build(),
         )
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![set_alarms, ring_info, ring_action, open_main, hide_widget, widget_to_pet, pet_to_widget])
+        .invoke_handler(tauri::generate_handler![set_alarms, ring_info, ring_action, open_main, hide_widget, widget_to_pet, pet_to_widget,
+            pomo_state, pomo_start, pomo_stop, pomo_skip, pomo_config, pomo_take_logs])
         .on_window_event(|w, ev| {
             if let WindowEvent::CloseRequested { api, .. } = ev {
                 // tombol X hanya menyembunyikan; aplikasi tetap jalan di tray supaya dering tetap bunyi
