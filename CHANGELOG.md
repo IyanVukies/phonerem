@@ -1,0 +1,162 @@
+# Patch Notes — Pengingat
+
+Satu sistem, tiga bagian yang saling sinkron:
+
+| Bagian | Versi terbaru | Isi |
+|---|---|---|
+| 🖥️ **PC (Windows)** | **0.5.1** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
+| 📱 **HP (Android)** | **2.4** | Dering ala telepon, widget, lock screen, task & jadwal |
+| ☁️ **Server** | **0.6.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
+
+Urutan: terbaru di atas. Semua tanggal 2026.
+
+---
+
+## 🖥️ PC (Windows)
+
+### 0.5.1 — 13 Des
+- **Calendar 24 jam** (00.00–24.00) yang bisa di-scroll; sesi malam tidak lagi jatuh di luar grid.
+- Saat dibuka, Calendar otomatis menggulir ke sekitar jam sekarang; posisi scroll diingat.
+- **Nomor versi** tampil di bawah sidebar (`tegar · 20.18 · v0.5.1`).
+
+### 0.5.0 — 13 Des · Pomodoro
+- **Pomodoro** dengan default 25 menit fokus / 5 menit istirahat, dan istirahat panjang 15 menit tiap 4🍅. Semua durasi bisa diatur.
+- Mulai dari: tombol **▶ Fokus** di panel task, kartu **🍅 Fokus** di sidebar (tanpa task), atau **🍅 Mulai fokus** di jendela dering.
+- Timer berjalan di proses utama, jadi tetap tepat walau jendela disembunyikan ke tray.
+- Pergantian fase berjalan otomatis, ditandai bunyi pendek dan notifikasi Windows. Bunyinya tidak memotong dering jadwal.
+- Riwayat 🍅 tersimpan di server: chip `🍅 3` di kartu task, dan `🍅 3 · 75 mnt fokus` di panel task.
+- Tampil juga di widget (hitung mundur + progress) dan Toki (mode fokus dengan bar).
+- Antrean offline: catatan 🍅 dikirim otomatis begitu tersambung lagi.
+
+### 0.4.0 — 13 Des · Toki
+- **Toki**, maskot slime oranye pixel art. Widget bisa diperkecil (**▾**) jadi Toki, dan klik Toki mengembalikan widget.
+- 7 kondisi mengikuti jadwal: santai, "!" 10 menit lagi, berdering, fokus (bar waktu), lewat deadline (poisoned), level up, tidur (Zzz).
+- Hover memunculkan kotak dialog ala RPG. Klik kanan: Tampilkan widget · Buka Pengingat · Sembunyikan.
+- Toki bisa digeser; posisi dan mode diingat setelah restart.
+- Menu tray baru: **Kembalikan posisi widget**.
+
+### 0.3.3 — 13 Des
+- **Jendela tanpa bingkai Windows**, dengan title bar sendiri (minimize, maximize, tutup ke tray) yang menyatu dengan tampilan.
+- **Installer bertema**: ikon baru, gambar samping Welcome/Finish, dan header bergaya Pengingat.
+- Teks penjelasan permanen dihapus supaya tampilan lebih bersih.
+- Perbaikan:
+  - Panel Priority Analysis sekarang sama lebar di kedua tab.
+  - Tidak ada lagi garis di atas saat panel task terbuka.
+  - Logo sidebar sejajar title bar.
+  - PC mengunduh ulang semua data saat server menambah kolom baru, supaya tidak menampilkan nilai yang tidak tersimpan.
+  - Ikon `.exe` dipastikan memakai logo baru.
+
+### 0.3.2 — 13 Des
+- **Kalender dan dropdown custom**: Deadline dan tanggal sesi memakai kalender bergaya Pengingat; Project memakai dropdown dengan titik warna.
+- Judul halaman dan panel dibuat semibold.
+- Durasi task baru otomatis 60 menit.
+
+### 0.3.1 — 13 Des
+- **Logo resmi** di ikon PC, taskbar, tray, login, sidebar, widget, dan jendela dering (varian gelap).
+
+### 0.3.0 — 13 Des · Ringkasan & prioritas
+- Projects punya tampilan **Board / Ringkasan**.
+- Isi Ringkasan:
+  - Total, Belum, Sedang jalan, Selesai, dan progress per task.
+  - Panel Lewat deadline dan Deadline 7 hari.
+  - **Priority Analysis**: tab Impact–Complexity (+ Unclassified) dan Eisenhower otomatis (+ Belum ada deadline, dengan chip "Tetapkan deadline").
+- **Kepentingan** (Tinggi/Normal/Rendah, menggantikan label "Prioritas") dan **Complexity** (Ringan/Sedang/Berat) di panel task.
+- **WIP limit** di kolom Sedang jalan (`4/3`), hanya peringatan, dan batasnya bisa diubah.
+- Semua aturan prioritas terpusat di `priority.js`.
+
+### 0.2.2 — 13 Des
+- Bagian Jadwal di panel task diberi status jelas (**✓ Terjadwal** / **Belum dijadwalkan**) dan kartu sesi.
+- Durasi ↔ panjang blok di Calendar terhubung dua arah.
+
+### 0.2.1 — 13 Des
+- Sinkron otomatis saat pindah menu dan tiap 30 detik.
+- Pengecekan dering tiap 2 detik.
+
+### 0.2.0 — 13 Des · Tray, widget, dering
+- Aplikasi jalan di **tray**; tombol ✕ hanya menyembunyikan jendela.
+- **Autostart** saat Windows menyala.
+- **Widget desktop**: jadwal berikutnya, hitung mundur, dan sisa jadwal hari ini.
+- **Dering di PC**: jendela dering, suara, dan notifikasi Windows, dengan tombol Tutup / Tunda 5 menit / Buka.
+
+### 0.1.2 — 13 Des
+- Jadwal diketik (`dd/mm/yyyy` + `hh:mm`).
+- Durasi diubah dengan menarik tepi blok di Calendar, per 30 menit.
+
+### 0.1.1 — 13 Des
+- Buat task langsung dari Calendar: **+ Task baru**, atau klik dua kali di jam kosong.
+
+### 0.1.0 — 13 Des · Rilis pertama
+- Login ke server, **Projects** (board drag antar kolom, subtask), **Calendar** (tarik task ke jam), **Today**.
+- Installer Windows dibuat otomatis lewat GitHub Actions.
+
+---
+
+## 📱 HP (Android)
+
+### 2.4 — 13 Des
+- **Logo resmi**: ikon adaptif, ikon bertema (Android 13+), dan ikon notifikasi.
+
+### 2.3 — 13 Des
+- Label **Kepentingan** (Rendah/Normal/Tinggi) dan pilihan **Complexity** di dialog task.
+
+### 2.2 — 13 Des
+- Sinkron otomatis tiap 20 detik selama aplikasi terbuka, dan saat pindah tab.
+- Layar hanya digambar ulang kalau ada data baru, dan tidak saat sedang mengetik.
+
+### 2.1 — 13 Des
+- **Prioritas dan subtask** tampil di daftar task (⚑, ☑ 1/3) dan bisa diatur di dialog task.
+
+### 2.0 — 13 Des · Tersambung ke server
+- Tab **Hari ini** (timeline jadwal + Calendar) dan **Task** (project, quick add, status).
+- Sesi dari server ikut berdering seperti telepon.
+
+### 1.6 — 13 Des
+- 4 ukuran widget home screen; font serif bawaan.
+
+### 1.5 — 13 Des
+- Widget 4×2 dan notifikasi lock screen (Live Update).
+
+### 1.4 — 12 Des · Rilis pertama di repo
+- Alarm bergaya telepon dari Google Calendar: layar penuh, nada dering, suara pembaca (bahasa Indonesia).
+- Logo dan tampilan bergaya Claude.
+
+---
+
+## ☁️ Server
+
+### 0.6.0 — 13 Des
+- Tabel **`focus`** untuk catatan 🍅, beserta endpoint `POST /v1/focus` (aman dikirim ulang) dan ikut sinkronisasi.
+- Claude (MCP) menampilkan 🍅 per task dan total menit fokus di `rekap_minggu`.
+
+### 0.5.0 — 13 Des · Konektor Claude (MCP)
+- Server MCP di `/mcp`, dengan login **OAuth 2.1** (pendaftaran otomatis, PKCE) memakai halaman login Pengingat.
+- Tool baca: `hari_ini`, `daftar_project`, `daftar_task`, `detail_task`, `analisis_prioritas`, `rekap_minggu`.
+- Tool tulis: `buat_task`, `ubah_task`, `tambah_subtask`, `centang_subtask`, `jadwalkan`, `geser_jadwal`. **Tidak ada tool hapus.**
+- Prompt **Weekly review**.
+- Aturan prioritas Python identik dengan PC, dicek dengan kasus tes bersama (`shared/priority_cases.json`).
+
+### 0.4.1 — 13 Des
+- Durasi task baru default 60 menit.
+
+### 0.4.0 — 13 Des
+- Kolom **`complexity`**; kepentingan (`priority`) default Normal.
+
+### 0.3.0 — 13 Des
+- Durasi task ↔ panjang sesi terhubung dua arah.
+
+### 0.2.1 — 13 Des
+- CORS untuk aplikasi PC.
+
+### 0.2.0 — 13 Des
+- Prioritas dan subtask.
+
+### 0.1.0 — 13 Des · Tahap 1
+- FastAPI + SQLite: login per perangkat, project, task, sesi (blok jadwal), Today, sinkronisasi `rev`.
+- Deploy: systemd, Caddy (HTTPS, tidak menimpa situs lain), dan backup harian.
+
+---
+
+## Rencana
+- **Uji pakai 1 minggu** (13–20 Des), lalu weekly review via Claude.
+- **Tahap 4**: Goals & Insights, berdasarkan hasil uji pakai.
+- **Android**: Pomodoro, Ringkasan, dan Toki menyusul.
