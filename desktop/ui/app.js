@@ -354,6 +354,14 @@ function calendarView() {
     const col = h("div", { class: "day" + (sameDay(d, now) ? " today" : ""), style: { height: H + "px" },
       ondragover: (e) => { e.preventDefault(); col.classList.add("over"); },
       ondragleave: () => col.classList.remove("over"),
+      ondblclick: (e) => {
+        if (e.target !== col) return; // bukan di atas blok
+        const y = e.clientY - col.getBoundingClientRect().top;
+        const mins = DAY_START * 60 + Math.max(0, Math.floor(((y / HOUR_PX) * 60) / 30) * 30);
+        const s = new Date(d); s.setHours(0, mins, 0, 0);
+        if (s <= new Date()) { toast("Waktu itu sudah lewat."); return; }
+        quickScheduleModal(s);
+      },
       ondrop: (e) => {
         e.preventDefault(); col.classList.remove("over");
         const y = e.clientY - col.getBoundingClientRect().top;
@@ -399,11 +407,17 @@ function calendarView() {
         h("span", { style: { fontWeight: 600, padding: "0 6px" } }, range),
         h("button", { class: "btn", "aria-label": "Minggu berikutnya", onclick: () => { UI.week = addDays(UI.week, 7); render(true); } }, "›"),
         h("button", { class: "btn ghost", onclick: () => { UI.week = mondayOf(new Date()); render(true); } }, "Minggu ini"))),
-    h("p", { class: "sub" }, "Tarik task dari kiri ke jam kosong; durasi ikut estimasi (default 60 menit). Geser blok untuk memindah jadwal."),
+    h("p", { class: "sub" }, "Klik dua kali jam kosong untuk buat task baru di jam itu, atau tarik task dari kiri. Geser blok untuk memindah jadwal."),
     h("div", { class: "cal-wrap" },
       h("aside", { class: "pool", "aria-label": "Belum dijadwalkan" },
         h("div", { class: "col-h" }, h("span", {}, "Belum dijadwalkan"), h("span", {}, String(pool.length))),
-        pool.length ? pool.map(card) : h("div", { class: "muted", style: { padding: "4px" } }, "Semua task sudah dijadwalkan.")),
+        pool.length ? pool.map(card) : h("div", { class: "muted", style: { padding: "4px" } }, "Semua task sudah dijadwalkan."),
+        h("input", { class: "quick", id: "quick-pool", placeholder: "+ Task baru", "aria-label": "Tambah task baru",
+          onkeydown: (e) => {
+            if (e.key !== "Enter" || !e.target.value.trim()) return;
+            const title = e.target.value.trim(); e.target.value = ""; UI.focus = "quick-pool";
+            act(() => api("POST", "/v1/tasks", { title, status: "todo", project_id: UI.project || undefined, position: Date.now() / 1000 }));
+          } })),
       h("section", { class: "week", "aria-label": "Grid minggu" },
         h("div", { class: "days" }, h("div", { class: "gut" }),
           days.map((d) => h("div", { class: sameDay(d, now) ? "today" : "" }, h("b", {}, HARI[d.getDay()]), " " + d.getDate()))),
@@ -412,6 +426,30 @@ function calendarView() {
             [...Array(DAY_END - DAY_START + 1)].map((_, i) => h("span", { style: { top: i * HOUR_PX + "px" } }, `${pad(DAY_START + i)}.00`))),
           days.map(dayCol)),
         h("div", { class: "muted", style: { fontSize: "12px", paddingTop: "10px" } }, "Rapat dari Google Calendar hanya tampil di HP."))));
+}
+
+function quickScheduleModal(start) {
+  const title = h("input", { class: "input", id: "qs-title", placeholder: "Mis. Revisi Bab 3" });
+  const proj = h("select", { class: "input" }, h("option", { value: "" }, "Tanpa project"),
+    projects().map((p) => h("option", { value: p.id, selected: p.id === UI.project ? "selected" : null }, p.name)));
+  const dur = h("select", { class: "input" }, [30, 60, 90, 120, 180].map((m) => h("option", { value: String(m), selected: m === 60 ? "selected" : null }, `${m} menit`)));
+  const close = () => { UI.modalEl = null; render(true); };
+  const create = () => {
+    const t = title.value.trim(); if (!t) { toast("Isi judul task."); return; }
+    const m = Number(dur.value), pid = proj.value || undefined; close();
+    act(async () => {
+      const task = await api("POST", "/v1/tasks", { title: t, status: "todo", project_id: pid, estimate_min: m, position: Date.now() / 1000 });
+      await api("POST", "/v1/blocks", { task_id: task.id, start: iso(start), end: iso(new Date(start.getTime() + m * 60e3)), ring: true, ring_lead_min: 10 });
+    });
+  };
+  title.addEventListener("keydown", (e) => { if (e.key === "Enter") create(); });
+  UI.modalEl = h("div", { class: "scrim", style: { justifyContent: "center", alignItems: "center" }, onclick: close },
+    h("div", { class: "modal", role: "dialog", "aria-label": "Task baru terjadwal", onclick: (e) => e.stopPropagation() },
+      h("h2", { style: { fontSize: "22px" } }, "Task baru"),
+      h("div", { class: "muted" }, `${HARI_L[start.getDay()]}, ${start.getDate()} ${BULAN_L[start.getMonth()]} · mulai ${hm(start)} · berdering 10 menit sebelumnya`),
+      field("Judul", title), h("div", { class: "grid2" }, field("Project", proj), field("Durasi", dur)),
+      h("div", { class: "row", style: { justifyContent: "flex-end" } }, h("button", { class: "btn", onclick: close }, "Batal"), h("button", { class: "btn primary", onclick: create }, "Buat & jadwalkan"))));
+  UI.focus = "qs-title"; render(true);
 }
 
 /* ------------------------------------------------------------------ Today */
