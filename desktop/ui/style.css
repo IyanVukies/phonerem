@@ -250,3 +250,17 @@ textarea.input { height: 90px; padding: 8px 10px; resize: vertical; }
 
 /* panel Priority Analysis mengisi sisa lebar, sama di kedua tab */
 .sum-wrap > .grow { flex: 1; }
+
+/* ---------- title bar sendiri (jendela tanpa bingkai) ---------- */
+#titlebar { position: fixed; top: 0; left: 0; right: 0; height: 34px; z-index: 50; display: flex; justify-content: flex-end; -webkit-user-select: none; user-select: none; }
+#titlebar[hidden] { display: none; }
+.tb-ctrl { display: flex; height: 100%; }
+.tb-ctrl button { width: 46px; height: 100%; border: 0; background: transparent; color: var(--ink); display: grid; place-items: center; border-radius: 0; }
+.tb-ctrl button:hover { background: rgba(61,57,41,.08); }
+.tb-ctrl button:active { background: rgba(61,57,41,.14); }
+.tb-ctrl button.close:hover { background: #C42B1C; color: #fff; }
+.tb-ctrl button.close:active { background: #A52A1C; color: #fff; }
+.framed .side { padding-top: 42px; }
+.framed .main { padding-top: 44px; }
+.framed .scrim { top: 34px; }
+.framed .login { margin-top: calc(12vh + 20px); }

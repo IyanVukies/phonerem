@@ -7,9 +7,17 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="titlebar" data-tauri-drag-region hidden>
+  <div class="tb-ctrl">
+    <button id="tb-min" aria-label="Minimalkan" title="Minimalkan"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10" stroke="currentColor" stroke-width="1.1"/></svg></button>
+    <button id="tb-max" aria-label="Perbesar" title="Perbesar"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect x="0.5" y="0.5" width="9" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.1"/></svg></button>
+    <button id="tb-close" class="close" aria-label="Tutup ke tray" title="Tutup (tetap jalan di tray)"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0.5 0.5l9 9M9.5 0.5l-9 9" stroke="currentColor" stroke-width="1.1"/></svg></button>
+  </div>
+</div>
 <div id="app" aria-live="polite"></div>
 <div id="toast" role="status"></div>
 <script src="priority.js"></script>
 <script src="app.js"></script>
+<script src="titlebar.js"></script>
 </body>
 </html>
