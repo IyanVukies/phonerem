@@ -1,0 +1,80 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from app import auth, db
+from app.main import app
+
+
+@pytest.fixture()
+def c(tmp_path, monkeypatch):
+    db.reset_for_tests(str(tmp_path / "t.db"))
+    monkeypatch.setattr(auth.time, "sleep", lambda s: None)
+    auth.create_user("tegar", "rahasia-panjang-123")
+    client = TestClient(app)
+    tok = client.post("/v1/auth/login", json={"username": "tegar", "password": "rahasia-panjang-123", "device": "tes"}).json()["token"]
+    client.headers["Authorization"] = f"Bearer {tok}"
+    return client
+
+
+def test_health_and_auth_required(c):
+    assert c.get("/health").json()["ok"] is True
+    anon = TestClient(app)
+    assert anon.get("/v1/projects").status_code == 401
+    assert anon.get("/v1/projects", headers={"Authorization": "Bearer salah"}).status_code == 401
+    assert anon.post("/v1/auth/login", json={"username": "tegar", "password": "salah"}).status_code == 401
+    assert c.get("/v1/me").json()["username"] == "tegar"
+
+
+def test_project_task_flow(c):
+    p = c.post("/v1/projects", json={"name": "Tesis", "color": "#D97757"}).json()
+    assert c.post("/v1/projects", json={"name": "x", "color": "oranye"}).status_code == 422
+    t = c.post("/v1/tasks", json={"project_id": p["id"], "title": "Revisi bab 3", "due": "2026-12-15", "estimate_min": 90}).json()
+    assert t["status"] == "todo" and t["due"] == "2026-12-15"
+    assert c.post("/v1/tasks", json={"project_id": "tidak-ada", "title": "x"}).status_code == 422
+
+    t2 = c.patch(f"/v1/tasks/{t['id']}", json={"status": "done"}).json()
+    assert t2["status"] == "done" and t2["done_at"]
+    assert len(c.get("/v1/tasks", params={"include_done": False}).json()) == 0
+    assert len(c.get("/v1/tasks", params={"project_id": p["id"]}).json()) == 1
+
+    # Hapus project: task tetap ada, tapi lepas dari project
+    assert c.delete(f"/v1/projects/{p['id']}").status_code == 204
+    assert c.get("/v1/tasks").json()[0]["project_id"] is None
+    assert c.get("/v1/projects").json() == []
+
+
+def test_blocks_today_and_sync(c):
+    t = c.post("/v1/tasks", json={"title": "Bimbingan tesis", "due": "2026-12-14"}).json()
+    b = c.post("/v1/blocks", json={"task_id": t["id"], "start": "2026-12-14T13:00:00+07:00",
+                                   "end": "2026-12-14T14:00:00+07:00", "ring_lead_min": 10}).json()
+    assert b["ring"] is True and b["start_ts"] < b["end_ts"]
+    assert c.post("/v1/blocks", json={"title": "x", "start": "2026-12-14T13:00:00", "end": "2026-12-14T14:00:00+07:00"}).status_code == 422
+    assert c.post("/v1/blocks", json={"title": "x", "start": "2026-12-14T14:00:00+07:00", "end": "2026-12-14T13:00:00+07:00"}).status_code == 422
+    assert c.post("/v1/blocks", json={"start": "2026-12-14T14:00:00+07:00", "end": "2026-12-14T15:00:00+07:00"}).status_code == 422
+
+    day = c.get("/v1/today", params={"date": "2026-12-14", "tz": "+07:00"}).json()
+    assert [x["task_title"] for x in day["blocks"]] == ["Bimbingan tesis"]
+    assert [x["title"] for x in day["due"]] == ["Bimbingan tesis"]
+    assert c.get("/v1/today", params={"date": "2026-12-15"}).json()["overdue"][0]["title"] == "Bimbingan tesis"
+    assert len(c.get("/v1/blocks", params={"from": "2026-12-14T00:00:00+07:00", "to": "2026-12-15T00:00:00+07:00"}).json()) == 1
+
+    s0 = c.get("/v1/sync").json()
+    rev = s0["rev"]
+    assert len(s0["tasks"]) == 1 and len(s0["blocks"]) == 1
+    c.patch(f"/v1/blocks/{b['id']}", json={"start": "2026-12-14T13:30:00+07:00"})
+    s1 = c.get("/v1/sync", params={"since": rev}).json()
+    assert [x["id"] for x in s1["blocks"]] == [b["id"]] and s1["tasks"] == []
+    assert c.patch(f"/v1/blocks/{b['id']}", json={"end": "2026-12-14T13:00:00+07:00"}).status_code == 422
+
+    # Hapus task: bloknya ikut terhapus dan muncul di sync sebagai deleted
+    c.delete(f"/v1/tasks/{t['id']}")
+    s2 = c.get("/v1/sync", params={"since": s1["rev"]}).json()
+    assert s2["tasks"][0]["deleted"] is True and s2["blocks"][0]["deleted"] is True
+
+
+def test_client_ids_and_logout(c):
+    pid = "11111111-2222-3333-4444-555555555555"
+    assert c.post("/v1/projects", json={"id": pid, "name": "Lab"}).json()["id"] == pid
+    assert c.post("/v1/projects", json={"id": pid, "name": "Lab"}).status_code == 409
+    assert c.post("/v1/auth/logout").status_code == 204
+    assert c.get("/v1/me").status_code == 401

@@ -1,0 +1,107 @@
+"""SQLite: satu file, cukup untuk satu pengguna. Setiap perubahan menaikkan `rev` global
+supaya klien (Android, PC, MCP) bisa sinkron dengan `GET /v1/sync?since=<rev>`."""
+
+import os
+import sqlite3
+import threading
+import time
+import uuid
+from contextlib import contextmanager
+
+DB_PATH = os.environ.get("PHONEREM_DB", os.path.join(os.path.dirname(__file__), "..", "data", "phonerem.db"))
+
+_lock = threading.Lock()
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, pw_hash TEXT NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tokens (
+  token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, device TEXT NOT NULL,
+  created_at INTEGER NOT NULL, last_used INTEGER
+);
+CREATE TABLE IF NOT EXISTS projects (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, color TEXT NOT NULL, position REAL NOT NULL DEFAULT 0,
+  archived INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, rev INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS tasks (
+  id TEXT PRIMARY KEY, project_id TEXT, title TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'todo', due TEXT, estimate_min INTEGER, position REAL NOT NULL DEFAULT 0,
+  done_at INTEGER,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, rev INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS blocks (
+  id TEXT PRIMARY KEY, task_id TEXT, title TEXT, start TEXT NOT NULL, "end" TEXT NOT NULL,
+  start_ts INTEGER NOT NULL, end_ts INTEGER NOT NULL,
+  ring INTEGER NOT NULL DEFAULT 1, ring_lead_min INTEGER NOT NULL DEFAULT 10,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, rev INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_projects_rev ON projects(rev);
+CREATE INDEX IF NOT EXISTS idx_tasks_rev ON tasks(rev);
+CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
+CREATE INDEX IF NOT EXISTS idx_blocks_rev ON blocks(rev);
+CREATE INDEX IF NOT EXISTS idx_blocks_time ON blocks(start_ts, end_ts);
+"""
+
+
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def new_id() -> str:
+    return str(uuid.uuid4())
+
+
+def connect() -> sqlite3.Connection:
+    os.makedirs(os.path.dirname(os.path.abspath(DB_PATH)), exist_ok=True)
+    con = sqlite3.connect(DB_PATH, check_same_thread=False, isolation_level=None)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA foreign_keys=ON")
+    con.execute("PRAGMA busy_timeout=5000")
+    return con
+
+
+_con: sqlite3.Connection | None = None
+
+
+def get_con() -> sqlite3.Connection:
+    global _con
+    if _con is None:
+        _con = connect()
+        _con.executescript(SCHEMA)
+        _con.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('rev', '0')")
+    return _con
+
+
+def reset_for_tests(path: str) -> None:
+    global _con, DB_PATH
+    if _con is not None:
+        _con.close()
+    _con = None
+    DB_PATH = path
+
+
+@contextmanager
+def tx():
+    """Transaksi tulis; semua penulisan lewat satu kunci (SQLite + 1 proses)."""
+    con = get_con()
+    with _lock:
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            yield con
+            con.execute("COMMIT")
+        except Exception:
+            con.execute("ROLLBACK")
+            raise
+
+
+def next_rev(con: sqlite3.Connection) -> int:
+    con.execute("UPDATE meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'rev'")
+    return int(con.execute("SELECT value FROM meta WHERE key = 'rev'").fetchone()[0])
+
+
+def current_rev() -> int:
+    return int(get_con().execute("SELECT value FROM meta WHERE key = 'rev'").fetchone()[0])

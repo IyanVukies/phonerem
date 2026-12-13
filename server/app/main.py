@@ -1,0 +1,384 @@
+"""API Pengingat Telepon (tahap 1).
+
+Tiga jenis data:
+- project : nama + warna
+- task    : judul, status (todo/doing/done), deadline, estimasi menit
+- block   : task (atau judul bebas) yang ditaruh di jam tertentu -> menjadi pengingat telepon di HP
+
+Semua endpoint di bawah /v1 butuh `Authorization: Bearer <token>` dari /v1/auth/login.
+"""
+
+from datetime import date as Date, datetime, timedelta, timezone
+from enum import Enum
+from typing import Any, Literal
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from pydantic import BaseModel, Field, field_validator
+
+from . import auth, db
+
+app = FastAPI(title="Pengingat Telepon API", version="0.1.0")
+
+HEX = r"^#[0-9A-Fa-f]{6}$"
+
+
+# ------------------------------------------------------------------ model
+
+class Status(str, Enum):
+    todo = "todo"
+    doing = "doing"
+    done = "done"
+
+
+class LoginIn(BaseModel):
+    username: str
+    password: str
+    device: str = "perangkat"
+
+
+class ProjectIn(BaseModel):
+    id: str | None = Field(None, max_length=64)
+    name: str = Field(min_length=1, max_length=120)
+    color: str = Field("#D97757", pattern=HEX)
+    position: float = 0
+    archived: bool = False
+
+
+class ProjectPatch(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=120)
+    color: str | None = Field(None, pattern=HEX)
+    position: float | None = None
+    archived: bool | None = None
+
+
+class TaskIn(BaseModel):
+    id: str | None = Field(None, max_length=64)
+    project_id: str | None = None
+    title: str = Field(min_length=1, max_length=300)
+    notes: str = Field("", max_length=10_000)
+    status: Status = Status.todo
+    due: Date | None = None
+    estimate_min: int | None = Field(None, ge=1, le=24 * 60)
+    position: float = 0
+
+
+class TaskPatch(BaseModel):
+    project_id: str | None = None
+    title: str | None = Field(None, min_length=1, max_length=300)
+    notes: str | None = Field(None, max_length=10_000)
+    status: Status | None = None
+    due: Date | None = None
+    estimate_min: int | None = Field(None, ge=1, le=24 * 60)
+    position: float | None = None
+
+
+def _parse_dt(v: str) -> datetime:
+    d = datetime.fromisoformat(v)
+    if d.tzinfo is None:
+        raise ValueError("waktu wajib pakai zona waktu, mis. 2026-12-14T13:00:00+07:00")
+    return d
+
+
+class BlockIn(BaseModel):
+    id: str | None = Field(None, max_length=64)
+    task_id: str | None = None
+    title: str | None = Field(None, max_length=300)
+    start: str
+    end: str
+    ring: bool = True
+    ring_lead_min: int = Field(10, ge=0, le=24 * 60)
+
+    @field_validator("start", "end")
+    @classmethod
+    def _iso(cls, v: str) -> str:
+        return _parse_dt(v).isoformat()
+
+
+class BlockPatch(BaseModel):
+    task_id: str | None = None
+    title: str | None = Field(None, max_length=300)
+    start: str | None = None
+    end: str | None = None
+    ring: bool | None = None
+    ring_lead_min: int | None = Field(None, ge=0, le=24 * 60)
+
+    @field_validator("start", "end")
+    @classmethod
+    def _iso(cls, v: str | None) -> str | None:
+        return None if v is None else _parse_dt(v).isoformat()
+
+
+# ------------------------------------------------------------------ util
+
+TABLES = {
+    "projects": ["id", "name", "color", "position", "archived"],
+    "tasks": ["id", "project_id", "title", "notes", "status", "due", "estimate_min", "position", "done_at"],
+    "blocks": ["id", "task_id", "title", "start", "end", "start_ts", "end_ts", "ring", "ring_lead_min"],
+}
+BOOL_COLS = {"archived", "ring", "deleted"}
+
+
+def _row(r) -> dict[str, Any]:
+    d = dict(r)
+    for k in BOOL_COLS & d.keys():
+        d[k] = bool(d[k])
+    return d
+
+
+def _q(col: str) -> str:
+    return f'"{col}"'
+
+
+def _get(table: str, id_: str, include_deleted: bool = False) -> dict:
+    r = db.get_con().execute(f"SELECT * FROM {table} WHERE id = ?", (id_,)).fetchone()
+    if r is None or (r["deleted"] and not include_deleted):
+        raise HTTPException(404, f"{table[:-1]} tidak ditemukan")
+    return _row(r)
+
+
+def _exists(con, table: str, id_: str | None) -> None:
+    if id_ is None:
+        return
+    r = con.execute(f"SELECT deleted FROM {table} WHERE id = ?", (id_,)).fetchone()
+    if r is None or r["deleted"]:
+        raise HTTPException(422, f"{table[:-1]} {id_} tidak ada")
+
+
+def _insert(table: str, values: dict) -> dict:
+    values = {k: v for k, v in values.items() if k in TABLES[table]}
+    values["id"] = values.get("id") or db.new_id()
+    t = db.now_ms()
+    with db.tx() as con:
+        if con.execute(f"SELECT 1 FROM {table} WHERE id = ?", (values["id"],)).fetchone():
+            raise HTTPException(409, "id sudah dipakai")
+        if table == "tasks":
+            _exists(con, "projects", values.get("project_id"))
+        if table == "blocks":
+            _exists(con, "tasks", values.get("task_id"))
+        rev = db.next_rev(con)
+        cols = list(values) + ["created_at", "updated_at", "rev"]
+        con.execute(
+            f"INSERT INTO {table} ({', '.join(map(_q, cols))}) VALUES ({', '.join('?' * len(cols))})",
+            [*values.values(), t, t, rev],
+        )
+    return _get(table, values["id"])
+
+
+def _update(table: str, id_: str, changes: dict) -> dict:
+    changes = {k: v for k, v in changes.items() if k in TABLES[table] and k != "id"}
+    _get(table, id_)
+    if not changes:
+        return _get(table, id_)
+    with db.tx() as con:
+        if table == "tasks" and "project_id" in changes:
+            _exists(con, "projects", changes["project_id"])
+        if table == "blocks" and "task_id" in changes:
+            _exists(con, "tasks", changes["task_id"])
+        rev = db.next_rev(con)
+        sets = ", ".join(f"{_q(k)} = ?" for k in changes)
+        con.execute(
+            f"UPDATE {table} SET {sets}, updated_at = ?, rev = ? WHERE id = ?",
+            [*changes.values(), db.now_ms(), rev, id_],
+        )
+    return _get(table, id_)
+
+
+def _soft_delete(table: str, id_: str) -> None:
+    _get(table, id_)
+    with db.tx() as con:
+        rev = db.next_rev(con)
+        con.execute(f"UPDATE {table} SET deleted = 1, updated_at = ?, rev = ? WHERE id = ?", (db.now_ms(), rev, id_))
+        # Anak-anaknya ikut terlepas supaya klien tidak menunjuk ke data yang sudah dihapus.
+        if table == "projects":
+            con.execute("UPDATE tasks SET project_id = NULL, updated_at = ?, rev = ? WHERE project_id = ?",
+                        (db.now_ms(), rev, id_))
+        if table == "tasks":
+            con.execute("UPDATE blocks SET deleted = 1, updated_at = ?, rev = ? WHERE task_id = ? AND deleted = 0",
+                        (db.now_ms(), rev, id_))
+
+
+def _block_values(data: dict) -> dict:
+    if "start" in data and data["start"] is not None:
+        data["start_ts"] = int(_parse_dt(data["start"]).timestamp())
+    if "end" in data and data["end"] is not None:
+        data["end_ts"] = int(_parse_dt(data["end"]).timestamp())
+    return data
+
+
+def _check_block_order(start_ts: int, end_ts: int) -> None:
+    if end_ts <= start_ts:
+        raise HTTPException(422, "jam selesai harus setelah jam mulai")
+
+
+# ------------------------------------------------------------------ endpoint
+
+@app.get("/health")
+def health():
+    return {"ok": True, "rev": db.current_rev()}
+
+
+@app.post("/v1/auth/login")
+def login(body: LoginIn):
+    token = auth.login(body.username, body.password, body.device)
+    if token is None:
+        raise HTTPException(401, "username atau password salah")
+    return {"token": token}
+
+
+@app.post("/v1/auth/logout", status_code=204)
+def logout(user=Depends(auth.current_user)):
+    auth.logout(user["token"])
+    return Response(status_code=204)
+
+
+@app.get("/v1/me")
+def me(user=Depends(auth.current_user)):
+    return {"username": user["username"], "device": user["device"]}
+
+
+# --- project
+@app.get("/v1/projects")
+def list_projects(include_archived: bool = False, user=Depends(auth.current_user)):
+    sql = "SELECT * FROM projects WHERE deleted = 0" + ("" if include_archived else " AND archived = 0")
+    return [_row(r) for r in db.get_con().execute(sql + " ORDER BY position, created_at")]
+
+
+@app.post("/v1/projects", status_code=201)
+def create_project(body: ProjectIn, user=Depends(auth.current_user)):
+    return _insert("projects", body.model_dump())
+
+
+@app.patch("/v1/projects/{id_}")
+def update_project(id_: str, body: ProjectPatch, user=Depends(auth.current_user)):
+    return _update("projects", id_, body.model_dump(exclude_unset=True))
+
+
+@app.delete("/v1/projects/{id_}", status_code=204)
+def delete_project(id_: str, user=Depends(auth.current_user)):
+    _soft_delete("projects", id_)
+    return Response(status_code=204)
+
+
+# --- task
+@app.get("/v1/tasks")
+def list_tasks(
+    project_id: str | None = None,
+    status: Status | None = None,
+    include_done: bool = True,
+    user=Depends(auth.current_user),
+):
+    sql, args = "SELECT * FROM tasks WHERE deleted = 0", []
+    if project_id:
+        sql += " AND project_id = ?"; args.append(project_id)
+    if status:
+        sql += " AND status = ?"; args.append(status.value)
+    elif not include_done:
+        sql += " AND status != 'done'"
+    return [_row(r) for r in db.get_con().execute(sql + " ORDER BY position, created_at", args)]
+
+
+def _task_values(data: dict) -> dict:
+    if isinstance(data.get("due"), Date):
+        data["due"] = data["due"].isoformat()
+    if isinstance(data.get("status"), Status):
+        data["status"] = data["status"].value
+    if "status" in data:
+        data["done_at"] = db.now_ms() if data["status"] == "done" else None
+    return data
+
+
+@app.post("/v1/tasks", status_code=201)
+def create_task(body: TaskIn, user=Depends(auth.current_user)):
+    return _insert("tasks", _task_values(body.model_dump()))
+
+
+@app.patch("/v1/tasks/{id_}")
+def update_task(id_: str, body: TaskPatch, user=Depends(auth.current_user)):
+    return _update("tasks", id_, _task_values(body.model_dump(exclude_unset=True)))
+
+
+@app.delete("/v1/tasks/{id_}", status_code=204)
+def delete_task(id_: str, user=Depends(auth.current_user)):
+    _soft_delete("tasks", id_)
+    return Response(status_code=204)
+
+
+# --- blok waktu
+@app.get("/v1/blocks")
+def list_blocks(
+    from_: str = Query(..., alias="from", description="ISO 8601 dengan zona waktu"),
+    to: str = Query(..., description="ISO 8601 dengan zona waktu"),
+    user=Depends(auth.current_user),
+):
+    try:
+        a, b = int(_parse_dt(from_).timestamp()), int(_parse_dt(to).timestamp())
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    rows = db.get_con().execute(
+        "SELECT * FROM blocks WHERE deleted = 0 AND start_ts < ? AND end_ts > ? ORDER BY start_ts", (b, a)
+    )
+    return [_row(r) for r in rows]
+
+
+@app.post("/v1/blocks", status_code=201)
+def create_block(body: BlockIn, user=Depends(auth.current_user)):
+    data = _block_values(body.model_dump())
+    if not data.get("task_id") and not data.get("title"):
+        raise HTTPException(422, "blok butuh task_id atau title")
+    _check_block_order(data["start_ts"], data["end_ts"])
+    return _insert("blocks", data)
+
+
+@app.patch("/v1/blocks/{id_}")
+def update_block(id_: str, body: BlockPatch, user=Depends(auth.current_user)):
+    cur = _get("blocks", id_)
+    data = _block_values(body.model_dump(exclude_unset=True))
+    _check_block_order(data.get("start_ts", cur["start_ts"]), data.get("end_ts", cur["end_ts"]))
+    return _update("blocks", id_, data)
+
+
+@app.delete("/v1/blocks/{id_}", status_code=204)
+def delete_block(id_: str, user=Depends(auth.current_user)):
+    _soft_delete("blocks", id_)
+    return Response(status_code=204)
+
+
+# --- ringkasan satu hari (dipakai layar "Hari ini" dan Claude)
+def _tz(offset: str) -> timezone:
+    sign = -1 if offset.startswith("-") else 1
+    h, m = offset.lstrip("+-").split(":")
+    return timezone(sign * timedelta(hours=int(h), minutes=int(m)))
+
+
+@app.get("/v1/today")
+def today(
+    date: Date | None = None,
+    tz: str = Query("+07:00", pattern=r"^[+-]\d{2}:\d{2}$"),
+    user=Depends(auth.current_user),
+):
+    zone = _tz(tz)
+    day = date or datetime.now(zone).date()
+    start = datetime(day.year, day.month, day.day, tzinfo=zone)
+    a, b = int(start.timestamp()), int((start + timedelta(days=1)).timestamp())
+    con = db.get_con()
+    blocks = [_row(r) for r in con.execute(
+        "SELECT b.*, t.title AS task_title, t.status AS task_status, t.project_id, p.name AS project_name, "
+        "p.color AS project_color FROM blocks b "
+        "LEFT JOIN tasks t ON t.id = b.task_id LEFT JOIN projects p ON p.id = t.project_id AND p.deleted = 0 "
+        "WHERE b.deleted = 0 AND b.start_ts < ? AND b.end_ts > ? ORDER BY b.start_ts", (b, a))]
+    due = [_row(r) for r in con.execute(
+        "SELECT * FROM tasks WHERE deleted = 0 AND status != 'done' AND due = ? ORDER BY position", (day.isoformat(),))]
+    overdue = [_row(r) for r in con.execute(
+        "SELECT * FROM tasks WHERE deleted = 0 AND status != 'done' AND due < ? ORDER BY due", (day.isoformat(),))]
+    return {"date": day.isoformat(), "tz": tz, "blocks": blocks, "due": due, "overdue": overdue}
+
+
+# --- sinkronisasi
+@app.get("/v1/sync")
+def sync(since: int = Query(0, ge=0), user=Depends(auth.current_user)):
+    """Semua perubahan (termasuk yang dihapus, deleted=true) sejak rev tertentu."""
+    con = db.get_con()
+    out: dict[str, Any] = {"rev": db.current_rev()}
+    for table in TABLES:
+        out[table] = [_row(r) for r in con.execute(f"SELECT * FROM {table} WHERE rev > ? ORDER BY rev", (since,))]
+    return out
