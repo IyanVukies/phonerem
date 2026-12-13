@@ -478,7 +478,7 @@ function quickScheduleModal(start) {
   UI.focus = "qs-title"; render(true);
 }
 
-/* Tarik tepi bawah blok untuk ubah durasi (kelipatan 15 menit, minimal 15 menit). */
+/* Tarik tepi bawah blok untuk ubah durasi (kelipatan 30 menit, minimal 30 menit). */
 function startResize(e, b, el) {
   e.preventDefault(); e.stopPropagation();
   el.draggable = false; UI.resizing = true;
@@ -491,7 +491,7 @@ function startResize(e, b, el) {
   show();
   const move = (ev) => {
     const raw = origMin + ((ev.clientY - startY) / HOUR_PX) * 60;
-    mins = Math.min(Math.max(15, Math.round(raw / 15) * 15), Math.max(15, dayEndMin));
+    mins = Math.min(Math.max(30, Math.round(raw / 30) * 30), Math.max(30, dayEndMin));
     el.style.height = Math.max(22, (mins / 60) * HOUR_PX - 3) + "px"; show();
   };
   const up = () => {
