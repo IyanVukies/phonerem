@@ -69,6 +69,22 @@ function iso(d) {
   const off = -d.getTimezoneOffset(), s = off >= 0 ? "+" : "-", a = Math.abs(off);
   return `${isoDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:00${s}${pad(Math.floor(a / 60))}:${pad(a % 60)}`;
 }
+/* Tanggal diketik: dd/mm/yyyy (juga dd/mm, dd-mm-yy, dd.mm.yyyy). Jam: hh:mm (juga hh.mm, hhmm, hh). */
+function parseTyped(dateStr, timeStr) {
+  const dm = dateStr.trim().match(/^(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{2}|\d{4}))?$/);
+  const tm = timeStr.trim().match(/^(\d{1,2})(?:[:.]?(\d{2}))?$/);
+  if (!dm) return { error: "Format tanggal: dd/mm/yyyy, mis. 15/12/2026" };
+  if (!tm) return { error: "Format jam: hh:mm, mis. 09:30" };
+  const now = new Date();
+  let y = dm[3] ? Number(dm[3]) : now.getFullYear(); if (y < 100) y += 2000;
+  const mo = Number(dm[2]) - 1, d = Number(dm[1]), H = Number(tm[1]), M = Number(tm[2] || 0);
+  if (H > 23 || M > 59) return { error: "Jam tidak valid. Pakai 00:00–23:59" };
+  const r = new Date(y, mo, d, H, M, 0, 0);
+  if (r.getMonth() !== mo || r.getDate() !== d) return { error: "Tanggal tidak valid" };
+  if (!dm[3] && r < now) r.setFullYear(y + 1); // dd/mm tanpa tahun yang sudah lewat = tahun depan
+  return { date: r };
+}
+const dmy = (d) => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
 const hm = (d) => `${pad(d.getHours())}.${pad(d.getMinutes())}`;
 const sameDay = (a, b) => isoDate(a) === isoDate(b);
 function fmtWhen(d) {
@@ -133,6 +149,7 @@ const visible = (t) => !UI.project || t.project_id === UI.project;
 function render(force) {
   const app = document.getElementById("app");
   const a = document.activeElement;
+  if (UI.resizing) { UI.pending = true; return; }
   if (!force && a && app.contains(a) && ["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName)) {
     // Kolom "+ tambah" yang kosong boleh digambar ulang (fokus dikembalikan); kolom yang sedang diketik ditunda.
     if (a.id && a.tagName === "INPUT" && a.value === "") UI.focus = a.id;
@@ -149,6 +166,7 @@ function render(force) {
   if (UI.focus) { document.getElementById(UI.focus)?.focus(); UI.focus = null; }
 }
 document.addEventListener("focusout", () => setTimeout(() => { if (UI.pending) render(); }, 0));
+document.addEventListener("mouseup", () => setTimeout(() => { if (UI.pending && !UI.resizing) render(); }, 0));
 
 function loginView() {
   const server = h("input", { class: "input", value: S.server, autocomplete: "url" });
@@ -262,8 +280,17 @@ function drawer(t) {
   const blocks = blocksOf(t.id).filter((b) => b.end_ts * 1000 > nowish);
 
   const next = new Date(); next.setMinutes(0, 0, 0); next.setHours(next.getHours() + 1);
-  const when = h("input", { class: "input", type: "datetime-local", value: `${isoDate(next)}T${pad(next.getHours())}:00`, "aria-label": "Tanggal dan jam mulai" });
-  const dur = h("input", { class: "input", type: "number", min: "5", step: "5", value: String(t.estimate_min || 60), "aria-label": "Durasi menit", style: { width: "90px" } });
+  const dateIn = h("input", { class: "input", value: dmy(next), placeholder: "dd/mm/yyyy", inputmode: "numeric", "aria-label": "Tanggal (dd/mm/yyyy)" });
+  const timeIn = h("input", { class: "input", value: `${pad(next.getHours())}:00`, placeholder: "hh:mm", inputmode: "numeric", "aria-label": "Jam mulai (hh:mm)" });
+  const schedule = () => {
+    const r = parseTyped(dateIn.value, timeIn.value);
+    if (r.error) { toast(r.error); return; }
+    if (r.date <= new Date()) { toast("Waktu itu sudah lewat."); return; }
+    const m = t.estimate_min || 60;
+    document.activeElement?.blur();
+    act(() => api("POST", "/v1/blocks", { task_id: t.id, start: iso(r.date), end: iso(new Date(r.date.getTime() + m * 60e3)), ring: true, ring_lead_min: 10 }));
+  };
+  for (const x of [dateIn, timeIn]) x.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); schedule(); } });
 
   const panel = h("aside", { class: "drawer", role: "dialog", "aria-label": "Detail task", onclick: (e) => e.stopPropagation() },
     h("div", { class: "drawer-h" },
@@ -304,12 +331,11 @@ function drawer(t) {
         h("span", { class: "grow" }, `${fmtWhen(bStart(b))}–${hm(bEnd(b))}`, h("span", { class: "muted" }, b.ring ? ` · dering ${b.ring_lead_min} mnt sebelum` : " · tanpa dering")),
         h("button", { class: "x", "aria-label": "Hapus jadwal", onclick: () => act(() => api("DELETE", "/v1/blocks/" + b.id)) }, "✕")))
         : h("div", { class: "muted" }, "Belum dijadwalkan. Bisa juga tarik task ke Calendar."),
-      h("div", { class: "row" }, h("div", { class: "grow" }, when), dur,
-        h("button", { class: "btn", onclick: () => {
-          const s = new Date(when.value), m = Number(dur.value) || 60;
-          if (isNaN(s) || s <= new Date()) { toast("Pilih waktu yang belum lewat."); return; }
-          act(() => api("POST", "/v1/blocks", { task_id: t.id, start: iso(s), end: iso(new Date(s.getTime() + m * 60e3)), ring: true, ring_lead_min: 10 }));
-        } }, "Jadwalkan"))),
+      h("div", { class: "row", style: { alignItems: "flex-end" } },
+        h("label", { class: "field grow" }, h("span", {}, "Tanggal · dd/mm/yyyy"), dateIn),
+        h("label", { class: "field", style: { width: "96px" } }, h("span", {}, "Jam · hh:mm"), timeIn),
+        h("button", { class: "btn", onclick: schedule }, "Jadwalkan")),
+      h("div", { class: "muted", style: { fontSize: "12px" } }, `Durasi awal ${t.estimate_min || 60} menit. Ubah dengan menarik tepi bawah blok di Calendar.`)),
 
     field("Catatan", h("textarea", { class: "input", value: t.notes || "", onchange: (e) => patch({ notes: e.target.value }) })),
     h("div", { class: "row", style: { justifyContent: "space-between" } },
@@ -389,8 +415,9 @@ function calendarView() {
       const el = h("div", { class: "blk" + (height < 50 ? " compact" : ""), draggable: "true", title: `${t ? t.title : b.title || "Blok"} · ${hm(bs)}–${hm(be)}`,
         style: { top: top + "px", height: height + "px", background: mix(c, "#FFFFFF", 0.78), color: mix(c, "#000000", 0.45), opacity: be < now ? 0.55 : 1 },
         ondragstart: (e) => e.dataTransfer.setData("text/plain", "block:" + b.id),
-        onclick: () => { if (t) { UI.open = t.id; render(true); } } },
+        onclick: () => { if (UI.justResized) return; if (t) { UI.open = t.id; render(true); } } },
         height < 50 ? null : h("small", {}, b.ring ? icon("ring") : null, `${hm(bs)}–${hm(be)}`), h("b", {}, height < 50 && b.ring ? icon("ring") : null, t ? t.title : b.title || "Blok waktu"));
+      if (be > now) el.append(h("div", { class: "blk-resize", title: "Tarik untuk ubah durasi", onmousedown: (e) => startResize(e, b, el) }));
       col.append(el);
     }
     if (sameDay(d, now) && now.getHours() >= DAY_START && now.getHours() < DAY_END) {
@@ -432,11 +459,10 @@ function quickScheduleModal(start) {
   const title = h("input", { class: "input", id: "qs-title", placeholder: "Mis. Revisi Bab 3" });
   const proj = h("select", { class: "input" }, h("option", { value: "" }, "Tanpa project"),
     projects().map((p) => h("option", { value: p.id, selected: p.id === UI.project ? "selected" : null }, p.name)));
-  const dur = h("select", { class: "input" }, [30, 60, 90, 120, 180].map((m) => h("option", { value: String(m), selected: m === 60 ? "selected" : null }, `${m} menit`)));
   const close = () => { UI.modalEl = null; render(true); };
   const create = () => {
     const t = title.value.trim(); if (!t) { toast("Isi judul task."); return; }
-    const m = Number(dur.value), pid = proj.value || undefined; close();
+    const m = 60, pid = proj.value || undefined; close();
     act(async () => {
       const task = await api("POST", "/v1/tasks", { title: t, status: "todo", project_id: pid, estimate_min: m, position: Date.now() / 1000 });
       await api("POST", "/v1/blocks", { task_id: task.id, start: iso(start), end: iso(new Date(start.getTime() + m * 60e3)), ring: true, ring_lead_min: 10 });
@@ -446,10 +472,36 @@ function quickScheduleModal(start) {
   UI.modalEl = h("div", { class: "scrim", style: { justifyContent: "center", alignItems: "center" }, onclick: close },
     h("div", { class: "modal", role: "dialog", "aria-label": "Task baru terjadwal", onclick: (e) => e.stopPropagation() },
       h("h2", { style: { fontSize: "22px" } }, "Task baru"),
-      h("div", { class: "muted" }, `${HARI_L[start.getDay()]}, ${start.getDate()} ${BULAN_L[start.getMonth()]} · mulai ${hm(start)} · berdering 10 menit sebelumnya`),
-      field("Judul", title), h("div", { class: "grid2" }, field("Project", proj), field("Durasi", dur)),
+      h("div", { class: "muted" }, `${HARI_L[start.getDay()]}, ${start.getDate()} ${BULAN_L[start.getMonth()]} · ${hm(start)}–${hm(new Date(start.getTime() + 3600e3))} · durasi bisa diubah dengan menarik tepi bawah blok`),
+      field("Judul", title), field("Project", proj),
       h("div", { class: "row", style: { justifyContent: "flex-end" } }, h("button", { class: "btn", onclick: close }, "Batal"), h("button", { class: "btn primary", onclick: create }, "Buat & jadwalkan"))));
   UI.focus = "qs-title"; render(true);
+}
+
+/* Tarik tepi bawah blok untuk ubah durasi (kelipatan 15 menit, minimal 15 menit). */
+function startResize(e, b, el) {
+  e.preventDefault(); e.stopPropagation();
+  el.draggable = false; UI.resizing = true;
+  const startY = e.clientY, h0 = el.offsetHeight, bs = bStart(b);
+  const origMin = (b.end_ts - b.start_ts) / 60;
+  const dayEndMin = (DAY_END - bs.getHours()) * 60 - bs.getMinutes();
+  let mins = origMin;
+  const tip = h("div", { class: "blk-tip" }); el.parentElement.append(tip);
+  const show = () => { tip.style.top = el.offsetTop + el.offsetHeight + 3 + "px"; tip.textContent = `${hm(bs)}–${hm(new Date(bs.getTime() + mins * 60e3))} · ${mins} mnt`; };
+  show();
+  const move = (ev) => {
+    const raw = origMin + ((ev.clientY - startY) / HOUR_PX) * 60;
+    mins = Math.min(Math.max(15, Math.round(raw / 15) * 15), Math.max(15, dayEndMin));
+    el.style.height = Math.max(22, (mins / 60) * HOUR_PX - 3) + "px"; show();
+  };
+  const up = () => {
+    document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up);
+    UI.resizing = false; UI.justResized = true; setTimeout(() => { UI.justResized = false; }, 50);
+    if (mins === origMin) { render(true); return; }
+    b.end_ts = b.start_ts + mins * 60; render(true);
+    act(() => api("PATCH", "/v1/blocks/" + b.id, { end: iso(new Date(bs.getTime() + mins * 60e3)) }));
+  };
+  document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);
 }
 
 /* ------------------------------------------------------------------ Today */
