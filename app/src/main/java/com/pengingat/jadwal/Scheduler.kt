@@ -51,7 +51,7 @@ object Scheduler {
                 val t = localMidnight + 7 * HOUR
                 val key = "${i.eventId}|${i.begin}|ad"
                 if (t >= now - GRACE && key !in fired) {
-                    out += Reminder(key, t, i.eventId, localMidnight, i.title, i.location, -1)
+                    out += Reminder(key, t, i.eventId, localMidnight, i.title, i.location, -1, end = i.end)
                 }
                 continue
             }
@@ -60,7 +60,7 @@ object Scheduler {
                 val t = i.begin - lead * MIN
                 val key = "${i.eventId}|${i.begin}|$lead"
                 if (t >= now - GRACE && key !in fired) {
-                    out += Reminder(key, t, i.eventId, i.begin, i.title, i.location, lead)
+                    out += Reminder(key, t, i.eventId, i.begin, i.title, i.location, lead, end = i.end)
                 }
             }
         }
@@ -91,7 +91,29 @@ object Scheduler {
         p.snoozes = p.snoozes + list
     }
 
+    /** Lewati satu dering terdekat saja (lead lain untuk acara yang sama tetap jalan). */
+    fun skipNext(ctx: Context): Reminder? {
+        val p = Prefs(ctx)
+        val next = candidates(ctx).firstOrNull() ?: return null
+        if (next.isSnooze) p.snoozes = p.snoozes.filter { it.key != next.key }
+        else p.fired = p.fired + next.key
+        return next
+    }
+
+    /** Geser dering terdekat menjadi N menit sebelum acara. */
+    fun moveNext(ctx: Context, minutesBefore: Int) {
+        val n = skipNext(ctx) ?: return
+        val t = n.begin - minutesBefore * MIN
+        if (t > System.currentTimeMillis()) {
+            addSnoozes(ctx, listOf(n.copy(key = "moved|${n.key}", triggerAt = t, lead = minutesBefore, isSnooze = true)))
+        }
+    }
+
     fun reschedule(ctx: Context) {
+        try { rescheduleAlarm(ctx) } finally { Surfaces.refresh(ctx) }
+    }
+
+    private fun rescheduleAlarm(ctx: Context) {
         val p = Prefs(ctx)
         val now = System.currentTimeMillis()
         val am = ctx.getSystemService(AlarmManager::class.java)

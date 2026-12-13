@@ -40,7 +40,6 @@ class RingService : Service(), TextToSpeech.OnInitListener {
         const val ACTION_REPEAT = "repeat"
         private const val EXTRA = "reminders"
         private const val NOTIF_RING = 10
-        private const val NOTIF_MISSED = 11
         const val CH_RING = "ring_v1"
         const val CH_INFO = "info_v1"
         private const val TONE_MS = 7_000L
@@ -180,6 +179,7 @@ class RingService : Service(), TextToSpeech.OnInitListener {
         if (prefs.useTts) tts = TextToSpeech(this, this)
         cycle()
         handler.postDelayed(timeoutRunnable, prefs.ringSeconds * 1000L)
+        Surfaces.refresh(this)
     }
 
     // ---- siklus: nada dering ~7 detik -> suara membacakan jadwal -> ulang ----
@@ -343,24 +343,10 @@ class RingService : Service(), TextToSpeech.OnInitListener {
         wakeLock = null
         current.clear()
         activity?.get()?.finish()
-        if (missed && wasRinging.isNotEmpty()) postMissed(wasRinging)
+        if (missed && wasRinging.isNotEmpty()) Surfaces.postMissed(this, wasRinging)
+        Surfaces.refresh(this)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
-    }
-
-    private fun postMissed(list: List<Reminder>) {
-        val open = PendingIntent.getActivity(
-            this, 2, Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        val n = Notification.Builder(this, CH_INFO)
-            .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("Pengingat tidak dijawab: ${list.first().title}")
-            .setContentText(list.joinToString(" · ") { "${it.title} (${Scheduler.fmt("HH:mm", it.begin)})" })
-            .setContentIntent(open)
-            .setAutoCancel(true)
-            .build()
-        getSystemService(NotificationManager::class.java).notify(NOTIF_MISSED, n)
     }
 
     override fun onDestroy() {

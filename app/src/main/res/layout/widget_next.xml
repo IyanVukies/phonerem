@@ -1,0 +1,42 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@drawable/w_bg" android:padding="16dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:id="@+id/tv_label" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="PENGINGAT BERIKUTNYA" android:textSize="11sp" android:textStyle="bold" android:letterSpacing="0.08" android:textColor="@color/w_label" />
+            <TextView android:id="@+id/tv_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+                android:text="Bimbingan tesis" android:fontFamily="serif" android:textSize="21sp" android:textColor="@color/w_ink" android:maxLines="1" android:ellipsize="end" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:orientation="horizontal" android:gravity="center_vertical">
+                <ImageView android:layout_width="14dp" android:layout_height="14dp" android:src="@drawable/ic_w_clock" android:tint="@color/w_muted" android:importantForAccessibility="no" />
+                <TextView android:id="@+id/tv_time" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp"
+                    android:text="13.00–14.00" android:textSize="13sp" android:textColor="@color/w_muted" android:maxLines="1" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/row_loc" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:orientation="horizontal" android:gravity="center_vertical">
+                <ImageView android:layout_width="14dp" android:layout_height="14dp" android:src="@drawable/ic_w_pin" android:tint="@color/w_muted" android:importantForAccessibility="no" />
+                <TextView android:id="@+id/tv_loc" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp"
+                    android:text="Lab Sistem Produksi" android:textSize="13sp" android:textColor="@color/w_muted" android:maxLines="1" android:ellipsize="end" />
+            </LinearLayout>
+        </LinearLayout>
+        <LinearLayout android:layout_width="76dp" android:layout_height="76dp" android:layout_marginStart="12dp"
+            android:orientation="vertical" android:gravity="center" android:background="@drawable/w_circle">
+            <TextView android:id="@+id/tv_num" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="47" android:fontFamily="serif" android:textSize="28sp" android:textColor="@color/w_circle_fg" android:includeFontPadding="false" />
+            <TextView android:id="@+id/tv_unit" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp"
+                android:text="mnt lagi" android:textSize="11sp" android:textColor="@color/w_circle_fg" />
+        </LinearLayout>
+    </LinearLayout>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:minHeight="8dp" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="44dp" android:orientation="horizontal">
+        <LinearLayout android:id="@+id/btn_skip" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:orientation="horizontal" android:gravity="center" android:background="@drawable/w_btn_outline">
+            <ImageView android:layout_width="15dp" android:layout_height="15dp" android:src="@drawable/ic_w_bell_off" android:tint="@color/w_btn_ink" android:importantForAccessibility="no" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp"
+                android:text="Lewati dering ini" android:textSize="13sp" android:textStyle="bold" android:textColor="@color/w_btn_ink" />
+        </LinearLayout>
+        <FrameLayout android:id="@+id/btn_open" android:layout_width="44dp" android:layout_height="match_parent" android:layout_marginStart="8dp"
+            android:background="@drawable/w_btn_accent" android:contentDescription="Buka aplikasi">
+            <ImageView android:layout_width="18dp" android:layout_height="18dp" android:layout_gravity="center" android:src="@drawable/ic_w_chevron" android:tint="#FFFFFF" android:importantForAccessibility="no" />
+        </FrameLayout>
+    </LinearLayout>
+</LinearLayout>

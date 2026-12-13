@@ -50,6 +50,11 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("maxVol", true)
         set(v) = sp.edit().putBoolean("maxVol", v).apply()
 
+    /** Kartu hitung mundur di lock screen 2 jam sebelum dering. */
+    var showOngoing: Boolean
+        get() = sp.getBoolean("ongoing", true)
+        set(v) = sp.edit().putBoolean("ongoing", v).apply()
+
     /** Kosong = semua kalender yang tampil di Google Calendar. */
     var calendarIds: Set<String>
         get() = HashSet(sp.getStringSet("cals", emptySet()) ?: emptySet())

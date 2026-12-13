@@ -38,6 +38,7 @@ class MainActivity : Activity() {
     private lateinit var swAlarmTone: Switch
     private lateinit var swMaxVol: Switch
     private lateinit var swAllDay: Switch
+    private lateinit var swOngoing: Switch
 
     private var ttsChecker: TextToSpeech? = null
     private var ttsIndonesiaOk: Boolean? = null
@@ -97,6 +98,7 @@ class MainActivity : Activity() {
         swAlarmTone = switch(set, "Pakai nada alarm (mati = nada dering telepon)", prefs.useAlarmTone)
         swMaxVol = switch(set, "Naikkan volume alarm ke maksimum saat berdering", prefs.maxVolume)
         swAllDay = switch(set, "Ingatkan acara seharian (pukul 07:00)", prefs.includeAllDay)
+        swOngoing = switch(set, "Kartu hitung mundur di lock screen (2 jam sebelum dering)", prefs.showOngoing)
         root.addView(set)
 
         // 3. Pilihan kalender
@@ -196,6 +198,12 @@ class MainActivity : Activity() {
         row("Bebas optimasi baterai", pm.isIgnoringBatteryOptimizations(packageName)) {
             open(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, true)
         }
+        if (Build.VERSION.SDK_INT >= 36 && prefs.showOngoing) {
+            val live = try { nm.canPostPromotedNotifications() } catch (_: Throwable) { true }
+            row("Live Update di lock screen (Android 16)", live) {
+                startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+            }
+        }
         val ttsOk = ttsIndonesiaOk
         row(if (ttsOk == null) "Suara Bahasa Indonesia (mengecek…)" else "Suara Bahasa Indonesia", ttsOk != false) {
             try { startActivity(Intent("com.android.settings.TTS_SETTINGS")) }
@@ -270,6 +278,7 @@ class MainActivity : Activity() {
         prefs.useAlarmTone = swAlarmTone.isChecked
         prefs.maxVolume = swMaxVol.isChecked
         prefs.includeAllDay = swAllDay.isChecked
+        prefs.showOngoing = swOngoing.isChecked
         if (calChecks.isNotEmpty()) {
             val checked = calChecks.filter { it.second.isChecked && it.second.isEnabled }.map { it.first.toString() }.toSet()
             val all = calChecks.filter { it.second.isEnabled }.map { it.first.toString() }.toSet()

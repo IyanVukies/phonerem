@@ -1,0 +1,17 @@
+<resources>
+    <color name="w_card">#1F1E1D</color>
+    <color name="w_border">#3D3B37</color>
+    <color name="w_ink">#F5F4ED</color>
+    <color name="w_muted">#B7B5A9</color>
+    <color name="w_label">#E8956F</color>
+    <color name="w_circle_bg">#3A2A22</color>
+    <color name="w_circle_fg">#F0A383</color>
+    <color name="w_btn_bg">#2B2A27</color>
+    <color name="w_btn_ink">#F5F4ED</color>
+    <color name="w_ok_bg">#26331F</color>
+    <color name="w_ok_fg">#9CC27F</color>
+    <color name="w_warn">#F08A6E</color>
+    <color name="w_warn_border">#5A3328</color>
+    <color name="w_accent">#D97757</color>
+    <color name="w_ring">#B4532F</color>
+</resources>

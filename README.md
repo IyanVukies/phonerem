@@ -37,6 +37,22 @@ Acara yang **dibatalkan** atau yang undangannya kamu **tolak** dilewati.
 Jika suara Indonesia belum ada: Pengaturan → Bahasa & input → Output text-to-speech → pilih
 "Speech Services by Google" → unduh data suara Bahasa Indonesia.
 
+## Widget & lock screen (v1.5)
+**Widget 4×2 "Pengingat berikutnya"** (tahan lama di home screen → Widget → Pengingat Telepon). Isinya berubah sesuai keadaan:
+| Kondisi | Tampilan |
+|---|---|
+| Ada dering hari ini | Judul, jam mulai–selesai, lokasi, hitung mundur ke dering, tombol **Lewati dering ini** |
+| Sedang berdering | Oranye tua, tombol **Tunda** & **Matikan** langsung dari home screen |
+| Tidak ada dering lagi hari ini | Centang hijau + dering pertama besok |
+| Izin belum lengkap | Daftar pengaturan yang belum beres + **Perbaiki sekarang** |
+
+Mode gelap otomatis mengikuti tema HP. Hitung mundur diperbarui tiap menit saat dering < 1 jam lagi, tiap 5 menit saat < 3 jam.
+
+**Lock screen**
+- *Menunggu*: kartu hitung mundur muncul 2 jam sebelum dering (bisa dimatikan di Pengaturan). Di Android 16 diminta sebagai **Live Update** (garis waktu + chip jam dering di status bar); di versi lama tampil sebagai notifikasi biasa dengan hitung mundur. Tombol: *Lewati dering*, *Ubah jadi 5 mnt*.
+- *Berdering*: layar penuh (seperti sebelumnya).
+- *Tidak dijawab*: notifikasi dengan tombol *Sudah tahu* dan *Bunyikan lagi N mnt*.
+
 ## Build
 - Lokal: `./gradlew assembleRelease` (butuh JDK 17+ dan Android SDK 35).
 - GitHub: push repo ini, lalu buka tab **Actions** → unduh artifact `PengingatTelepon-apk`.
