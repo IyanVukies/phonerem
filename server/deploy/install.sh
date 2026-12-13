@@ -16,7 +16,12 @@ echo "==> Data     : $DATA_DIR"
 
 echo "==> 1/6 Paket sistem (python venv, sqlite3, caddy)"
 sudo apt-get update -qq
-sudo apt-get install -y -qq python3-venv sqlite3 caddy >/dev/null
+sudo apt-get install -y -qq python3-venv sqlite3 >/dev/null
+if ! command -v caddy >/dev/null; then
+  sudo apt-get install -y -qq caddy >/dev/null
+else
+  echo "    Caddy sudah terpasang; konfigurasi situs lain dipertahankan."
+fi
 
 echo "==> 2/6 Lingkungan Python"
 python3 -m venv "$SERVER_DIR/.venv"
@@ -51,21 +56,33 @@ EOF
 sudo systemctl daemon-reload
 sudo systemctl enable --now phonerem-api
 
-echo "==> 5/6 Caddy (HTTPS otomatis dari Let's Encrypt)"
-if [ -f /etc/caddy/Caddyfile ] && [ ! -f /etc/caddy/Caddyfile.asli ]; then
-  sudo cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.asli
-fi
-sudo tee /etc/caddy/Caddyfile >/dev/null <<EOF
+echo "==> 5/6 Caddy (HTTPS otomatis) — situs lain di Caddyfile TIDAK diubah"
+CADDYFILE=/etc/caddy/Caddyfile
+sudo mkdir -p /etc/caddy/sites
+[ -f "$CADDYFILE" ] || sudo touch "$CADDYFILE"
+[ -f "$CADDYFILE.sebelum-phonerem" ] || sudo cp "$CADDYFILE" "$CADDYFILE.sebelum-phonerem"
+sudo tee /etc/caddy/sites/phonerem.caddy >/dev/null <<EOF
 $DOMAIN {
 	encode gzip
 	reverse_proxy 127.0.0.1:$PORT
 }
 EOF
+if ! sudo grep -q 'import /etc/caddy/sites/\*.caddy' "$CADDYFILE"; then
+  printf '\n# Situs tambahan (Pengingat Telepon, dll.)\nimport /etc/caddy/sites/*.caddy\n' | sudo tee -a "$CADDYFILE" >/dev/null
+fi
 if command -v ufw >/dev/null && sudo ufw status | grep -q "Status: active"; then
   sudo ufw allow 80/tcp >/dev/null
   sudo ufw allow 443/tcp >/dev/null
 fi
-sudo systemctl reload caddy || sudo systemctl restart caddy
+if sudo caddy validate --config "$CADDYFILE" --adapter caddyfile >/tmp/caddy-validate.log 2>&1; then
+  sudo systemctl reload caddy
+else
+  echo "    Konfigurasi Caddy tidak valid; dikembalikan seperti semula:"
+  tail -5 /tmp/caddy-validate.log
+  sudo cp "$CADDYFILE.sebelum-phonerem" "$CADDYFILE"
+  sudo rm -f /etc/caddy/sites/phonerem.caddy
+  exit 1
+fi
 
 echo "==> 6/6 Backup harian 03.00 (disimpan 14 hari)"
 sudo tee /etc/cron.d/phonerem-backup >/dev/null <<EOF

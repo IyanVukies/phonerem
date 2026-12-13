@@ -40,6 +40,7 @@ Dokumentasi interaktif: `https://api.tegariman.my.id/docs`.
    git clone git@github-phonerem:IyanVukies/phonerem.git ~/phonerem
    ```
 3. Pasang: `bash ~/phonerem/server/deploy/install.sh api.tegariman.my.id`
+   (Kalau Caddy sudah dipakai situs lain, misalnya Digital TPS, Caddyfile-nya tidak ditimpa: domain API ditambah lewat `/etc/caddy/sites/phonerem.caddy`, dicek dengan `caddy validate`, dan dikembalikan otomatis kalau gagal.)
 4. Buat akun: `cd ~/phonerem/server && PHONEREM_DB=/var/lib/phonerem/phonerem.db .venv/bin/python -m app.cli set-user tegar`
 5. Tes: `curl https://api.tegariman.my.id/health`
 
