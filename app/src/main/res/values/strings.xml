@@ -9,4 +9,6 @@
     <string name="widget_toki_label">Toki 2×2 · Indikator</string>
     <string name="widget_toki_wide_label">Toki 4×2 · Toki + jadwal</string>
     <string name="widget_toki_desc">Toki si slime: santai, siap, berdering, fokus, lewat deadline, atau tidur.</string>
+    <string name="widget_daily_label">Daily 4×1 · Teguk &amp; Tidur</string>
+    <string name="widget_daily_desc">+1 teguk, urungkan, dan Sleep/Wake tanpa membuka aplikasi.</string>
 </resources>

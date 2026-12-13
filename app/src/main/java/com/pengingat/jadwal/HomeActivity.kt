@@ -32,7 +32,7 @@ import java.util.Calendar
 /** Layar utama: Hari ini (timeline + Fokus), Task (daftar per project), Ringkasan (prioritas). */
 class HomeActivity : Activity() {
 
-    private enum class Tab { TODAY, TASKS, SUMMARY }
+    private enum class Tab { TODAY, TASKS, SUMMARY, DAILY }
 
     private var tab = Tab.TODAY
     private var projectFilter: String? = null
@@ -44,6 +44,16 @@ class HomeActivity : Activity() {
     private lateinit var tabToday: Button
     private lateinit var tabTasks: Button
     private lateinit var tabSummary: Button
+    private lateinit var tabDaily: Button
+    private var focusTimeView: TextView? = null
+    private val tickHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() {
+            val p = Pomodoro.state(this@HomeActivity)
+            if (tab == Tab.DAILY && p.active && !p.paused) focusTimeView?.text = Pomodoro.mmss(p.left())
+            tickHandler.postDelayed(this, 1000)
+        }
+    }
     private var summaryProject: String? = null
     private var summaryEis = true
 
@@ -87,6 +97,8 @@ class HomeActivity : Activity() {
         tabSummary = tabButton("Ringkasan") { tab = Tab.SUMMARY; render(); syncNow(quiet = true) }
         tabs.addView(tabTasks, (tabTasks.layoutParams as LinearLayout.LayoutParams).apply { marginStart = Ui.dp(this@HomeActivity, 8) })
         tabs.addView(tabSummary, (tabSummary.layoutParams as LinearLayout.LayoutParams).apply { marginStart = Ui.dp(this@HomeActivity, 8) })
+        tabDaily = tabButton("Daily") { tab = Tab.DAILY; render(); syncNow(quiet = true) }
+        tabs.addView(tabDaily, (tabDaily.layoutParams as LinearLayout.LayoutParams).apply { marginStart = Ui.dp(this@HomeActivity, 8) })
         root.addView(tabs)
 
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, Ui.dp(this@HomeActivity, 24)) }
@@ -110,7 +122,9 @@ class HomeActivity : Activity() {
         super.onResume()
         Scheduler.ensureJobs(this)
         Pomodoro.flush(this)
+        Daily.flush(this) { runOnUiThread { if (tab == Tab.DAILY) render() } }
         render()
+        tickHandler.removeCallbacks(tick); tickHandler.post(tick)
         poller.removeCallbacks(poll)
         poller.post(poll)
     }
@@ -118,6 +132,7 @@ class HomeActivity : Activity() {
     override fun onPause() {
         super.onPause()
         poller.removeCallbacks(poll)
+        tickHandler.removeCallbacks(tick)
     }
 
     // ------------------------------------------------------------------ sinkron & aksi
@@ -166,6 +181,7 @@ class HomeActivity : Activity() {
         styleTab(tabToday, tab == Tab.TODAY)
         styleTab(tabTasks, tab == Tab.TASKS)
         styleTab(tabSummary, tab == Tab.SUMMARY)
+        styleTab(tabDaily, tab == Tab.DAILY)
         content.removeAllViews()
         if (!Cloud.loggedIn(this)) { renderLogin(); return }
         focusStats = Cloud.focusStats(this)
@@ -173,6 +189,7 @@ class HomeActivity : Activity() {
             Tab.TODAY -> renderToday()
             Tab.TASKS -> renderTasks()
             Tab.SUMMARY -> renderSummary()
+            Tab.DAILY -> renderDaily()
         }
     }
 
@@ -212,13 +229,21 @@ class HomeActivity : Activity() {
         val lead = Prefs(this).leads.first()
 
         val items = mutableListOf<Item>()
-        for (b in Cloud.blocks(this)) {
+        val allBlocks = Cloud.blocks(this)
+        for (b in allBlocks) {
             val s = b.startTs * 1000; val e = b.endTs * 1000
             if (s >= day1 || e <= day0) continue
             val t = b.taskId?.let { tasks[it] }
             val pr = t?.projectId?.let { projects[it] }
             val ring = if (b.ring) "dering ${Scheduler.fmt("HH.mm", s - b.ringLeadMin * 60_000L)}" else "tanpa dering"
-            items += Item(s, e, t?.title ?: b.title ?: "Blok waktu", listOfNotNull(pr?.name, ring).joinToString(" · "),
+            // Bentrok = beririsan (selesai tepat saat yang lain mulai tidak dihitung); hanya penanda, tidak memblokir.
+            val clash = if (e <= now) null else allBlocks.filter { o -> o.id != b.id && o.startTs < b.endTs && b.startTs < o.endTs }
+                .maxByOrNull { o -> minOf(o.endTs, b.endTs) - maxOf(o.startTs, b.startTs) }
+            val clashText = clash?.let { o ->
+                val mins = (minOf(o.endTs, b.endTs) - maxOf(o.startTs, b.startTs)) / 60
+                "\n⚠ Bentrok dengan “${o.taskId?.let { id -> tasks[id]?.title } ?: o.title ?: "Blok waktu"}” · $mins mnt"
+            } ?: ""
+            items += Item(s, e, t?.title ?: b.title ?: "Blok waktu", listOfNotNull(pr?.name, ring).joinToString(" · ") + clashText,
                 pr?.let { parseColor(it.color) } ?: C.ORANGE, true, t?.id)
         }
         val chosen = Prefs(this).calendarIds
@@ -662,6 +687,253 @@ class HomeActivity : Activity() {
             if (running) startActivity(Intent(this, FocusActivity::class.java)) else FocusActivity.startFor(this, t.id, t.title)
         })
         return strip
+    }
+
+    // ------------------------------------------------------------------ Daily Life
+
+    /** Satu baris aktivitas: ikon · nama · info utama · info pendukung · tombol; ketuk baris untuk detail. */
+    private fun activityRow(iconRes: Int, tint: Int, name: String, primary: String, support: String, pct: Int?,
+                            actions: List<View>, onDetail: () -> Unit, primaryRef: ((TextView) -> Unit)? = null): View {
+        val d = { v: Int -> Ui.dp(this, v) }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(d(4), d(14), d(4), d(14))
+            isClickable = true
+            setOnClickListener { onDetail() }
+        }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(android.widget.ImageView(this).apply {
+            setImageResource(iconRes); setColorFilter(tint); contentDescription = null
+            setPadding(d(9), d(9), d(9), d(9))
+            background = GradientDrawable().apply { cornerRadius = d(12).toFloat(); setColor(Color.argb(38, Color.red(tint), Color.green(tint), Color.blue(tint))) }
+        }, LinearLayout.LayoutParams(d(40), d(40)))
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(d(12), 0, d(6), 0)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        col.addView(Ui.text(this, name, 11f, C.MUTED, bold = true).apply { letterSpacing = 0.06f })
+        val pv = Ui.text(this, primary, 24f, C.INK, bold = true).apply { fontFeatureSettings = "tnum" }
+        primaryRef?.invoke(pv)
+        col.addView(pv)
+        col.addView(Ui.text(this, support, 13f, C.MUTED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        top.addView(col)
+        top.addView(Ui.text(this, "›", 22f, C.MUTED).apply { setPadding(d(6), 0, d(2), 0); contentDescription = "Detail $name" })
+        row.addView(top)
+        val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(d(52), d(10), 0, 0) }
+        if (pct != null) bottom.addView(android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100; progress = pct.coerceIn(0, 100)
+            progressTintList = android.content.res.ColorStateList.valueOf(C.ORANGE)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(C.BORDER)
+        }, LinearLayout.LayoutParams(0, d(6), 1f).apply { marginEnd = d(8) })
+        else bottom.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        for (a in actions) bottom.addView(a)
+        row.addView(bottom)
+        return row
+    }
+
+    private fun divider() = View(this).apply { setBackgroundColor(C.BORDER) }
+
+    private fun renderDaily() {
+        focusTimeView = null
+        content.addView(Ui.text(this, Scheduler.fmt("EEEE, d MMMM", System.currentTimeMillis()), 20f, C.INK, serif = true).apply {
+            setPadding(0, Ui.dp(this@HomeActivity, 8), 0, Ui.dp(this@HomeActivity, 4))
+        })
+        val card = Ui.card(this)
+        // Hydration
+        val today = Daily.sipsToday(this)
+        val sips = today.sumOf { it.sips }; val ml = today.sumOf { it.ml }; val tgt = Daily.targetMl(this)
+        card.addView(activityRow(R.drawable.ic_daily_drop, C.ORANGE_DARK, "HYDRATION", "$sips teguk",
+            "≈ ${"%,d".format(ml).replace(',', '.')} / ${"%,d".format(tgt).replace(',', '.')} ml" + if (ml >= tgt) " · target ✓" else "",
+            (ml * 100 / tgt.coerceAtLeast(1)),
+            listOf(smallButton("+1 teguk", primary = true) { Daily.addSip(this); render() },
+                smallButton("Urungkan") { if (!Daily.undoSip(this)) toast("Belum ada teguk hari ini."); render() }),
+            { hydrationDetail() }))
+        card.addView(divider(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1))
+        // Sleep
+        val a = Daily.activeSleep(this); val last = Daily.doneSleeps(this).firstOrNull()
+        val (sp, ss) = when {
+            a != null -> Daily.fmtDur(System.currentTimeMillis() / 1000 - a.effSleep) to "Sedang tidur · sejak ${Scheduler.fmt("HH.mm", a.effSleep * 1000)}"
+            last != null -> Daily.fmtDur(last.durationS) to "Tidur ${Scheduler.fmt("HH.mm", last.effSleep * 1000)} · Bangun ${Scheduler.fmt("HH.mm", (last.effWake ?: 0) * 1000)}"
+            else -> "—" to "Belum ada catatan tidur"
+        }
+        card.addView(activityRow(R.drawable.ic_daily_moon, Color.parseColor("#3E5675"), "SLEEP", sp, ss, null,
+            listOf(darkButton(if (a != null) "Wake" else "Sleep") { toast(Daily.toggleSleep(this)); render() }),
+            { sleepDetail() }))
+        card.addView(divider(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1))
+        // Focus (Pomodoro yang sama dengan layar Fokus, notifikasi, dan widget)
+        val p = Pomodoro.state(this); val cfg = Pomodoro.config(this)
+        val (n, mins) = Cloud.focusSince(this, Daily.dayStart() * 1000)
+        val focusActions = if (!p.active) listOf(smallButton("Mulai ${cfg.work} mnt", primary = true) { FocusActivity.startFor(this, null, "") })
+        else listOf(smallButton(if (p.paused) "Lanjut" else "Jeda") { if (p.paused) Pomodoro.resume(this) else Pomodoro.pause(this); render() },
+            smallButton("Stop") { Pomodoro.stop(this); render() })
+        val what = if (p.phase == Pomodoro.Phase.WORK) p.title.ifBlank { "Fokus umum" } else Pomodoro.label(p.phase)
+        card.addView(activityRow(R.drawable.ic_daily_timer, C.ORANGE_DARK, "FOCUS",
+            if (p.active) Pomodoro.mmss(p.left()) else "%02d:00".format(cfg.work),
+            if (p.active) "${if (p.paused) "Dijeda · " else ""}🍅 ${if (p.phase == Pomodoro.Phase.WORK) p.done + 1 else p.done}/${cfg.every} · $what"
+            else if (n > 0) "Siap fokus · $n 🍅 · $mins mnt hari ini" else "Siap fokus",
+            if (p.active) (((p.total - p.left()) * 100) / p.total.coerceAtLeast(1)).toInt() else 0,
+            focusActions, { startActivity(Intent(this, FocusActivity::class.java)) }) { focusTimeView = it })
+        content.addView(card)
+        if (Daily.pending(this) > 0) content.addView(Ui.text(this, "${Daily.pending(this)} catatan menunggu dikirim ke server.", 12f, C.MUTED).apply {
+            setPadding(Ui.dp(this@HomeActivity, 4), Ui.dp(this@HomeActivity, 8), 0, 0)
+        })
+    }
+
+    private fun darkButton(label: String, onClick: () -> Unit) = smallButton(label) { onClick() }.apply {
+        setTextColor(Color.WHITE)
+        background = GradientDrawable().apply { cornerRadius = Ui.dp(this@HomeActivity, 10).toFloat(); setColor(C.INK) }
+        minWidth = Ui.dp(this@HomeActivity, 88); minimumWidth = minWidth
+    }
+
+    private fun sheet(title: String, build: (LinearLayout, () -> Unit) -> Unit) {
+        val d = { v: Int -> Ui.dp(this, v) }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(20), d(8), d(20), d(8)) }
+        val scroll = ScrollView(this).apply { addView(box) }
+        var dlg: AlertDialog? = null
+        val reopen = { dlg?.dismiss(); render(); sheet(title, build) }
+        build(box, reopen)
+        dlg = AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+            .setTitle(title).setView(scroll).setPositiveButton("Tutup", null).create()
+        dlg.setOnDismissListener { render() }
+        dlg.show()
+    }
+
+    private fun label(box: LinearLayout, s: String) = box.addView(Ui.text(this, s, 11f, C.MUTED, bold = true).apply {
+        letterSpacing = 0.06f; setPadding(0, Ui.dp(this@HomeActivity, 14), 0, Ui.dp(this@HomeActivity, 4))
+    })
+
+    private fun logRow(box: LinearLayout, left: String, mid: String, right: String, onDelete: (() -> Unit)?) {
+        box.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, Ui.dp(this@HomeActivity, 6), 0, Ui.dp(this@HomeActivity, 6))
+            addView(Ui.text(this@HomeActivity, left, 14f, C.MUTED), LinearLayout.LayoutParams(Ui.dp(this@HomeActivity, 56), LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(Ui.text(this@HomeActivity, mid, 14f, C.INK), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(Ui.text(this@HomeActivity, right, 13f, C.MUTED))
+            if (onDelete != null) addView(Ui.text(this@HomeActivity, "✕", 15f, C.MUTED).apply {
+                setPadding(Ui.dp(this@HomeActivity, 14), Ui.dp(this@HomeActivity, 4), Ui.dp(this@HomeActivity, 4), Ui.dp(this@HomeActivity, 4))
+                contentDescription = "Hapus $left"; setOnClickListener { onDelete() }
+            })
+        })
+    }
+
+    private fun bars(box: LinearLayout, values: List<Double>, labels: List<String>, color: Int, dim: Int) {
+        val d = { v: Int -> Ui.dp(this, v) }
+        val max = (values.maxOrNull() ?: 0.0).coerceAtLeast(0.0001)
+        box.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            values.forEachIndexed { i, v ->
+                addView(LinearLayout(this@HomeActivity).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
+                    addView(View(this@HomeActivity).apply {
+                        background = GradientDrawable().apply { cornerRadius = d(4).toFloat(); setColor(if (i == values.lastIndex) color else dim) }
+                    }, LinearLayout.LayoutParams(d(14), maxOf(d(3), (d(52) * (v / max)).toInt())))
+                    addView(Ui.text(this@HomeActivity, labels[i], 11f, if (i == values.lastIndex) C.INK else C.MUTED, bold = i == values.lastIndex))
+                }, LinearLayout.LayoutParams(0, d(72), 1f))
+            }
+        })
+    }
+
+    private val hariPendek = listOf("Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab")
+    private fun dayLabel(startS: Long) = hariPendek[Calendar.getInstance().apply { timeInMillis = startS * 1000 }.get(Calendar.DAY_OF_WEEK) - 1]
+
+    private fun hydrationDetail() = sheet("Hydration") { box, reopen ->
+        val today = Daily.sipsToday(this); val tgt = Daily.targetMl(this)
+        box.addView(Ui.text(this, "${today.sumOf { it.sips }} teguk ≈ ${today.sumOf { it.ml }} ml · ${today.sumOf { it.ml } * 100 / tgt.coerceAtLeast(1)}% dari $tgt ml", 14f, C.INK))
+        label(box, "HARI INI")
+        if (today.isEmpty()) box.addView(Ui.text(this, "Belum ada teguk hari ini.", 14f, C.MUTED))
+        // teguk berdekatan (≤ 2 menit) digabung
+        val groups = mutableListOf<MutableList<Daily.Sip>>()
+        for (x in today) { val g = groups.lastOrNull(); if (g != null && g.last().ts - x.ts <= 120) g += x else groups += mutableListOf(x) }
+        for (g in groups) logRow(box, Scheduler.fmt("HH.mm", g.first().ts * 1000), "+${g.sumOf { it.sips }} teguk", "≈ ${g.sumOf { it.ml }} ml") {
+            Daily.removeSips(this, g.map { it.id }); reopen()
+        }
+        label(box, "7 HARI · ml")
+        val all = Daily.sips(this)
+        val days = (6 downTo 0).map { Daily.dayStart(-it) }
+        bars(box, days.map { d0 -> all.filter { it.ts >= d0 && it.ts < d0 + 86400 }.sumOf { it.ml }.toDouble() }, days.map { dayLabel(it) }, C.ORANGE, Color.parseColor("#EBC9B8"))
+        label(box, "PENGATURAN (ikut sinkron ke PC)")
+        fun num(title: String, key: String, cur: Int, lo: Int, hi: Int) {
+            box.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                addView(Ui.text(this@HomeActivity, title, 14f, C.INK), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(EditText(this@HomeActivity).apply {
+                    setText(cur.toString()); inputType = InputType.TYPE_CLASS_NUMBER; imeOptions = EditorInfo.IME_ACTION_DONE
+                    gravity = Gravity.END; Ui.tint(this)
+                    setOnEditorActionListener { v, _, _ ->
+                        val n = v.text.toString().toIntOrNull()
+                        if (n == null || n !in lo..hi) toast("Nilai harus $lo–$hi") else { Daily.setPref(this@HomeActivity, key, n); reopen() }
+                        true
+                    }
+                }, LinearLayout.LayoutParams(Ui.dp(this@HomeActivity, 90), LinearLayout.LayoutParams.WRAP_CONTENT))
+            })
+        }
+        num("1 teguk ≈ (ml)", "hydration.ml_per_sip", Daily.mlPerSip(this), 1, 500)
+        num("Target harian (ml)", "hydration.target_ml", tgt, 100, 10000)
+        box.addView(Ui.text(this, "Estimasi pribadi, bukan ukuran pasti atau rekomendasi medis. Catatan lama tidak ikut berubah.", 12f, C.MUTED))
+    }
+
+    private fun pickTime(initialS: Long, done: (Long) -> Unit) {
+        val c = Calendar.getInstance().apply { timeInMillis = initialS * 1000 }
+        TimePickerDialog(this, { _, h, m ->
+            // waktu terdekat dengan acuan (boleh melewati tengah malam)
+            val t = Calendar.getInstance().apply { timeInMillis = initialS * 1000; set(Calendar.HOUR_OF_DAY, h); set(Calendar.MINUTE, m); set(Calendar.SECOND, 0) }
+            var ts = t.timeInMillis / 1000
+            if (ts - initialS > 12 * 3600) ts -= 86400 else if (initialS - ts > 12 * 3600) ts += 86400
+            done(ts)
+        }, c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), true).show()
+    }
+
+    private fun sleepDetail() = sheet("Sleep") { box, reopen ->
+        val a = Daily.activeSleep(this); val done = Daily.doneSleeps(this); val cur = a ?: done.firstOrNull()
+        if (cur == null) box.addView(Ui.text(this, "Tekan Sleep sebelum tidur dan Wake setelah bangun.", 14f, C.MUTED))
+        else {
+            label(box, if (a != null) "SESI BERJALAN" else "SESI TERAKHIR")
+            fun timeRow(title: String, field: String, value: Long, pressed: Long?, edited: Boolean) {
+                box.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, Ui.dp(this@HomeActivity, 4), 0, Ui.dp(this@HomeActivity, 4))
+                    addView(Ui.text(this@HomeActivity, title, 14f, C.MUTED), LinearLayout.LayoutParams(Ui.dp(this@HomeActivity, 64), LinearLayout.LayoutParams.WRAP_CONTENT))
+                    addView(smallButton(Scheduler.fmt("HH.mm", value * 1000)) {
+                        pickTime(value) { ts -> Daily.patchSleep(this@HomeActivity, cur, field, ts)?.let { toast(it) }; reopen() }
+                    })
+                    addView(Ui.text(this@HomeActivity, pressed?.let { "  ditekan ${Scheduler.fmt("HH.mm", it * 1000)}" } ?: "", 12f, C.MUTED),
+                        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    if (edited) addView(Ui.text(this@HomeActivity, "pakai tombol", 12f, C.ORANGE_DARK).apply {
+                        setPadding(Ui.dp(this@HomeActivity, 8), Ui.dp(this@HomeActivity, 6), 0, Ui.dp(this@HomeActivity, 6))
+                        setOnClickListener { Daily.patchSleep(this@HomeActivity, cur, field, null)?.let { toast(it) }; reopen() }
+                    })
+                })
+            }
+            timeRow("Tidur", "actual_sleep_ts", cur.effSleep, cur.sleepTs, cur.actualSleepTs != null)
+            if (a == null) {
+                timeRow("Bangun", "actual_wake_ts", cur.effWake ?: 0, cur.wakeTs, cur.actualWakeTs != null)
+                box.addView(Ui.text(this, "Durasi ${Daily.fmtDur(cur.durationS)}", 14f, C.INK))
+            }
+        }
+        label(box, "RIWAYAT")
+        for (r in done.take(6)) logRow(box, "${dayLabel(r.effSleep)} →", dayLabel(r.effWake ?: r.effSleep), Daily.fmtDur(r.durationS)) {
+            Daily.deleteSleep(this, r); reopen()
+        }
+        box.addView(Ui.text(this, "+ Tambah sesi yang lupa dicatat", 14f, C.ORANGE_DARK).apply {
+            setPadding(0, Ui.dp(this@HomeActivity, 10), 0, Ui.dp(this@HomeActivity, 4))
+            setOnClickListener {
+                val y = Calendar.getInstance().apply { add(Calendar.DAY_OF_MONTH, -1) }
+                DatePickerDialog(this@HomeActivity, { _, yy, mm, dd ->
+                    val base = Calendar.getInstance().apply { set(yy, mm, dd, 23, 0, 0) }.timeInMillis / 1000
+                    pickTime(base) { sTs ->
+                        pickTime(base + 7 * 3600 + 1800) { wTs0 ->
+                            val wTs = if (wTs0 <= sTs) wTs0 + 86400 else wTs0
+                            Daily.addManualSleep(this@HomeActivity, sTs, wTs)?.let { toast(it) }; reopen()
+                        }
+                    }
+                }, y.get(Calendar.YEAR), y.get(Calendar.MONTH), y.get(Calendar.DAY_OF_MONTH)).apply { setTitle("Tanggal tidur") }.show()
+            }
+        })
+        label(box, "7 MALAM · jam")
+        val nights = (6 downTo 0).map { Daily.dayStart(-it) }
+        bars(box, nights.map { d0 -> done.filter { (it.effWake ?: 0) >= d0 && (it.effWake ?: 0) < d0 + 86400 }.sumOf { it.durationS } / 3600.0 },
+            nights.map { dayLabel(it) }, Color.parseColor("#4F6A8A"), Color.parseColor("#C4CFDC"))
     }
 
     // ------------------------------------------------------------------ Ringkasan

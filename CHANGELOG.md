@@ -7,7 +7,7 @@ Satu sistem, tiga bagian yang saling sinkron:
 | Bagian | Versi terbaru | Isi |
 |---|---|---|
 | 🖥️ **PC (Windows)** | **0.8.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
-| 📱 **HP (Android)** | **2.6** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
+| 📱 **HP (Android)** | **2.7** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
 | ☁️ **Server** | **0.7.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
 
 Urutan: terbaru di atas. Semua tanggal 2026.
@@ -135,6 +135,19 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## 📱 HP (Android)
+
+### 2.7 — 14 Des · Daily Life (Patch 3)
+- **Tab Daily** berisi tiga baris aktivitas dengan tombol langsung:
+  - **Hydration**: +1 teguk, Urungkan.
+  - **Sleep**: Sleep/Wake.
+  - **Focus**: Pomodoro yang sama dengan layar Fokus.
+- Ketuk baris untuk membuka detail:
+  - Hydration: riwayat yang bisa dihapus, grafik 7 hari, serta atur ml/teguk dan target (ikut sinkron ke PC).
+  - Sleep: koreksi jam tidur/bangun lewat pemilih jam, tambah sesi yang lupa dicatat, riwayat, grafik 7 malam.
+- **Widget Daily 4×1**: jumlah teguk + progress, **+1**, ↶ urungkan, dan **Sleep/Wake**, tanpa membuka aplikasi.
+- **Toki** tidur selama sesi tidur berjalan.
+- **Tanda bentrok jadwal** (⚠ + nama sesi + menit) di timeline Hari ini.
+- Data Daily Life sinkron dengan PC (server 0.7). Pencatatan aman saat offline, dan kalau Sleep ditekan di HP dan PC tetap jadi satu sesi.
 
 ### 2.6 — 13 Des · Timeloo
 - **Nama aplikasi Timeloo** dan tulisan **Timel∞** di header Hari ini dan Pengaturan.

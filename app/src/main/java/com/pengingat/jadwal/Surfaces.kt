@@ -202,6 +202,7 @@ object Surfaces {
         push(SmallWidgetProvider::class.java) { buildSmall(ctx, st, now) }
         push(SlimWidgetProvider::class.java) { buildSlim(ctx, st, now) }
         push(LargeWidgetProvider::class.java) { buildLarge(ctx, st, now) }
+        push(DailyWidgetProvider::class.java) { buildDaily(ctx) }
         val hasToki = listOf(TokiWidgetProvider::class.java, TokiWideWidgetProvider::class.java)
             .any { mgr.getAppWidgetIds(ComponentName(ctx, it)).isNotEmpty() }
         if (hasToki) {
@@ -468,6 +469,9 @@ object Surfaces {
         val minsTo = next?.let { ((it.triggerAt - now + MIN - 1) / MIN).toInt() } ?: Int.MAX_VALUE
         if (next != null && minsTo in 0..SOON_MIN)
             return Mood(R.drawable.toki_siap, "$minsTo MNT LAGI", short(next.title), "Dering ${hm(next.triggerAt)} · ${eventTime(next)}")
+        Daily.activeSleep(ctx)?.let { z ->
+            return Mood(R.drawable.toki_tidur, "SEDANG TIDUR", "Selamat tidur~", "sejak ${hm(z.effSleep * 1000)} · ketuk Wake di widget")
+        }
         val p = Pomodoro.state(ctx)
         if (p.active) {
             val name = short(p.title.ifBlank { "Fokus umum" })
@@ -523,6 +527,27 @@ object Surfaces {
             val open = if (Pomodoro.state(ctx).active) Pomodoro.openFocus(ctx) else openMain(ctx)
             setOnClickPendingIntent(R.id.w_root, open)
         }
+
+    private fun dailyAction(ctx: Context, action: String, code: Int) = PendingIntent.getBroadcast(
+        ctx, code, Intent(ctx, DailyReceiver::class.java).setAction(action),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    /** Widget Daily 4×1: jumlah teguk + progress, +1, urungkan, Sleep/Wake. */
+    private fun buildDaily(ctx: Context): RemoteViews = RemoteViews(ctx.packageName, R.layout.widget_daily).apply {
+        val today = Daily.sipsToday(ctx)
+        val sips = today.sumOf { it.sips }; val ml = today.sumOf { it.ml }; val tgt = Daily.targetMl(ctx)
+        setTextViewText(R.id.tv_sips, if (ml >= tgt) "$sips teguk ✓" else "$sips teguk · ≈ $ml ml")
+        setProgressBar(R.id.pb_hyd, 100, (ml * 100 / tgt.coerceAtLeast(1)).coerceIn(0, 100), false)
+        val asleep = Daily.activeSleep(ctx) != null
+        setTextViewText(R.id.bt_sleep, if (asleep) "Wake" else "Sleep")
+        setContentDescription(R.id.bt_sleep, if (asleep) "Akhiri sesi tidur" else "Mulai sesi tidur")
+        val logged = Cloud.loggedIn(ctx)
+        setOnClickPendingIntent(R.id.bt_sip, if (logged) dailyAction(ctx, Daily.A_SIP, 31) else openMain(ctx))
+        setOnClickPendingIntent(R.id.bt_undo, if (logged) dailyAction(ctx, Daily.A_UNDO, 32) else openMain(ctx))
+        setOnClickPendingIntent(R.id.bt_sleep, if (logged) dailyAction(ctx, Daily.A_SLEEP, 33) else openMain(ctx))
+        setOnClickPendingIntent(R.id.w_root, openMain(ctx))
+    }
 
     private fun hasToki(ctx: Context): Boolean {
         val mgr = AppWidgetManager.getInstance(ctx) ?: return false
@@ -583,6 +608,8 @@ class SmallWidgetProvider : BaseWidgetProvider()
 class SlimWidgetProvider : BaseWidgetProvider()
 /** Besar 4×4 */
 class LargeWidgetProvider : BaseWidgetProvider()
+/** Daily 4×1 (teguk & tidur) */
+class DailyWidgetProvider : BaseWidgetProvider()
 /** Toki 2×2 */
 class TokiWidgetProvider : BaseWidgetProvider()
 /** Toki 4×2 */
