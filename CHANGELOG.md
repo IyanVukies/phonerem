@@ -6,7 +6,7 @@ Satu sistem, tiga bagian yang saling sinkron:
 
 | Bagian | Versi terbaru | Isi |
 |---|---|---|
-| 🖥️ **PC (Windows)** | **0.6.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
+| 🖥️ **PC (Windows)** | **0.7.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
 | 📱 **HP (Android)** | **2.6** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
 | ☁️ **Server** | **0.6.1** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
 
@@ -15,6 +15,27 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## 🖥️ PC (Windows)
+
+### 0.7.0 — 14 Des · Settings & Daily Life (Patch 1)
+- **Daily Life** (menu baru di bawah Calendar): pusat kendali aktivitas harian. Patch ini baru berisi **Focus**:
+  - Baris aktivitas menampilkan timer, task yang dikerjakan, progress, dan tombol Jeda/Lanjut · Lewati · Stop.
+  - Panel detail di kanan berisi total 🍅 dan menit fokus hari ini, plus riwayatnya.
+  - Hydration dan Sleep menyusul di Patch 2.
+- **Settings** (di bawah sidebar): satu tempat untuk semua pengaturan.
+  - General: autostart, ✕ ke tray atau keluar, batas WIP.
+  - Toki & Widget: tampil/sembunyi, bentuk, **ukuran Toki**, kembalikan posisi.
+  - Notifications: dering PC, peringatan bentrok jadwal.
+  - Daily Life: durasi Pomodoro, termasuk "istirahat panjang tiap … 🍅".
+  - About.
+- **Ukuran Toki**: Small 75% · Normal · Large 150%. Gambar tetap tajam, Toki tetap di dalam layar, dan ukurannya tersimpan di PC ini.
+- **Deteksi bentrok jadwal** di Calendar:
+  - Sesi yang beririsan diberi tanda ⚠ dan ditaruh berdampingan.
+  - Muncul peringatan saat membuat, menggeser, atau mengubah durasi sesi. Sesinya tetap disimpan dan tidak digeser otomatis.
+  - Keterangan bentrok juga tampil di panel task dan Today.
+  - Sesi yang selesai tepat saat sesi lain mulai tidak dihitung bentrok.
+- **Pomodoro bisa dijeda** (Jeda/Lanjut), dari Daily Life, sidebar, maupun widget.
+- **Toki langsung muncul saat Windows mulai** (autostart). Kalau desktop belum siap, Toki dicoba dimunculkan lagi.
+- Logo di kiri atas sedikit lebih besar.
 
 ### 0.6.0 — 13 Des · Timeloo
 - **Nama baru: Timeloo**, tampil di title bar, sidebar, login, tray, widget, dan jendela dering.
