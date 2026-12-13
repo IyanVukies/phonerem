@@ -86,3 +86,38 @@ def test_client_ids_and_logout(c):
     assert c.post("/v1/projects", json={"id": pid, "name": "Lab"}).status_code == 409
     assert c.post("/v1/auth/logout").status_code == 204
     assert c.get("/v1/me").status_code == 401
+
+
+def test_priority_and_subtasks(c):
+    t = c.post("/v1/tasks", json={"title": "Revisi bab 3", "priority": 1}).json()
+    assert t["priority"] == 1
+    assert c.post("/v1/tasks", json={"title": "x", "priority": 5}).status_code == 422
+    assert c.patch(f"/v1/tasks/{t['id']}", json={"priority": None}).json()["priority"] is None
+
+    a = c.post(f"/v1/tasks/{t['id']}/subtasks", json={"title": "Baca ulang"}).json()
+    c.post(f"/v1/tasks/{t['id']}/subtasks", json={"title": "Perbaiki tabel"})
+    assert c.patch(f"/v1/subtasks/{a['id']}", json={"done": True}).json()["done"] is True
+    row = c.get("/v1/tasks").json()[0]
+    assert (row["subtasks_done"], row["subtasks_total"]) == (1, 2)
+    assert len(c.get(f"/v1/tasks/{t['id']}/subtasks").json()) == 2
+    assert c.post("/v1/tasks/tidak-ada/subtasks", json={"title": "x"}).status_code == 422
+
+    rev = c.get("/v1/sync").json()["rev"]
+    c.delete(f"/v1/tasks/{t['id']}")
+    s = c.get("/v1/sync", params={"since": rev}).json()
+    assert all(x["deleted"] for x in s["subtasks"]) and len(s["subtasks"]) == 2
+
+
+def test_migration_adds_priority(tmp_path):
+    import sqlite3
+    p = tmp_path / "lama.db"
+    con = sqlite3.connect(p)
+    con.executescript("CREATE TABLE tasks (id TEXT PRIMARY KEY, project_id TEXT, title TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', "
+                      "status TEXT NOT NULL DEFAULT 'todo', due TEXT, estimate_min INTEGER, position REAL NOT NULL DEFAULT 0, done_at INTEGER, "
+                      "created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, rev INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0);"
+                      "INSERT INTO tasks(id,title,created_at,updated_at,rev) VALUES ('t1','lama',0,0,1);")
+    con.commit(); con.close()
+    db.reset_for_tests(str(p))
+    cols = {r[1] for r in db.get_con().execute("PRAGMA table_info(tasks)")}
+    assert "priority" in cols
+    assert db.get_con().execute("SELECT title FROM tasks").fetchone()[0] == "lama"

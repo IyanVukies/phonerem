@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from . import auth, db
 
-app = FastAPI(title="Pengingat Telepon API", version="0.1.1")
+app = FastAPI(title="Pengingat Telepon API", version="0.2.0")
 
 
 class MethodOverride:
@@ -78,6 +78,7 @@ class TaskIn(BaseModel):
     status: Status = Status.todo
     due: Date | None = None
     estimate_min: int | None = Field(None, ge=1, le=24 * 60)
+    priority: int | None = Field(None, ge=1, le=3, description="1 tinggi, 2 sedang, 3 rendah, null = tanpa prioritas")
     position: float = 0
 
 
@@ -88,6 +89,20 @@ class TaskPatch(BaseModel):
     status: Status | None = None
     due: Date | None = None
     estimate_min: int | None = Field(None, ge=1, le=24 * 60)
+    priority: int | None = Field(None, ge=1, le=3)
+    position: float | None = None
+
+
+class SubtaskIn(BaseModel):
+    id: str | None = Field(None, max_length=64)
+    title: str = Field(min_length=1, max_length=300)
+    done: bool = False
+    position: float = 0
+
+
+class SubtaskPatch(BaseModel):
+    title: str | None = Field(None, min_length=1, max_length=300)
+    done: bool | None = None
     position: float | None = None
 
 
@@ -131,10 +146,11 @@ class BlockPatch(BaseModel):
 
 TABLES = {
     "projects": ["id", "name", "color", "position", "archived"],
-    "tasks": ["id", "project_id", "title", "notes", "status", "due", "estimate_min", "position", "done_at"],
+    "tasks": ["id", "project_id", "title", "notes", "status", "due", "estimate_min", "priority", "position", "done_at"],
+    "subtasks": ["id", "task_id", "title", "done", "position"],
     "blocks": ["id", "task_id", "title", "start", "end", "start_ts", "end_ts", "ring", "ring_lead_min"],
 }
-BOOL_COLS = {"archived", "ring", "deleted"}
+BOOL_COLS = {"archived", "ring", "deleted", "done"}
 
 
 def _row(r) -> dict[str, Any]:
@@ -172,7 +188,7 @@ def _insert(table: str, values: dict) -> dict:
             raise HTTPException(409, "id sudah dipakai")
         if table == "tasks":
             _exists(con, "projects", values.get("project_id"))
-        if table == "blocks":
+        if table in ("blocks", "subtasks"):
             _exists(con, "tasks", values.get("task_id"))
         rev = db.next_rev(con)
         cols = list(values) + ["created_at", "updated_at", "rev"]
@@ -212,8 +228,9 @@ def _soft_delete(table: str, id_: str) -> None:
             con.execute("UPDATE tasks SET project_id = NULL, updated_at = ?, rev = ? WHERE project_id = ?",
                         (db.now_ms(), rev, id_))
         if table == "tasks":
-            con.execute("UPDATE blocks SET deleted = 1, updated_at = ?, rev = ? WHERE task_id = ? AND deleted = 0",
-                        (db.now_ms(), rev, id_))
+            for child in ("blocks", "subtasks"):
+                con.execute(f"UPDATE {child} SET deleted = 1, updated_at = ?, rev = ? WHERE task_id = ? AND deleted = 0",
+                            (db.now_ms(), rev, id_))
 
 
 def _block_values(data: dict) -> dict:
@@ -286,14 +303,18 @@ def list_tasks(
     include_done: bool = True,
     user=Depends(auth.current_user),
 ):
-    sql, args = "SELECT * FROM tasks WHERE deleted = 0", []
+    sql = ("SELECT t.*, "
+           "(SELECT COUNT(*) FROM subtasks s WHERE s.task_id = t.id AND s.deleted = 0) AS subtasks_total, "
+           "(SELECT COUNT(*) FROM subtasks s WHERE s.task_id = t.id AND s.deleted = 0 AND s.done = 1) AS subtasks_done "
+           "FROM tasks t WHERE t.deleted = 0")
+    args: list = []
     if project_id:
-        sql += " AND project_id = ?"; args.append(project_id)
+        sql += " AND t.project_id = ?"; args.append(project_id)
     if status:
-        sql += " AND status = ?"; args.append(status.value)
+        sql += " AND t.status = ?"; args.append(status.value)
     elif not include_done:
-        sql += " AND status != 'done'"
-    return [_row(r) for r in db.get_con().execute(sql + " ORDER BY position, created_at", args)]
+        sql += " AND t.status != 'done'"
+    return [_row(r) for r in db.get_con().execute(sql + " ORDER BY t.position, t.created_at", args)]
 
 
 def _task_values(data: dict) -> dict:
@@ -319,6 +340,31 @@ def update_task(id_: str, body: TaskPatch, user=Depends(auth.current_user)):
 @app.delete("/v1/tasks/{id_}", status_code=204)
 def delete_task(id_: str, user=Depends(auth.current_user)):
     _soft_delete("tasks", id_)
+    return Response(status_code=204)
+
+
+# --- subtask (checklist di dalam task)
+@app.get("/v1/tasks/{task_id}/subtasks")
+def list_subtasks(task_id: str, user=Depends(auth.current_user)):
+    _get("tasks", task_id)
+    rows = db.get_con().execute(
+        "SELECT * FROM subtasks WHERE task_id = ? AND deleted = 0 ORDER BY position, created_at", (task_id,))
+    return [_row(r) for r in rows]
+
+
+@app.post("/v1/tasks/{task_id}/subtasks", status_code=201)
+def create_subtask(task_id: str, body: SubtaskIn, user=Depends(auth.current_user)):
+    return _insert("subtasks", {**body.model_dump(), "task_id": task_id})
+
+
+@app.patch("/v1/subtasks/{id_}")
+def update_subtask(id_: str, body: SubtaskPatch, user=Depends(auth.current_user)):
+    return _update("subtasks", id_, body.model_dump(exclude_unset=True))
+
+
+@app.delete("/v1/subtasks/{id_}", status_code=204)
+def delete_subtask(id_: str, user=Depends(auth.current_user)):
+    _soft_delete("subtasks", id_)
     return Response(status_code=204)
 
 

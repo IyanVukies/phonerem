@@ -38,6 +38,13 @@ CREATE TABLE IF NOT EXISTS blocks (
   ring INTEGER NOT NULL DEFAULT 1, ring_lead_min INTEGER NOT NULL DEFAULT 10,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, rev INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS subtasks (
+  id TEXT PRIMARY KEY, task_id TEXT NOT NULL, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0,
+  position REAL NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, rev INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_subtasks_task ON subtasks(task_id);
+CREATE INDEX IF NOT EXISTS idx_subtasks_rev ON subtasks(rev);
 CREATE INDEX IF NOT EXISTS idx_projects_rev ON projects(rev);
 CREATE INDEX IF NOT EXISTS idx_tasks_rev ON tasks(rev);
 CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
@@ -73,7 +80,15 @@ def get_con() -> sqlite3.Connection:
         _con = connect()
         _con.executescript(SCHEMA)
         _con.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('rev', '0')")
+        _migrate(_con)
     return _con
+
+
+def _migrate(con: sqlite3.Connection) -> None:
+    """Tambah kolom baru ke database lama tanpa menghapus data."""
+    cols = {r[1] for r in con.execute("PRAGMA table_info(tasks)")}
+    if "priority" not in cols:
+        con.execute("ALTER TABLE tasks ADD COLUMN priority INTEGER")
 
 
 def reset_for_tests(path: str) -> None:

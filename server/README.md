@@ -7,7 +7,8 @@ FastAPI + SQLite, satu proses, ±60 MB RAM. Alamat: `https://api.tegariman.my.id
 | Data | Isi |
 |---|---|
 | `projects` | nama, warna (`#RRGGBB`), urutan, arsip |
-| `tasks` | judul, catatan, status `todo`/`doing`/`done`, deadline, estimasi menit, project |
+| `tasks` | judul, catatan, status `todo`/`doing`/`done`, deadline, estimasi menit, prioritas (1 tinggi · 2 sedang · 3 rendah · kosong), project |
+| `subtasks` | checklist di dalam task: judul, selesai/belum, urutan |
 | `blocks` | task (atau judul bebas) di jam tertentu + `ring_lead_min` → jadi pengingat telepon |
 
 Hapus = *soft delete* (`deleted: true`) supaya perangkat lain ikut tahu lewat sinkronisasi.
@@ -22,6 +23,8 @@ Hapus = *soft delete* (`deleted: true`) supaya perangkat lain ikut tahu lewat si
 | PATCH/DELETE | `/v1/projects/{id}` | ubah / hapus |
 | GET/POST | `/v1/tasks` | filter `project_id`, `status`, `include_done` |
 | PATCH/DELETE | `/v1/tasks/{id}` | ubah / hapus (blok miliknya ikut terhapus) |
+| GET/POST | `/v1/tasks/{id}/subtasks` | daftar / tambah subtask (daftar task menyertakan `subtasks_done`/`subtasks_total`) |
+| PATCH/DELETE | `/v1/subtasks/{id}` | centang / ubah / hapus subtask |
 | GET | `/v1/blocks?from=&to=` | blok dalam rentang waktu (ISO 8601 + zona waktu) |
 | POST/PATCH/DELETE | `/v1/blocks[/{id}]` | buat / ubah / hapus blok |
 | GET | `/v1/today?date=&tz=+07:00` | blok hari itu + task deadline hari itu + yang terlambat |
