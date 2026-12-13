@@ -121,3 +121,11 @@ def test_migration_adds_priority(tmp_path):
     cols = {r[1] for r in db.get_con().execute("PRAGMA table_info(tasks)")}
     assert "priority" in cols
     assert db.get_con().execute("SELECT title FROM tasks").fetchone()[0] == "lama"
+
+
+def test_cors_for_desktop_app(c):
+    r = c.options("/v1/tasks", headers={"Origin": "http://tauri.localhost", "Access-Control-Request-Method": "PATCH",
+                                         "Access-Control-Request-Headers": "authorization,content-type"})
+    assert r.status_code == 200 and r.headers["access-control-allow-origin"] == "http://tauri.localhost"
+    r = c.get("/v1/me", headers={"Origin": "https://evil.example"})
+    assert "access-control-allow-origin" not in r.headers

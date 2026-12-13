@@ -12,12 +12,15 @@ from datetime import date as Date, datetime, timedelta, timezone
 from enum import Enum
 from typing import Any, Literal
 
+import os
+
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
 
 from . import auth, db
 
-app = FastAPI(title="Pengingat Telepon API", version="0.2.0")
+app = FastAPI(title="Pengingat Telepon API", version="0.2.1")
 
 
 class MethodOverride:
@@ -37,6 +40,18 @@ class MethodOverride:
 
 
 app.add_middleware(MethodOverride)
+
+# Aplikasi PC (Tauri) memanggil API dari origin webview-nya sendiri. Login memakai token Bearer,
+# bukan cookie, jadi mengizinkan origin ini tidak membuka celah CSRF.
+_ORIGINS = ["http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"]
+_ORIGINS += [o.strip() for o in os.environ.get("PHONEREM_CORS", "").split(",") if o.strip()]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_ORIGINS,
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-HTTP-Method-Override"],
+    max_age=86400,
+)
 
 HEX = r"^#[0-9A-Fa-f]{6}$"
 
