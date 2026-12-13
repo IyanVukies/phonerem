@@ -213,7 +213,7 @@ fn fire(app: &AppHandle, a: Alarm) {
 
 fn alarm_loop(app: AppHandle) {
     loop {
-        thread::sleep(Duration::from_secs(10));
+        thread::sleep(Duration::from_secs(2));
         let st = app.state::<AppState>();
         if !st.settings.lock().unwrap().ring {
             continue;

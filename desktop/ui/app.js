@@ -210,7 +210,7 @@ function shell() {
 
 function sidebar() {
   const nav = (v, label) => h("button", { class: "nav" + (UI.view === v ? " on" : ""), "aria-current": UI.view === v ? "page" : null,
-    onclick: () => { UI.view = v; render(true); } }, icon(v), label);
+    onclick: () => { UI.view = v; render(true); sync(); } }, icon(v), label);
   const soon = (v, label) => h("button", { class: "nav", disabled: true, title: "Menyusul di tahap 4" }, icon(v), label, h("span", { class: "tag" }, "nanti"));
   const open = (pid) => tasks().filter((t) => t.status !== "done" && (!pid || t.project_id === pid)).length;
   const proj = (p) => h("button", { class: "proj" + (UI.project === (p ? p.id : null) ? " on" : ""),
@@ -555,7 +555,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 window.addEventListener("focus", () => sync());
-setInterval(() => sync(), 60_000);
+setInterval(() => sync(), 30_000);
 setInterval(() => { if (UI.view !== "projects") render(); }, 60_000); // garis "sekarang" ikut bergerak
 render(true);
 pushAlarms();

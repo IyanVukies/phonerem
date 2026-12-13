@@ -75,8 +75,8 @@ class HomeActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, Ui.dp(this@HomeActivity, 12), 0, Ui.dp(this@HomeActivity, 4))
         }
-        tabToday = tabButton("Hari ini") { tab = Tab.TODAY; render() }
-        tabTasks = tabButton("Task") { tab = Tab.TASKS; render() }
+        tabToday = tabButton("Hari ini") { tab = Tab.TODAY; render(); syncNow(quiet = true) }
+        tabTasks = tabButton("Task") { tab = Tab.TASKS; render(); syncNow(quiet = true) }
         tabs.addView(tabToday)
         tabs.addView(tabTasks, (tabTasks.layoutParams as LinearLayout.LayoutParams).apply { marginStart = Ui.dp(this@HomeActivity, 8) })
         root.addView(tabs)
@@ -89,11 +89,26 @@ class HomeActivity : Activity() {
         setContentView(root)
     }
 
+    // Selama layar terbuka: sinkron otomatis tiap 20 detik supaya perubahan dari PC cepat terlihat.
+    private val poller = android.os.Handler(android.os.Looper.getMainLooper())
+    private val poll = object : Runnable {
+        override fun run() {
+            syncNow(quiet = true)
+            poller.postDelayed(this, 20_000)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         Scheduler.ensureJobs(this)
         render()
-        if (Cloud.loggedIn(this)) syncNow(quiet = true)
+        poller.removeCallbacks(poll)
+        poller.post(poll)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        poller.removeCallbacks(poll)
     }
 
     // ------------------------------------------------------------------ sinkron & aksi
@@ -101,12 +116,15 @@ class HomeActivity : Activity() {
     private fun syncNow(quiet: Boolean) {
         if (!Cloud.loggedIn(this) || busy) return
         busy = true
-        syncText.text = "Menyinkron…"
+        if (!quiet) syncText.text = "Menyinkron…"
+        val before = Cloud.rev(this)
         Cloud.async({ Cloud.sync(this) }) { err ->
             runOnUiThread {
                 busy = false
                 if (err != null && !quiet) toast(err)
-                render()
+                // Sinkron otomatis: gambar ulang hanya kalau ada data baru dan tidak sedang mengetik.
+                val typing = (currentFocus as? EditText)?.text?.isNotEmpty() == true
+                if (!quiet || (Cloud.rev(this) != before && !typing)) render() else updateSyncText()
             }
         }
     }

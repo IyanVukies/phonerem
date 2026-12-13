@@ -154,6 +154,7 @@ object Cloud {
     }
 
     fun lastSync(ctx: Context): Long = load(ctx).optLong("syncedAt", 0)
+    fun rev(ctx: Context): Long = load(ctx).optLong("rev", 0)
 
     // ------------------------------------------------------------------ baca
 
