@@ -53,6 +53,8 @@ struct PomoState {
     ends_ms: i64,
     done: u32, // 🍅 selesai dalam rangkaian ini
     config: PomoConfig,
+    /// Sisa waktu saat dijeda (ms); 0 = sedang berjalan
+    paused_left_ms: i64,
 }
 
 /// Satu 🍅 selesai, menunggu dikirim ke server oleh jendela utama.
@@ -74,16 +76,30 @@ struct Settings {
     pet: bool,
     pomo: PomoConfig,
     first_run_done: bool,
+    /// Tombol ✕ jendela utama hanya menyembunyikan ke tray (false = keluar aplikasi)
+    close_to_tray: bool,
+    /// Ukuran Toki relatif terhadap 120 px: 0.75 / 1.0 / 1.5 (lokal per perangkat)
+    toki_scale: f64,
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { ring: true, widget: true, pet: false, pomo: PomoConfig::default(), first_run_done: false }
+        Settings { ring: true, widget: true, pet: false, pomo: PomoConfig::default(), first_run_done: false, close_to_tray: true, toki_scale: 1.0 }
     }
 }
 
 const WIDGET_W: f64 = 300.0;
 const PET_W: f64 = 210.0;
 const PET_H: f64 = 200.0;
+
+/// Ukuran jendela Toki untuk skala tertentu: sprite 120 px × skala, ditambah ruang untuk kotak dialog.
+fn pet_size(scale: f64) -> (f64, f64) {
+    let cell = 120.0 * scale;
+    (PET_W.max(cell + 60.0), cell + PET_H - 120.0)
+}
+fn toki_scale(app: &AppHandle) -> f64 {
+    let k = app.state::<AppState>().settings.lock().unwrap().toki_scale;
+    if [0.75, 1.0, 1.5].iter().any(|v| (v - k).abs() < 1e-6) { k } else { 1.0 }
+}
 
 #[derive(Default)]
 struct AppState {
@@ -235,9 +251,10 @@ fn pet_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
     if let Some(w) = app.get_webview_window("pet") {
         return Some(w);
     }
+    let (pw, ph) = pet_size(toki_scale(app));
     WebviewWindowBuilder::new(app, "pet", WebviewUrl::App("pet.html".into()))
         .title("Toki")
-        .inner_size(PET_W, PET_H)
+        .inner_size(pw, ph)
         .resizable(false)
         .decorations(false)
         .transparent(true)
@@ -278,7 +295,8 @@ fn set_widget(app: &AppHandle, on: bool) {
 
 /// Pindah widget ↔ Toki di tempat yang sama (tepi kanan atas sejajar).
 fn switch_pet(app: &AppHandle, to_pet: bool) {
-    let (from, dx) = if to_pet { ("widget", WIDGET_W - PET_W) } else { ("pet", PET_W - WIDGET_W) };
+    let pw = pet_size(toki_scale(app)).0;
+    let (from, dx) = if to_pet { ("widget", WIDGET_W - pw) } else { ("pet", pw - WIDGET_W) };
     let anchor = app.get_webview_window(from).and_then(|w| {
         let sf = w.scale_factor().unwrap_or(1.0);
         w.outer_position().ok().map(|p| (p.x as f64 + dx * sf, p.y as f64))
@@ -296,12 +314,69 @@ fn reset_widget_position(app: &AppHandle) {
         if let Some(w) = app.get_webview_window(label) {
             if let Ok(Some(m)) = w.primary_monitor() {
                 let size = m.size().to_logical::<f64>(m.scale_factor());
-                let width = if label == "pet" { PET_W } else { WIDGET_W };
+                let width = if label == "pet" { pet_size(toki_scale(app)).0 } else { WIDGET_W };
                 let _ = w.set_position(tauri::LogicalPosition::new(size.width - width - 40.0, 80.0));
             }
         }
     }
     set_widget(app, true);
+}
+
+/// Pastikan widget/Toki berada di dalam layar (mis. setelah ganti monitor atau ukuran Toki).
+fn keep_on_screen(w: &tauri::WebviewWindow) {
+    let (Ok(pos), Ok(size)) = (w.outer_position(), w.outer_size()) else { return };
+    let mon = w.current_monitor().ok().flatten().or_else(|| w.primary_monitor().ok().flatten());
+    let Some(m) = mon else { return };
+    let (mp, ms) = (m.position(), m.size());
+    let max_x = mp.x + ms.width as i32 - size.width as i32;
+    let max_y = mp.y + ms.height as i32 - size.height as i32;
+    let x = pos.x.clamp(mp.x, max_x.max(mp.x));
+    let y = pos.y.clamp(mp.y, max_y.max(mp.y));
+    if x != pos.x || y != pos.y {
+        let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+    }
+}
+
+/// Ubah ukuran Toki: jendela diperbesar/diperkecil dengan sudut kanan-bawah tetap, lalu dijaga di dalam layar.
+fn apply_toki_scale(app: &AppHandle, scale: f64) {
+    app.state::<AppState>().settings.lock().unwrap().toki_scale = scale;
+    save_settings(app);
+    if let Some(w) = app.get_webview_window("pet") {
+        let (nw, nh) = pet_size(scale);
+        let sf = w.scale_factor().unwrap_or(1.0);
+        if let (Ok(pos), Ok(size)) = (w.outer_position(), w.outer_size()) {
+            let right = pos.x + size.width as i32;
+            let bottom = pos.y + size.height as i32;
+            let _ = w.set_size(tauri::LogicalSize::new(nw, nh));
+            let _ = w.set_position(tauri::PhysicalPosition::new(right - (nw * sf) as i32, bottom - (nh * sf) as i32));
+        }
+        keep_on_screen(&w);
+        let _ = w.emit("toki-scale", scale);
+    }
+}
+
+/// Saat Windows mulai (autostart), Toki langsung muncul — diulang beberapa kali karena desktop belum tentu siap.
+fn popup_toki_on_boot(app: AppHandle) {
+    thread::spawn(move || {
+        for wait in [1u64, 4, 10] {
+            thread::sleep(Duration::from_secs(wait));
+            let h = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                if !h.state::<AppState>().settings.lock().unwrap().widget {
+                    return;
+                }
+                h.state::<AppState>().settings.lock().unwrap().pet = true;
+                if let Some(w) = h.get_webview_window("widget") {
+                    let _ = w.hide();
+                }
+                if let Some(w) = pet_window(&h) {
+                    let _ = w.show();
+                    keep_on_screen(&w);
+                }
+                save_settings(&h);
+            });
+        }
+    });
 }
 
 fn open_ring_window(app: &AppHandle, a: &Alarm) {
@@ -349,7 +424,7 @@ fn alarm_loop(app: AppHandle) {
         let st = app.state::<AppState>();
         let pomo_due = {
             let p = st.pomo.lock().unwrap();
-            p.active && now_ms() >= p.ends_ms
+            p.active && p.paused_left_ms == 0 && now_ms() >= p.ends_ms
         };
         if pomo_due {
             pomo_advance(&app, true);
@@ -396,6 +471,7 @@ fn pomo_advance(app: &AppHandle, completed: bool) {
         if !p.active {
             return;
         }
+        p.paused_left_ms = 0;
         let name = if p.title.is_empty() { "Fokus umum".to_string() } else { p.title.clone() };
         if p.phase == "focus" {
             if completed {
@@ -446,6 +522,7 @@ fn pomo_begin(app: &AppHandle, task_id: Option<String>, title: String) {
             ends_ms: now + cfg.focus_min as i64 * 60_000,
             done: if same { p.done } else { 0 },
             config: cfg,
+            paused_left_ms: 0,
         };
     }
     pomo_emit(app);
@@ -471,18 +548,51 @@ fn pomo_stop(app: AppHandle) {
 }
 
 #[tauri::command]
+fn pomo_pause(app: AppHandle) {
+    {
+        let st = app.state::<AppState>();
+        let mut p = st.pomo.lock().unwrap();
+        if !p.active || p.paused_left_ms > 0 {
+            return;
+        }
+        p.paused_left_ms = (p.ends_ms - now_ms()).max(1000);
+    }
+    pomo_emit(&app);
+}
+
+#[tauri::command]
+fn pomo_resume(app: AppHandle) {
+    {
+        let st = app.state::<AppState>();
+        let mut p = st.pomo.lock().unwrap();
+        if !p.active || p.paused_left_ms == 0 {
+            return;
+        }
+        // geser awal & akhir fase sebesar lama jeda, supaya durasi fokus tetap benar
+        let new_end = now_ms() + p.paused_left_ms;
+        p.started_ms += new_end - p.ends_ms;
+        p.ends_ms = new_end;
+        p.paused_left_ms = 0;
+    }
+    pomo_emit(&app);
+}
+
+#[tauri::command]
 fn pomo_skip(app: AppHandle) {
     pomo_advance(&app, false);
 }
 
 #[tauri::command]
-fn pomo_config(app: AppHandle, focus_min: u32, break_min: u32, long_min: u32) {
+fn pomo_config(app: AppHandle, focus_min: u32, break_min: u32, long_min: u32, every: Option<u32>) {
     {
         let st = app.state::<AppState>();
         let mut s = st.settings.lock().unwrap();
         s.pomo.focus_min = focus_min.clamp(1, 180);
         s.pomo.break_min = break_min.clamp(1, 60);
         s.pomo.long_min = long_min.clamp(1, 90);
+        if let Some(e) = every {
+            s.pomo.every = e.clamp(1, 12);
+        }
     }
     save_settings(&app);
     pomo_emit(&app);
@@ -551,6 +661,77 @@ async fn widget_to_pet(app: AppHandle) {
 #[tauri::command]
 async fn pet_to_widget(app: AppHandle) {
     switch_pet(&app, false);
+}
+
+// ------------------------------------------------------------------ halaman Settings
+#[derive(Serialize)]
+struct SettingsView {
+    ring: bool,
+    widget: bool,
+    pet: bool,
+    close_to_tray: bool,
+    toki_scale: f64,
+    autostart: bool,
+    pomo: PomoConfig,
+}
+
+#[tauri::command]
+fn app_settings(app: AppHandle) -> SettingsView {
+    let s = app.state::<AppState>().settings.lock().unwrap().clone();
+    SettingsView {
+        ring: s.ring,
+        widget: s.widget,
+        pet: s.pet,
+        close_to_tray: s.close_to_tray,
+        toki_scale: toki_scale(&app),
+        autostart: app.autolaunch().is_enabled().unwrap_or(false),
+        pomo: s.pomo,
+    }
+}
+
+/// Satu pintu untuk mengubah pengaturan dari halaman Settings (menu tray ikut diperbarui).
+#[tauri::command]
+async fn set_setting(app: AppHandle, key: String, value: serde_json::Value) -> Result<(), String> {
+    let b = || value.as_bool().ok_or_else(|| "nilai harus true/false".to_string());
+    match key.as_str() {
+        "ring" => {
+            let on = b()?;
+            app.state::<AppState>().settings.lock().unwrap().ring = on;
+            save_settings(&app);
+            if let Some(t) = app.try_state::<TrayItems>() {
+                let _ = t.ring.set_checked(on);
+            }
+        }
+        "widget" => set_widget(&app, b()?),
+        "pet" => switch_pet(&app, b()?),
+        "close_to_tray" => {
+            app.state::<AppState>().settings.lock().unwrap().close_to_tray = b()?;
+            save_settings(&app);
+        }
+        "autostart" => {
+            let on = b()?;
+            let al = app.autolaunch();
+            let _ = if on { al.enable() } else { al.disable() };
+            if let Some(t) = app.try_state::<TrayItems>() {
+                let _ = t.autostart.set_checked(al.is_enabled().unwrap_or(on));
+            }
+        }
+        "toki_scale" => {
+            let k = value.as_f64().ok_or("nilai harus angka")?;
+            if ![0.75, 1.0, 1.5].iter().any(|v| (v - k).abs() < 1e-6) {
+                return Err("ukuran tidak dikenal".into());
+            }
+            apply_toki_scale(&app, k);
+        }
+        "reset_position" => reset_widget_position(&app),
+        _ => return Err(format!("pengaturan tidak dikenal: {key}")),
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn toki_size(app: AppHandle) -> f64 {
+    toki_scale(&app)
 }
 
 // ------------------------------------------------------------------ tray
@@ -630,7 +811,7 @@ fn main() {
         )
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![set_alarms, ring_info, ring_action, open_main, hide_widget, widget_to_pet, pet_to_widget,
-            pomo_state, pomo_start, pomo_stop, pomo_skip, pomo_config, pomo_take_logs])
+            pomo_state, pomo_start, pomo_stop, pomo_skip, pomo_pause, pomo_resume, pomo_config, pomo_take_logs, app_settings, set_setting, toki_size])
         .on_window_event(|w, ev| {
             if let WindowEvent::CloseRequested { api, .. } = ev {
                 // tombol X hanya menyembunyikan; aplikasi tetap jalan di tray supaya dering tetap bunyi
@@ -638,6 +819,10 @@ fn main() {
                 if w.label() == "ring" {
                     let _ = w.app_handle().clone();
                     ring_action(w.app_handle().clone(), "dismiss".into());
+                } else if w.label() == "main" && !w.app_handle().state::<AppState>().settings.lock().unwrap().close_to_tray {
+                    // pengguna memilih ✕ = keluar
+                    sound::stop();
+                    w.app_handle().exit(0);
                 } else {
                     let _ = w.hide();
                 }
@@ -658,7 +843,9 @@ fn main() {
             if widget_on {
                 set_widget(&handle, true);
             }
-            if !std::env::args().any(|a| a == "--minimized") {
+            if std::env::args().any(|a| a == "--minimized") {
+                popup_toki_on_boot(handle.clone());
+            } else {
                 show_main(&handle);
             }
             let h2 = handle.clone();

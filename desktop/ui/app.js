@@ -51,6 +51,10 @@ const ICON = {
   calendar: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
   goals: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>',
   insights: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
+  daily: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c3 4 6 7 6 11a6 6 0 0 1-12 0c0-4 3-7 6-11z"/></svg>',
+  settings: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  timer: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg>',
+  chevR: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
   ring: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-1px;margin-right:3px"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
 };
 const icon = (n) => h("span", { svg: ICON[n], style: { display: "inline-flex" } });
@@ -256,7 +260,8 @@ function loginView() {
 }
 
 function shell() {
-  const views = { today: todayView, projects: projectsView, calendar: calendarView };
+  const views = { today: todayView, projects: projectsView, calendar: calendarView, daily: dailyView, settings: settingsView };
+  if (!views[UI.view]) UI.view = "today";
   return h("div", { class: "shell" }, sidebar(), h("main", { class: "main" }, views[UI.view]()));
 }
 
@@ -270,12 +275,13 @@ function sidebar() {
     p ? dot(p.color) : h("span", { class: "dot", style: { border: "1.5px solid #9A9586" } }), p ? p.name : "Semua", h("span", { class: "n" }, String(open(p && p.id))));
   return h("nav", { class: "side", "aria-label": "Navigasi" },
     h("div", { class: "brand" }, h("img", { class: "logo", src: "logo.svg", alt: "" }), h("img", { class: "wordmark", src: "wordmark.svg", alt: "Timeloo" })),
-    nav("today", "Today"), nav("projects", "Projects"), nav("calendar", "Calendar"),
+    nav("today", "Today"), nav("projects", "Projects"), nav("calendar", "Calendar"), nav("daily", "Daily Life"),
     soon("goals", "Goals"), soon("insights", "Insights"),
     h("div", { class: "side-h", title: "Angka = task aktif (Belum + Sedang jalan)" }, "PROJECT", h("span", { style: { float: "right", fontWeight: 400, letterSpacing: 0 } }, "task aktif")),
     proj(null), projects().map(proj),
     h("button", { class: "proj", style: { color: "var(--accent-dk)" }, onclick: newProjectModal }, "+ Project baru"),
     pomoCard(),
+    h("div", { class: "side-bottom" }, nav("settings", "Settings")),
     h("div", { class: "side-foot" },
       h("span", { title: UI.version ? `Timeloo v${UI.version}` : null }, `${S.user}${UI.lastSync ? " · " + hm(UI.lastSync) : ""}${UI.version ? " · v" + UI.version : ""}`),
       h("button", { class: "btn ghost", style: { height: "30px", padding: "0 8px" }, onclick: () => act(async () => { await api("POST", "/v1/auth/logout"); logoutLocal(); }) }, "Keluar")));
@@ -807,6 +813,7 @@ function todayView() {
 /* ------------------------------------------------------------------ Pomodoro (timer berjalan di Rust) */
 const POMO_LABEL = { focus: "Fokus", break: "Istirahat", long: "Istirahat panjang" };
 UI.pomo = { active: false, config: { focus_min: 25, break_min: 5, long_min: 15, every: 4 } };
+const pomoLeft = () => (UI.pomo.paused_left_ms ? UI.pomo.paused_left_ms : UI.pomo.ends_ms - Date.now());
 const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`; };
 const pomoInvoke = (cmd, args) => (TAURI ? TAURI.invoke(cmd, args).catch((e) => toast(String(e))) : Promise.resolve(null));
 
@@ -823,7 +830,7 @@ function pomoCard() {
         h("label", {}, h("span", {}, label), h("input", { class: "input", type: "number", min: "1", max: "180", id: "pc-" + k, value: String(c[k]) }))),
       h("button", { class: "btn primary", style: { height: "32px" }, onclick: () => {
         const v = (k) => Math.max(1, Number(document.getElementById("pc-" + k).value) || 1);
-        pomoInvoke("pomo_config", { focusMin: v("focus_min"), breakMin: v("break_min"), longMin: v("long_min") });
+        pomoInvoke("pomo_config", { focusMin: v("focus_min"), breakMin: v("break_min"), longMin: v("long_min"), every: c.every });
         UI.pomoCfg = false; render(true);
       } }, "Simpan")) : null;
     return h("div", { class: "pomo idle" },
@@ -836,20 +843,152 @@ function pomoCard() {
   const t = p.task_id && S.tasks[p.task_id];
   return h("div", { class: "pomo " + p.phase },
     h("div", { class: "pomo-h" }, h("span", {}, POMO_LABEL[p.phase] || "Fokus"), h("span", {}, "🍅".repeat(Math.min(p.done, 8)) || "")),
-    h("div", { class: "pomo-time", id: "pomo-time" }, mmss(p.ends_ms - Date.now())),
+    h("div", { class: "pomo-time", id: "pomo-time" }, mmss(pomoLeft())),
     h("button", { class: "pomo-task", disabled: !t, onclick: () => { if (t) { UI.open = t.id; render(true); } } }, t ? t.title : (p.title || "Fokus umum")),
     h("div", { class: "row" },
+      h("button", { class: "btn", style: { height: "30px", flex: 1 }, onclick: () => pomoInvoke(p.paused_left_ms ? "pomo_resume" : "pomo_pause") }, p.paused_left_ms ? "Lanjut" : "Jeda"),
       h("button", { class: "btn", style: { height: "30px", flex: 1 }, onclick: () => pomoInvoke("pomo_skip") }, "Lewati"),
-      h("button", { class: "btn", style: { height: "30px", flex: 1 }, onclick: () => pomoInvoke("pomo_stop") }, "Berhenti")));
+      h("button", { class: "btn", style: { height: "30px", flex: 1 }, onclick: () => pomoInvoke("pomo_stop") }, "Stop")));
 }
 
 function pomoTaskRow(t) {
   const p = UI.pomo, mine = p.active && p.task_id === t.id, fc = focusCount(t.id);
   const mins = Object.values(S.focus || {}).filter((f) => f.task_id === t.id).reduce((a, f) => a + f.minutes, 0);
   return h("div", { class: "row pomo-row" },
-    mine ? h("span", { class: "pomo-live" }, `${POMO_LABEL[p.phase]} · `, h("b", { id: "pomo-time-task" }, mmss(p.ends_ms - Date.now())))
+    mine ? h("span", { class: "pomo-live" }, `${POMO_LABEL[p.phase]} · `, h("b", { id: "pomo-time-task" }, mmss(pomoLeft())))
       : h("button", { class: "btn primary", style: { height: "34px" }, onclick: () => pomoStart(t) }, `▶ Fokus ${p.config.focus_min} mnt`),
     fc ? h("span", { class: "muted", style: { fontSize: "12px", marginLeft: "auto" } }, `🍅 ${fc} · ${mins} mnt fokus`) : null);
+}
+
+/* ------------------------------------------------------------------ Daily Life (baris aktivitas + panel detail) */
+const pomoPct = () => {
+  const p = UI.pomo; if (!p.active) return 0;
+  const total = Math.max(1, p.ends_ms - p.started_ms);
+  return Math.round(Math.min(1, Math.max(0, 1 - pomoLeft() / total)) * 100);
+};
+function focusToday() {
+  const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+  const seen = new Set(), list = [];
+  for (const f of [...Object.values(S.focus || {}), ...(S.focusQueue || [])]) {
+    if (seen.has(f.id) || f.end_ts * 1000 < d0.getTime()) continue;
+    seen.add(f.id); list.push(f);
+  }
+  return list.sort((a, b) => b.end_ts - a.end_ts);
+}
+function activityRow({ key, iconName, tint, name, primary, primaryId, support, pct, barId, actions }) {
+  const open = UI.dailyPanel === key;
+  return h("div", { class: "act-row" + (open ? " on" : "") },
+    h("div", { class: "act-ic", style: { background: tint[0], color: tint[1] } }, icon(iconName)),
+    h("div", { class: "act-main" },
+      h("span", { class: "act-name" }, name),
+      h("span", { class: "act-primary", id: primaryId || null }, primary),
+      h("span", { class: "act-sup" }, support)),
+    pct == null ? h("div", { class: "act-bar-sp" }) : h("div", { class: "act-bar" }, h("i", { id: barId || null, style: { width: pct + "%" } })),
+    h("div", { class: "act-actions" }, actions),
+    h("button", { class: "act-more", "aria-label": `Detail ${name}`, "aria-expanded": open ? "true" : "false",
+      onclick: () => { UI.dailyPanel = open ? null : key; render(true); } }, icon("chevR")));
+}
+function focusRow() {
+  const p = UI.pomo, c = p.config, list = focusToday();
+  const t = p.task_id && S.tasks[p.task_id];
+  if (!p.active) {
+    return activityRow({ key: "focus", iconName: "timer", tint: ["#F6E3D9", "#A34A2B"], name: "FOCUS",
+      primary: `${pad(c.focus_min)}:00`, support: list.length ? `Siap fokus · ${list.length} 🍅 hari ini` : "Siap fokus",
+      pct: 0, actions: [h("button", { class: "btn primary", onclick: () => pomoStart(null) }, `Mulai ${c.focus_min} mnt`)] });
+  }
+  const paused = !!p.paused_left_ms, cur = p.phase === "focus" ? p.done + 1 : p.done;
+  const what = p.phase === "focus" ? (t ? t.title : p.title || "Fokus umum") : POMO_LABEL[p.phase];
+  return activityRow({ key: "focus", iconName: "timer", tint: p.phase === "focus" ? ["#F6E3D9", "#A34A2B"] : ["#E4EDDC", "#3F6A28"], name: "FOCUS",
+    primary: mmss(pomoLeft()), primaryId: "dl-focus-time",
+    support: `${paused ? "Dijeda · " : ""}🍅 ${cur}/${c.every} · ${what}`, pct: pomoPct(), barId: "dl-focus-bar",
+    actions: [
+      h("button", { class: "btn", onclick: () => pomoInvoke(paused ? "pomo_resume" : "pomo_pause") }, paused ? "Lanjut" : "Jeda"),
+      h("button", { class: "btn ghost muted-btn", onclick: () => pomoInvoke("pomo_skip") }, "Lewati"),
+      h("button", { class: "btn ghost danger-txt", onclick: () => pomoInvoke("pomo_stop") }, "Stop")] });
+}
+function focusPanel() {
+  const list = focusToday(), mins = list.reduce((a, f) => a + f.minutes, 0), c = UI.pomo.config;
+  const name = (f) => (f.task_id && S.tasks[f.task_id] ? S.tasks[f.task_id].title : "Fokus umum");
+  return h("aside", { class: "dl-panel", "aria-label": "Detail Focus" },
+    h("div", { class: "row", style: { justifyContent: "space-between" } },
+      h("h2", { style: { fontSize: "22px" } }, "Focus"),
+      h("button", { class: "x", "aria-label": "Tutup", onclick: () => { UI.dailyPanel = null; render(true); } }, "✕")),
+    h("div", {}, `${list.length} 🍅 · ${mins} mnt fokus hari ini`),
+    h("section", {}, h("h3", { class: "dl-lbl" }, "RIWAYAT HARI INI"),
+      list.length ? list.map((f) => h("div", { class: "dl-log" },
+        h("span", { class: "muted", style: { width: "52px" } }, hm(new Date(f.end_ts * 1000))),
+        h("span", { class: "grow ellip" }, name(f)), h("span", { class: "muted" }, `${f.minutes} mnt`)))
+        : h("div", { class: "muted", style: { fontSize: "13px" } }, "Belum ada 🍅 hari ini.")),
+    h("div", { class: "muted", style: { fontSize: "12px", marginTop: "auto" } },
+      `${c.focus_min} / ${c.break_min} · panjang ${c.long_min} tiap ${c.every} 🍅 · `,
+      h("button", { class: "linkbtn", onclick: () => { UI.view = "settings"; render(true); } }, "ubah di Settings"),
+      h("div", { style: { marginTop: "4px" } }, "Fokus untuk task tertentu: buka task → ▶ Fokus.")));
+}
+function dailyView() {
+  const now = new Date();
+  return h("div", { class: "daily" },
+    h("div", { class: "daily-rows" },
+      h("div", { class: "head" }, h("h1", { style: { flex: "0 0 auto" } }, "Daily Life"),
+        h("span", { class: "muted", style: { fontSize: "14px" } }, `${HARI_L[now.getDay()]}, ${now.getDate()} ${BULAN_L[now.getMonth()]}`)),
+      h("div", { class: "act-list" }, focusRow())),
+    UI.dailyPanel === "focus" ? focusPanel() : null);
+}
+
+/* ------------------------------------------------------------------ Settings */
+UI.settings = null;
+function loadSettings() {
+  if (!TAURI) return;
+  TAURI.invoke("app_settings").then((v) => { UI.settings = v; if (v && v.pomo) UI.pomo.config = v.pomo; render(true); }).catch(() => {});
+}
+function setSetting(key, value) {
+  if (!TAURI) { toast("Pengaturan ini hanya ada di aplikasi Windows."); return; }
+  if (UI.settings && key in UI.settings) UI.settings[key] = value;
+  render(true);
+  TAURI.invoke("set_setting", { key, value }).then(loadSettings).catch((e) => { toast(String(e)); loadSettings(); });
+}
+const sw = (on, label, onchange, disabled) => h("button", { class: "switch" + (on ? " on" : ""), role: "switch", "aria-checked": on ? "true" : "false",
+  "aria-label": label, disabled: !!disabled, onclick: () => onchange(!on) }, h("i", {}));
+const segc = (opts, val, onpick, disabled) => h("div", { class: "segc", role: "radiogroup" }, opts.map(([v, label]) =>
+  h("button", { class: val === v ? "on" : "", role: "radio", "aria-checked": val === v ? "true" : "false", disabled: !!disabled, onclick: () => onpick(v) }, label)));
+const srow = (title, desc, ctrl) => h("div", { class: "srow" }, h("div", { class: "grow" }, h("div", { class: "srow-t" }, title), desc ? h("div", { class: "srow-d" }, desc) : null), ctrl);
+const sgroup = (name, rows) => h("section", { class: "sgroup" }, h("h2", {}, name), rows);
+function settingsView() {
+  if (TAURI && !UI.settings && !UI.settingsLoading) { UI.settingsLoading = true; loadSettings(); }
+  const st = UI.settings || { ring: true, widget: true, pet: false, close_to_tray: true, toki_scale: 1, autostart: false, pomo: UI.pomo.config };
+  const off = !TAURI, c = st.pomo || UI.pomo.config;
+  const pnum = (k, max) => h("input", { class: "input snum", type: "number", min: "1", max: String(max), value: String(c[k]), "aria-label": k, disabled: off,
+    onchange: (e) => {
+      const v = Math.min(max, Math.max(1, Number(e.target.value) || 1)); c[k] = v;
+      pomoInvoke("pomo_config", { focusMin: c.focus_min, breakMin: c.break_min, longMin: c.long_min, every: c.every }).then(loadSettings);
+    } });
+  return h("div", { class: "settings" },
+    h("div", { class: "head" }, h("h1", {}, "Settings")),
+    off ? h("div", { class: "muted", style: { marginBottom: "12px" } }, "Pengaturan Windows hanya bisa diubah di aplikasi Timeloo untuk Windows.") : null,
+    sgroup("GENERAL", [
+      srow("Jalan saat Windows mulai", "Toki langsung muncul di desktop.", sw(st.autostart, "Jalan saat Windows mulai", (v) => setSetting("autostart", v), off)),
+      srow("Tombol ✕ menyembunyikan ke tray", "Kalau mati, ✕ menutup aplikasi dan dering di PC ikut berhenti.", sw(st.close_to_tray, "Sembunyikan ke tray", (v) => setSetting("close_to_tray", v), off)),
+      srow("Batas task Sedang jalan (WIP)", "Hanya peringatan di Projects.", h("input", { class: "input snum", type: "number", min: "1", max: "20", value: String(wipLimit()), "aria-label": "Batas WIP",
+        onchange: (e) => { localStorage.setItem("wipLimit", String(Math.min(20, Math.max(1, Number(e.target.value) || RULES.WIP_LIMIT_DEFAULT)))); render(true); } })),
+    ]),
+    sgroup("TOKI & WIDGET", [
+      srow("Tampilkan di desktop", "", sw(st.widget, "Tampilkan widget", (v) => setSetting("widget", v), off)),
+      srow("Bentuk", "Bisa juga lewat ▾ di widget atau klik Toki.", segc([[false, "Widget"], [true, "Toki"]], st.pet, (v) => setSetting("pet", v), off || !st.widget)),
+      srow("Ukuran Toki", "Tetap tajam (pixel art), hanya di PC ini.", segc([[0.75, "Small"], [1, "Normal"], [1.5, "Large"]], st.toki_scale, (v) => setSetting("toki_scale", v), off)),
+      srow("Posisi", "Kalau widget atau Toki hilang dari layar.", h("button", { class: "btn", disabled: off, onclick: () => setSetting("reset_position", true) }, "Kembalikan posisi")),
+    ]),
+    sgroup("NOTIFICATIONS", [
+      srow("Dering jadwal di PC", "Jendela dering + suara. Di HP diatur di aplikasi HP.", sw(st.ring, "Dering di PC", (v) => setSetting("ring", v), off)),
+      srow("Peringatan bentrok jadwal", "Muncul saat sesi baru atau yang digeser menabrak sesi lain. Penanda di Calendar tetap tampil.",
+        sw(conflictWarnOn(), "Peringatan bentrok", (v) => { localStorage.setItem("conflictWarn", v ? "1" : "0"); render(true); })),
+    ]),
+    sgroup("DAILY LIFE", [
+      srow("Pomodoro", "Fokus · istirahat · istirahat panjang (menit) · setiap … 🍅",
+        h("div", { class: "row", style: { gap: "8px" } }, pnum("focus_min", 180), pnum("break_min", 60), pnum("long_min", 90), pnum("every", 12))),
+    ]),
+    sgroup("ABOUT", [
+      srow(`Timeloo untuk Windows${UI.version ? " v" + UI.version : ""}`, `Server ${S.server.replace(/^https?:\/\//, "")} · masuk sebagai ${S.user}`,
+        h("button", { class: "btn danger", onclick: () => act(async () => { await api("POST", "/v1/auth/logout"); logoutLocal(); }) }, "Keluar")),
+    ]));
 }
 
 /* catatan 🍅 dari Rust → antrean lokal → server (aman kalau sedang offline) */
@@ -878,9 +1017,11 @@ if (TAURI) {
   setInterval(flushFocus, 15_000);
   // hitung mundur tanpa menggambar ulang seluruh halaman
   setInterval(() => {
-    if (!UI.pomo.active) return;
-    const txt = mmss(UI.pomo.ends_ms - Date.now());
-    for (const id of ["pomo-time", "pomo-time-task"]) { const e = document.getElementById(id); if (e) e.textContent = txt; }
+    if (!UI.pomo.active || UI.pomo.paused_left_ms) return;
+    const txt = mmss(pomoLeft());
+    for (const id of ["pomo-time", "pomo-time-task", "dl-focus-time"]) { const e = document.getElementById(id); if (e) e.textContent = txt; }
+    const bar = document.getElementById("dl-focus-bar");
+    if (bar) bar.style.width = pomoPct() + "%";
   }, 1000);
 }
 

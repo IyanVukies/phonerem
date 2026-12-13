@@ -42,10 +42,10 @@ const PLABEL = { focus: "FOKUS 🍅", break: "ISTIRAHAT", long: "ISTIRAHAT PANJA
 
 function renderPomo(S) {
   const t = (S.tasks || {})[pomo.task_id];
-  const left = pomo.ends_ms - Date.now(), total = Math.max(1, pomo.ends_ms - pomo.started_ms);
+  const left = pomo.paused_left_ms || pomo.ends_ms - Date.now(), total = Math.max(1, pomo.ends_ms - pomo.started_ms);
   const head = h("div", { class: "w-h" },
     h("img", { class: "logo", src: "logo.svg", alt: "" }),
-    h("span", { "data-tauri-drag-region": "" }, PLABEL[pomo.phase] || "FOKUS"),
+    h("span", { "data-tauri-drag-region": "" }, (PLABEL[pomo.phase] || "FOKUS") + (pomo.paused_left_ms ? " · DIJEDA" : "")),
     h("div", { class: "sp", "data-tauri-drag-region": "" }),
     h("button", { class: "w-x", title: "Kecilkan jadi Toki", "aria-label": "Kecilkan jadi Toki", onclick: () => T && T.invoke("widget_to_pet") }, "▾"),
     h("button", { class: "w-x", title: "Sembunyikan widget", "aria-label": "Sembunyikan widget", onclick: () => T && T.invoke("hide_widget") }, "✕"));
@@ -54,6 +54,7 @@ function renderPomo(S) {
     h("div", { class: "w-m" }, t ? t.title : (pomo.title || "Fokus umum")),
     h("div", { class: "w-pbar" }, h("i", { style: { width: `${Math.round((1 - left / total) * 100)}%` } })),
     h("div", { class: "w-l", style: { flexDirection: "row", gap: "6px" } },
+      h("button", { class: "w-btn", onclick: () => T && T.invoke(pomo.paused_left_ms ? "pomo_resume" : "pomo_pause") }, pomo.paused_left_ms ? "Lanjut" : "Jeda"),
       h("button", { class: "w-btn", onclick: () => T && T.invoke("pomo_skip") }, "Lewati"),
       h("button", { class: "w-btn", onclick: () => T && T.invoke("pomo_stop") }, "Berhenti"),
       h("span", { style: { marginLeft: "auto", alignSelf: "center" } }, "🍅".repeat(Math.min(pomo.done, 6)))));

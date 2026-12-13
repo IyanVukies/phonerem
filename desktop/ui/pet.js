@@ -14,7 +14,7 @@ const ANIM = {
   level_up:  { row: 5, frames: 5, ms: 120 },
   tidur:     { row: 6, frames: 4, ms: 420 },
 };
-const SCALE = 3, CELL = 40 * SCALE;
+let SCALE = 3, CELL = 40 * SCALE; // diubah lewat Settings › Ukuran Toki (0.75× / 1× / 1.5×)
 const SOON_MIN = 10;
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -52,7 +52,7 @@ function compute() {
   if (ringing) return ["berdering", { title: short(ringing.title), text: "Waktunya! Cek jendela dering." }];
   if (next && minsTo <= SOON_MIN) return ["siap", { title: short(title(next)), text: `${minsTo} mnt lagi!` }];
   if (pomo && pomo.active) {
-    const left = pomo.ends_ms - nowMs, total = Math.max(1, pomo.ends_ms - pomo.started_ms);
+    const left = pomo.paused_left_ms || pomo.ends_ms - nowMs, total = Math.max(1, pomo.ends_ms - pomo.started_ms);
     const mm = `${pad(Math.floor(Math.max(0, left) / 60000))}:${pad(Math.floor(Math.max(0, left) / 1000) % 60)}`;
     const name = short((S.tasks || {})[pomo.task_id]?.title || pomo.title || "Fokus umum");
     if (pomo.phase === "focus") { frac = Math.max(0, Math.min(1, left / total)); return ["fokus", { title: `🍅 ${name}`, text: `Fokus · ${mm}` }]; }
@@ -72,6 +72,14 @@ function compute() {
 }
 
 // ------------------------------------------------------------------ gambar
+/** Ukuran Toki: sprite tetap tajam (image-rendering: pixelated), jendela diatur oleh aplikasi. */
+function applyScale(k) {
+  const f = [0.75, 1, 1.5].includes(Number(k)) ? Number(k) : 1;
+  SCALE = 3 * f; CELL = 40 * SCALE;
+  Object.assign(el.toki.style, { width: CELL + "px", height: CELL + "px", marginLeft: -CELL / 2 + "px",
+    backgroundSize: `${320 * SCALE}px ${280 * SCALE}px` });
+}
+
 let frame = 0, last = 0;
 function tick(t) {
   const a = ANIM[state];
@@ -133,6 +141,8 @@ document.getElementById("m-open").onclick = () => { el.menu.classList.remove("sh
 document.getElementById("m-hide").onclick = () => { el.menu.classList.remove("show"); invoke("hide_widget"); };
 
 window.addEventListener("storage", refresh);
+if (T) T.event.listen("toki-scale", (e) => applyScale(e.payload));
+invoke("toki_size").then((k) => { if (k) applyScale(k); });
 if (T) T.event.listen("pomo", refresh);
 setInterval(() => { if (pomo && pomo.active) refresh(); }, 1000);
 setInterval(refresh, 5000);
