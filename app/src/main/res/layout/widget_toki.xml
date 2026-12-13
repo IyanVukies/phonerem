@@ -1,0 +1,12 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center" android:background="@drawable/w_bg" android:padding="10dp">
+    <ImageView android:id="@+id/iv_toki" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:scaleType="fitCenter" android:src="@drawable/toki_santai" android:contentDescription="Toki" />
+    <TextView android:id="@+id/tv_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp"
+        android:text="Santai dulu" android:textSize="13sp" android:textStyle="bold" android:textColor="@color/w_ink" android:maxLines="1" android:ellipsize="end" android:gravity="center" />
+    <TextView android:id="@+id/tv_sub" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="Belum ada jadwal" android:textSize="12sp" android:textColor="@color/w_muted" android:maxLines="1" android:ellipsize="end" android:gravity="center" />
+    <Chronometer android:id="@+id/ch_timer" android:layout_width="wrap_content" android:layout_height="wrap_content" android:visibility="gone"
+        android:textSize="13sp" android:textStyle="bold" android:textColor="@color/w_label" />
+</LinearLayout>

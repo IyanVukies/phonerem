@@ -6,4 +6,7 @@
     <string name="widget_l1_label">Tipis 4×1 · Satu baris</string>
     <string name="widget_xl_label">Besar 4×4 · Agenda hari ini</string>
     <string name="widget_desc">Jadwal berikutnya, hitung mundur ke dering, dan tombol lewati.</string>
+    <string name="widget_toki_label">Toki 2×2 · Indikator</string>
+    <string name="widget_toki_wide_label">Toki 4×2 · Toki + jadwal</string>
+    <string name="widget_toki_desc">Toki si slime: santai, siap, berdering, fokus, lewat deadline, atau tidur.</string>
 </resources>

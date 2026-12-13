@@ -29,6 +29,7 @@ object Cloud {
         val complexity: Int?,    // Tingkat kesulitan: 1 Ringan, 2 Sedang, 3 Berat (kosong = belum diklasifikasi)
     )
     data class Subtask(val id: String, val taskId: String, val title: String, val done: Boolean, val position: Double, val createdAt: Long)
+    data class Focus(val id: String, val taskId: String?, val startTs: Long, val endTs: Long, val minutes: Int)
     data class Block(
         val id: String, val taskId: String?, val title: String?, val start: String, val end: String,
         val startTs: Long, val endTs: Long, val ring: Boolean, val ringLeadMin: Int,
@@ -111,7 +112,7 @@ object Cloud {
 
     private fun file(ctx: Context) = File(ctx.filesDir, "cloud.json")
 
-    private val TABLES = listOf("projects", "tasks", "subtasks", "blocks")
+    private val TABLES = listOf("projects", "tasks", "subtasks", "blocks", "focus")
 
     private fun empty() = JSONObject().put("rev", 0).apply { for (t in TABLES) put(t, JSONObject()) }
 
@@ -199,7 +200,36 @@ object Cloud {
         }.sortedBy { it.startTs }.toList()
     }
 
+    fun focus(ctx: Context): List<Focus> {
+        val m = load(ctx).getJSONObject("focus")
+        return m.keys().asSequence().map { m.getJSONObject(it) }.map {
+            Focus(it.getString("id"), it.str("task_id"), it.optLong("start_ts"), it.optLong("end_ts"), it.optInt("minutes"))
+        }.toList()
+    }
+
+    /** Jumlah 🍅 dan total menit fokus per task (catatan yang belum terkirim ikut dihitung). */
+    fun focusStats(ctx: Context): Map<String?, Pair<Int, Int>> {
+        val all = focus(ctx).associateBy { it.id }.toMutableMap()
+        for (f in Pomodoro.pending(ctx)) all.putIfAbsent(f.id, f)
+        return all.values.groupBy { it.taskId }.mapValues { (_, l) -> l.size to l.sumOf { it.minutes } }
+    }
+
+    /** 🍅 yang selesai sejak [sinceMs] (semua task). */
+    fun focusSince(ctx: Context, sinceMs: Long): Pair<Int, Int> {
+        val all = focus(ctx).associateBy { it.id }.toMutableMap()
+        for (f in Pomodoro.pending(ctx)) all.putIfAbsent(f.id, f)
+        val l = all.values.filter { it.endTs * 1000 >= sinceMs }
+        return l.size to l.sumOf { it.minutes }
+    }
+
     // ------------------------------------------------------------------ tulis (lalu sinkron)
+
+    /** Kirim satu catatan 🍅 (aman dikirim ulang: server memakai id yang sama). */
+    fun postFocus(ctx: Context, f: Focus) {
+        val body = JSONObject().put("id", f.id).put("start_ts", f.startTs).put("end_ts", f.endTs).put("minutes", f.minutes)
+        body.put("task_id", f.taskId ?: JSONObject.NULL)
+        request(ctx, "POST", "/v1/focus", body)
+    }
 
     fun createProject(ctx: Context, name: String, color: String) {
         request(ctx, "POST", "/v1/projects", JSONObject().put("name", name).put("color", color).put("position", System.currentTimeMillis() / 1000.0))

@@ -23,6 +23,7 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> {
                 Scheduler.reschedule(ctx)
                 Scheduler.ensureJobs(ctx)
+                Pomodoro.restore(ctx)
             }
         }
     }

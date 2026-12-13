@@ -202,6 +202,13 @@ object Surfaces {
         push(SmallWidgetProvider::class.java) { buildSmall(ctx, st, now) }
         push(SlimWidgetProvider::class.java) { buildSlim(ctx, st, now) }
         push(LargeWidgetProvider::class.java) { buildLarge(ctx, st, now) }
+        val hasToki = listOf(TokiWidgetProvider::class.java, TokiWideWidgetProvider::class.java)
+            .any { mgr.getAppWidgetIds(ComponentName(ctx, it)).isNotEmpty() }
+        if (hasToki) {
+            val mood = toki(ctx, st, now)
+            push(TokiWidgetProvider::class.java) { buildToki(ctx, mood, wide = false) }
+            push(TokiWideWidgetProvider::class.java) { buildToki(ctx, mood, wide = true) }
+        }
     }
 
     private fun countdown(r: Reminder, now: Long): Pair<String, String> {
@@ -447,6 +454,82 @@ object Surfaces {
         return rv
     }
 
+    // ------------------------------------------------------------------ Toki
+
+    /** Kondisi Toki — aturan sama dengan Toki di PC (desktop/ui/pet.js). */
+    class Mood(val img: Int, val label: String, val title: String, val sub: String, val timerEnd: Long? = null, val timerLabel: String = "")
+
+    private const val SOON_MIN = 10
+
+    private fun toki(ctx: Context, st: WState, now: Long): Mood {
+        val short = { s: String -> if (s.length > 28) s.take(27) + "…" else s }
+        st.ringing.firstOrNull()?.let { return Mood(R.drawable.toki_berdering, "BERDERING", short(it.title), "Waktunya! Angkat dering di HP.") }
+        val next = st.next
+        val minsTo = next?.let { ((it.triggerAt - now + MIN - 1) / MIN).toInt() } ?: Int.MAX_VALUE
+        if (next != null && minsTo in 0..SOON_MIN)
+            return Mood(R.drawable.toki_siap, "$minsTo MNT LAGI", short(next.title), "Dering ${hm(next.triggerAt)} · ${eventTime(next)}")
+        val p = Pomodoro.state(ctx)
+        if (p.active) {
+            val name = short(p.title.ifBlank { "Fokus umum" })
+            val work = p.phase == Pomodoro.Phase.WORK
+            return if (p.paused) Mood(if (work) R.drawable.toki_fokus else R.drawable.toki_santai, "DIJEDA", name, "Sisa ${Pomodoro.mmss(p.pausedLeft)}")
+            else if (work) Mood(R.drawable.toki_fokus, "FOKUS 🍅 ${p.done + 1}", name, "", p.endAt, "Fokus ")
+            else Mood(R.drawable.toki_santai, Pomodoro.label(p.phase).uppercase(), "Istirahat dulu~", "lalu $name", p.endAt, "Istirahat ")
+        }
+        val loggedIn = Cloud.loggedIn(ctx)
+        val tasks = if (loggedIn) Cloud.tasks(ctx) else emptyList()
+        val blocks = if (loggedIn) Cloud.blocks(ctx) else emptyList()
+        val live = blocks.firstOrNull { it.startTs * 1000 <= now && it.endTs * 1000 > now }
+        if (live != null) {
+            val t = tasks.firstOrNull { it.id == live.taskId }
+            val left = ((live.endTs * 1000 - now) / MIN).coerceAtLeast(1)
+            return Mood(R.drawable.toki_fokus, "SEDANG JALAN", short(t?.title ?: live.title ?: "Sesi"), "Sisa $left mnt · sampai ${hm(live.endTs * 1000)}")
+        }
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(now))
+        val late = tasks.filter { it.status != "done" && it.due != null && it.due < today }
+        if (late.isNotEmpty()) return Mood(R.drawable.toki_poisoned, "LEWAT DEADLINE", "${late.size} task belum selesai", short(late.first().title))
+        val todayIds = tasks.filter { it.due == today }.map { it.id }.toSet() +
+            blocks.filter { sameDay(it.startTs * 1000, now) }.mapNotNull { it.taskId }
+        val todayTasks = tasks.filter { it.id in todayIds }
+        if (todayTasks.isNotEmpty() && todayTasks.all { it.status == "done" } && !st.nextToday)
+            return Mood(R.drawable.toki_level_up, "LEVEL UP!", "Semua task hari ini beres", "Mantap 🎉")
+        val h = Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.HOUR_OF_DAY)
+        if (h >= 21 || h < 6 || (!st.nextToday && h >= 17))
+            return Mood(R.drawable.toki_tidur, "ZZZ…", if (next != null) "Berikutnya ${short(next.title)}" else "Tidak ada jadwal",
+                next?.let { Scheduler.fmt("EEE HH.mm", it.begin) } ?: "")
+        if (next == null) return Mood(R.drawable.toki_santai, "SANTAI", "Belum ada jadwal", "Ketuk untuk buka Pengingat")
+        return Mood(R.drawable.toki_santai, "SANTAI", short(next.title),
+            "${if (st.nextToday) "Hari ini" else Scheduler.fmt("EEE", next.begin)} ${eventTime(next)} · dering ${hm(next.triggerAt)}")
+    }
+
+    private fun buildToki(ctx: Context, m: Mood, wide: Boolean): RemoteViews =
+        RemoteViews(ctx.packageName, if (wide) R.layout.widget_toki_wide else R.layout.widget_toki).apply {
+            setImageViewResource(R.id.iv_toki, m.img)
+            setContentDescription(R.id.iv_toki, "Toki: ${m.label.lowercase()}")
+            if (wide) setTextViewText(R.id.tv_label, m.label)
+            setTextViewText(R.id.tv_title, if (wide) m.title else m.label.lowercase().replaceFirstChar { it.uppercase() })
+            val sub = if (wide) m.sub else m.title
+            setTextViewText(R.id.tv_sub, sub)
+            setViewVisibility(R.id.tv_sub, if (sub.isBlank() || (m.timerEnd != null && wide)) View.GONE else View.VISIBLE)
+            if (m.timerEnd != null) {
+                val base = android.os.SystemClock.elapsedRealtime() + (m.timerEnd - System.currentTimeMillis())
+                setChronometer(R.id.ch_timer, base, m.timerLabel + "%s", true)
+                setChronometerCountDown(R.id.ch_timer, true)
+                setViewVisibility(R.id.ch_timer, View.VISIBLE)
+            } else {
+                setChronometer(R.id.ch_timer, android.os.SystemClock.elapsedRealtime(), null, false)
+                setViewVisibility(R.id.ch_timer, View.GONE)
+            }
+            val open = if (Pomodoro.state(ctx).active) Pomodoro.openFocus(ctx) else openMain(ctx)
+            setOnClickPendingIntent(R.id.w_root, open)
+        }
+
+    private fun hasToki(ctx: Context): Boolean {
+        val mgr = AppWidgetManager.getInstance(ctx) ?: return false
+        return listOf(TokiWidgetProvider::class.java, TokiWideWidgetProvider::class.java)
+            .any { mgr.getAppWidgetIds(ComponentName(ctx, it)).isNotEmpty() }
+    }
+
     // ------------------------------------------------------------------ penyegaran berkala
 
     /** Hitung mundur di widget/notifikasi diperbarui: tiap menit (<1 jam), tiap 5 menit (<3 jam). */
@@ -456,6 +539,8 @@ object Surfaces {
             ctx, 7, Intent(ctx, RefreshReceiver::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        // Toki berganti kondisi mengikuti jam (tidur, sesi berjalan): segarkan paling lambat tiap 15 menit.
+        if (hasToki(ctx) && (next == null || next.triggerAt - now > 15 * MIN)) { am.set(AlarmManager.RTC, now + 15 * MIN, pi); return }
         if (next == null) { am.cancel(pi); return }
         val d = next.triggerAt - now
         when {
@@ -498,6 +583,10 @@ class SmallWidgetProvider : BaseWidgetProvider()
 class SlimWidgetProvider : BaseWidgetProvider()
 /** Besar 4×4 */
 class LargeWidgetProvider : BaseWidgetProvider()
+/** Toki 2×2 */
+class TokiWidgetProvider : BaseWidgetProvider()
+/** Toki 4×2 */
+class TokiWideWidgetProvider : BaseWidgetProvider()
 
 class RefreshReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) = Surfaces.refresh(ctx)

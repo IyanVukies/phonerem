@@ -29,10 +29,10 @@ import android.widget.Toast
 import org.json.JSONObject
 import java.util.Calendar
 
-/** Layar utama: Hari ini (timeline) dan Task (daftar per project). */
+/** Layar utama: Hari ini (timeline + Fokus), Task (daftar per project), Ringkasan (prioritas). */
 class HomeActivity : Activity() {
 
-    private enum class Tab { TODAY, TASKS }
+    private enum class Tab { TODAY, TASKS, SUMMARY }
 
     private var tab = Tab.TODAY
     private var projectFilter: String? = null
@@ -43,6 +43,9 @@ class HomeActivity : Activity() {
     private lateinit var syncText: TextView
     private lateinit var tabToday: Button
     private lateinit var tabTasks: Button
+    private lateinit var tabSummary: Button
+    private var summaryProject: String? = null
+    private var summaryEis = true
 
     private val palette = listOf("#D97757", "#6A9BCC", "#55803A", "#B5452E", "#8B6CC1", "#C9A227", "#7A776C")
 
@@ -78,7 +81,9 @@ class HomeActivity : Activity() {
         tabToday = tabButton("Hari ini") { tab = Tab.TODAY; render(); syncNow(quiet = true) }
         tabTasks = tabButton("Task") { tab = Tab.TASKS; render(); syncNow(quiet = true) }
         tabs.addView(tabToday)
+        tabSummary = tabButton("Ringkasan") { tab = Tab.SUMMARY; render(); syncNow(quiet = true) }
         tabs.addView(tabTasks, (tabTasks.layoutParams as LinearLayout.LayoutParams).apply { marginStart = Ui.dp(this@HomeActivity, 8) })
+        tabs.addView(tabSummary, (tabSummary.layoutParams as LinearLayout.LayoutParams).apply { marginStart = Ui.dp(this@HomeActivity, 8) })
         root.addView(tabs)
 
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, Ui.dp(this@HomeActivity, 24)) }
@@ -101,6 +106,7 @@ class HomeActivity : Activity() {
     override fun onResume() {
         super.onResume()
         Scheduler.ensureJobs(this)
+        Pomodoro.flush(this)
         render()
         poller.removeCallbacks(poll)
         poller.post(poll)
@@ -156,11 +162,14 @@ class HomeActivity : Activity() {
         updateSyncText()
         styleTab(tabToday, tab == Tab.TODAY)
         styleTab(tabTasks, tab == Tab.TASKS)
+        styleTab(tabSummary, tab == Tab.SUMMARY)
         content.removeAllViews()
         if (!Cloud.loggedIn(this)) { renderLogin(); return }
+        focusStats = Cloud.focusStats(this)
         when (tab) {
             Tab.TODAY -> renderToday()
             Tab.TASKS -> renderTasks()
+            Tab.SUMMARY -> renderSummary()
         }
     }
 
@@ -216,6 +225,8 @@ class HomeActivity : Activity() {
             items += Item(ev.begin, ev.end, ev.title, listOf("Kalender", ring).joinToString(" · "), Color.parseColor("#9A9586"), false, null)
         }
         items.sortBy { it.start }
+
+        content.addView(focusCard(day0))
 
         content.addView(Ui.text(this, Scheduler.fmt("EEEE, d MMMM", now), 20f, C.INK, serif = true).apply {
             setPadding(0, Ui.dp(this@HomeActivity, 8), 0, Ui.dp(this@HomeActivity, 4))
@@ -354,6 +365,8 @@ class HomeActivity : Activity() {
     private val COMPLEXITY = mapOf(1 to "Ringan", 2 to "Sedang", 3 to "Berat")
     private fun prioColor(p: Int) = when (p) { 1 -> 0xFFA33A22.toInt(); 2 -> 0xFF7A5C12.toInt(); else -> 0xFF3F6A28.toInt() }
 
+    private var focusStats: Map<String?, Pair<Int, Int>> = emptyMap()
+
     private fun taskRow(t: Cloud.Task, projects: Map<String, Cloud.Project>): View {
         val subs = Cloud.subtasks(this).filter { it.taskId == t.id }
         val nextBlock = Cloud.blocks(this).filter { it.taskId == t.id && it.endTs * 1000 > System.currentTimeMillis() }.minByOrNull { it.startTs }
@@ -391,6 +404,7 @@ class HomeActivity : Activity() {
         }
         fun part(x: String) { if (sub.isNotEmpty()) sub.append("  ·  "); sub.append(x) }
         if (subs.isNotEmpty()) part("☑ ${subs.count { it.done }}/${subs.size}")
+        focusStats[t.id]?.let { part("🍅 ${it.first}") }
         t.due?.let { part("deadline ${prettyDate(it)}") }
         t.estimateMin?.let { part("$it mnt") }
         nextBlock?.let { part("jadwal ${Scheduler.fmt("EEE HH.mm", it.startTs * 1000)}") }
@@ -407,6 +421,8 @@ class HomeActivity : Activity() {
             setPadding(Ui.dp(this@HomeActivity, 20), Ui.dp(this@HomeActivity, 8), Ui.dp(this@HomeActivity, 20), 0)
         }
         val title = field(box, "Judul", t.title, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        var dlgRef: AlertDialog? = null
+        box.addView(focusStrip(t) { dlgRef?.dismiss() })
 
         // Status
         var status = t.status
@@ -576,7 +592,197 @@ class HomeActivity : Activity() {
                     .setNegativeButton("Batal", null).show()
             }
             .create()
+        dlgRef = dlg
         dlg.show()
+    }
+
+    // ------------------------------------------------------------------ Fokus (Pomodoro)
+
+    /** Kartu kecil di atas Hari ini: 🍅 hari ini + tombol mulai / status timer. */
+    private fun focusCard(day0: Long): View {
+        val s = Pomodoro.state(this)
+        val (n, mins) = Cloud.focusSince(this, day0)
+        val card = Ui.card(this)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        row.addView(android.widget.ImageView(this).apply {
+            setImageResource(if (s.active && s.phase == Pomodoro.Phase.WORK) R.drawable.toki_fokus else R.drawable.toki_santai)
+            contentDescription = null
+        }, LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)))
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@HomeActivity, 10), 0, 0, 0)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        if (s.active) {
+            col.addView(Ui.text(this, "${Pomodoro.label(s.phase)}${if (s.paused) " · dijeda" else ""}", 15f, C.INK, bold = true))
+            col.addView(Ui.text(this, if (s.paused) "sisa ${Pomodoro.mmss(s.left())}" else "sampai ${Scheduler.fmt("HH.mm", s.endAt)} · ${s.title.ifBlank { "Fokus umum" }}", 12f, C.MUTED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            row.addView(col)
+            row.addView(smallButton("Buka", primary = true) { startActivity(Intent(this, FocusActivity::class.java)) })
+        } else {
+            col.addView(Ui.text(this, "Fokus", 15f, C.INK, bold = true))
+            col.addView(Ui.text(this, if (n == 0) "Belum ada 🍅 hari ini" else "$n🍅 hari ini · $mins mnt", 12f, C.MUTED))
+            row.addView(col)
+            row.addView(smallButton("Mulai ${Pomodoro.config(this).work} mnt", primary = true) { FocusActivity.startFor(this, null, "") })
+        }
+        card.addView(row)
+        card.setOnClickListener { startActivity(Intent(this, FocusActivity::class.java)) }
+        return card
+    }
+
+    /** Strip 🍅 di detail task + tombol ▶ Fokus. */
+    private fun focusStrip(t: Cloud.Task, beforeStart: () -> Unit): View {
+        val st = focusStats[t.id]
+        val last = (Cloud.focus(this) + Pomodoro.pending(this)).filter { it.taskId == t.id }.maxByOrNull { it.endTs }
+        val s = Pomodoro.state(this)
+        val running = s.active && s.taskId == t.id
+        val strip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply { cornerRadius = Ui.dp(this@HomeActivity, 14).toFloat(); setColor(C.ORANGE_SOFT) }
+            setPadding(Ui.dp(this@HomeActivity, 14), Ui.dp(this@HomeActivity, 10), Ui.dp(this@HomeActivity, 10), Ui.dp(this@HomeActivity, 10))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(this@HomeActivity, 10) }
+        }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val dark = Color.parseColor("#7E3820")
+        col.addView(Ui.text(this, if (st == null) "Belum ada 🍅" else "🍅 ${st.first} · ${st.second} mnt fokus", 15f, dark, bold = true))
+        col.addView(Ui.text(this, when {
+            running -> "Sedang berjalan · ${Pomodoro.label(s.phase)}"
+            last != null -> "Terakhir: ${Scheduler.fmt("EEE d MMM, HH.mm", last.endTs * 1000)}"
+            else -> "${Pomodoro.config(this).work} mnt fokus, lalu istirahat"
+        }, 12f, dark))
+        strip.addView(col)
+        strip.addView(smallButton(if (running) "Buka" else "▶ Fokus", primary = true) {
+            beforeStart()
+            if (running) startActivity(Intent(this, FocusActivity::class.java)) else FocusActivity.startFor(this, t.id, t.title)
+        })
+        return strip
+    }
+
+    // ------------------------------------------------------------------ Ringkasan
+
+    private fun renderSummary() {
+        val projects = Cloud.projects(this)
+        val byId = projects.associateBy { it.id }
+        if (summaryProject != null && summaryProject !in byId) summaryProject = null
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, Ui.dp(this@HomeActivity, 4), 0, 0) }
+        chips.addView(chip("Semua", null, summaryProject == null) { summaryProject = null; render() })
+        for (p in projects) chips.addView(chip(p.name, parseColor(p.color), summaryProject == p.id) { summaryProject = p.id; render() })
+        content.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) })
+
+        val all = Cloud.tasks(this).filter { summaryProject == null || it.projectId == summaryProject }
+        val blocks = Cloud.blocks(this)
+        val open = all.filter { it.status != "done" }
+        val doing = all.count { it.status == "doing" }
+
+        // 4 angka
+        val stats = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(this@HomeActivity, 12) }
+        }
+        fun stat(num: String, label: String, color: Int = C.INK, extra: String? = null, extraColor: Int = C.MUTED) {
+            stats.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = GradientDrawable().apply { cornerRadius = Ui.dp(this@HomeActivity, 12).toFloat(); setColor(C.CARD); setStroke(Ui.dp(this@HomeActivity, 1), C.BORDER) }
+                setPadding(Ui.dp(this@HomeActivity, 10), Ui.dp(this@HomeActivity, 8), Ui.dp(this@HomeActivity, 6), Ui.dp(this@HomeActivity, 8))
+                val sb = SpannableStringBuilder(num)
+                if (extra != null) { val s0 = sb.length; sb.append(extra); sb.setSpan(ForegroundColorSpan(extraColor), s0, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); sb.setSpan(android.text.style.RelativeSizeSpan(0.55f), s0, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+                addView(Ui.text(this@HomeActivity, "", 22f, color).apply { text = sb })
+                addView(Ui.text(this@HomeActivity, label, 11f, C.MUTED))
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { if (stats.childCount > 0) marginStart = Ui.dp(this@HomeActivity, 8) })
+        }
+        val wip = Priority.WIP_LIMIT_DEFAULT
+        stat("${all.size}", "Total")
+        stat("${all.count { it.status == "todo" }}", "Belum")
+        stat("$doing", "Jalan", extra = "/$wip", extraColor = if (doing > wip) C.BAD else C.MUTED)
+        stat("${all.count { it.status == "done" }}", "Selesai", C.OK)
+        content.addView(stats)
+
+        // Priority Analysis
+        val card = Ui.card(this)
+        card.addView(Ui.title(this, "Priority Analysis"))
+        val seg = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = GradientDrawable().apply { cornerRadius = Ui.dp(this@HomeActivity, 999).toFloat(); setColor(Color.parseColor("#EFEDE4")) }
+            setPadding(Ui.dp(this@HomeActivity, 3), Ui.dp(this@HomeActivity, 3), Ui.dp(this@HomeActivity, 3), Ui.dp(this@HomeActivity, 3))
+        }
+        fun segBtn(label: String, on: Boolean, click: () -> Unit) = TextView(this).apply {
+            text = label; textSize = 13f; gravity = Gravity.CENTER
+            setTextColor(if (on) C.INK else C.MUTED)
+            typeface = Typeface.create(Typeface.SANS_SERIF, if (on) Typeface.BOLD else Typeface.NORMAL)
+            if (on) background = GradientDrawable().apply { cornerRadius = Ui.dp(this@HomeActivity, 999).toFloat(); setColor(Color.WHITE) }
+            setOnClickListener { click() }
+            layoutParams = LinearLayout.LayoutParams(0, Ui.dp(this@HomeActivity, 38), 1f)
+        }
+        seg.addView(segBtn("Eisenhower", summaryEis) { summaryEis = true; render() })
+        seg.addView(segBtn("Impact–Complexity", !summaryEis) { summaryEis = false; render() })
+        card.addView(seg)
+
+        val quads: List<Triple<String, String, Int>> = if (summaryEis) listOf(
+            Triple("do", "Kerjakan", Color.parseColor("#F7E1DB")), Triple("schedule", "Jadwalkan", Color.parseColor("#F6E3D9")),
+            Triple("minimize", "Minimalkan", Color.parseColor("#EFEDE4")), Triple("review", "Tinjau ulang", Color.parseColor("#EFEDE4")),
+        ) else listOf(
+            Triple("quick", "Quick Wins", Color.parseColor("#E4EDDC")), Triple("major", "Major Work", Color.parseColor("#F6E3D9")),
+            Triple("fill", "Fill-ins", Color.parseColor("#EFEDE4")), Triple("low", "Low Value", Color.parseColor("#EFEDE4")),
+        )
+        val quadOf = { t: Cloud.Task -> if (summaryEis) Priority.eisQuadrant(t, blocks) else Priority.icQuadrant(t) }
+        val order = if (summaryEis) Priority.byDue else Priority.byImportanceThenDue
+        val grouped = open.groupBy(quadOf)
+        for (r in 0..1) {
+            val line = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(this@HomeActivity, 8) }
+            }
+            for (c in 0..1) {
+                val (key, name, bg) = quads[r * 2 + c]
+                val list = grouped[key].orEmpty().sortedWith(order)
+                line.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = GradientDrawable().apply { cornerRadius = Ui.dp(this@HomeActivity, 12).toFloat(); setColor(bg) }
+                    setPadding(Ui.dp(this@HomeActivity, 10), Ui.dp(this@HomeActivity, 8), Ui.dp(this@HomeActivity, 10), Ui.dp(this@HomeActivity, 8))
+                    minimumHeight = Ui.dp(this@HomeActivity, 84)
+                    addView(Ui.text(this@HomeActivity, "$name · ${list.size}", 12f, C.INK, bold = true))
+                    for (t in list.take(3)) addView(Ui.text(this@HomeActivity, t.title, 12f, C.INK).apply {
+                        maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                        setOnClickListener { openTask(t) }
+                    })
+                    if (list.size > 3) addView(Ui.text(this@HomeActivity, "+${list.size - 3} lainnya", 12f, C.MUTED))
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { if (c == 1) marginStart = Ui.dp(this@HomeActivity, 8) })
+            }
+            card.addView(line)
+        }
+        val restKey = if (summaryEis) "nodeadline" else "unclassified"
+        val rest = grouped[restKey].orEmpty().sortedWith(Priority.byImportanceThenDue)
+        if (rest.isNotEmpty()) {
+            card.addView(Ui.text(this, if (summaryEis) "Belum ada deadline · ${rest.size}" else "Unclassified (complexity kosong) · ${rest.size}", 12f, C.MUTED, bold = true).apply {
+                setPadding(0, Ui.dp(this@HomeActivity, 10), 0, 0)
+            })
+            for (t in rest.take(5)) card.addView(Ui.text(this, "• ${t.title}", 13f, C.ORANGE_DARK).apply {
+                setOnClickListener { openTask(t) }; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            if (rest.size > 5) card.addView(Ui.text(this, "+${rest.size - 5} lainnya", 12f, C.MUTED))
+        }
+        content.addView(card)
+
+        // Deadline dekat: lewat + 7 hari ke depan
+        val soon = open.filter { val d = Priority.daysLeft(it); d != null && d <= 7 }.sortedWith(Priority.byDue)
+        val dl = Ui.card(this)
+        dl.addView(Ui.title(this, "Deadline dekat"))
+        if (soon.isEmpty()) dl.addView(Ui.text(this, "Tidak ada deadline 7 hari ke depan.", 14f, C.MUTED))
+        for (t in soon) dl.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, Ui.dp(this@HomeActivity, 4), 0, Ui.dp(this@HomeActivity, 4))
+            addView(Ui.text(this@HomeActivity, t.title, 14f, C.INK).apply {
+                maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            val late = (Priority.daysLeft(t) ?: 0) < 0
+            addView(Ui.text(this@HomeActivity, Priority.dueText(t, blocks), 13f, if (late) C.BAD else C.MUTED, bold = late).apply { setPadding(Ui.dp(this@HomeActivity, 8), Ui.dp(this@HomeActivity, 3), 0, Ui.dp(this@HomeActivity, 3)) })
+            setOnClickListener { openTask(t) }
+        })
+        content.addView(dl)
     }
 
     private fun pickDateTime(done: (Long) -> Unit) {

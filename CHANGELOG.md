@@ -5,7 +5,7 @@ Satu sistem, tiga bagian yang saling sinkron:
 | Bagian | Versi terbaru | Isi |
 |---|---|---|
 | 🖥️ **PC (Windows)** | **0.5.1** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
-| 📱 **HP (Android)** | **2.4** | Dering ala telepon, widget, lock screen, task & jadwal |
+| 📱 **HP (Android)** | **2.5** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
 | ☁️ **Server** | **0.6.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
 
 Urutan: terbaru di atas. Semua tanggal 2026.
@@ -92,6 +92,21 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## 📱 HP (Android)
+
+### 2.5 — 13 Des · Pomodoro, Ringkasan, Toki
+- **Pomodoro di HP** (25/5, istirahat panjang 15 mnt tiap 4🍅, bisa diatur):
+  - Mulai dari kartu **Fokus** di Hari ini, atau tombol **▶ Fokus** di detail task.
+  - **Layar Fokus**: timer lingkaran, Toki, titik 🍅, dan tombol Lewati / Jeda / Stop.
+  - Timer tetap jalan saat layar mati: notifikasi berjalan dengan hitung mundur dan tombol Jeda/Lewati/Stop, tampil juga di lock screen.
+  - Bunyi singkat saat fase berganti.
+  - Catatan 🍅 dikirim ke server (sama dengan PC) dan antre dulu kalau offline.
+  - Pomodoro dipulihkan setelah HP restart.
+- 🍅 tampil di daftar task (`🍅 3`) dan di detail task (`🍅 3 · 75 mnt fokus`).
+- **Tab Ringkasan**:
+  - Filter project, 4 angka (Total/Belum/Jalan/Selesai, dengan WIP `x/3`).
+  - **Priority Analysis** (Eisenhower ⇄ Impact–Complexity), memakai aturan yang sama dengan PC.
+  - Daftar "Deadline dekat". Ketuk task untuk membukanya.
+- **Widget Toki** (2×2 indikator, 4×2 Toki + jadwal) dengan kondisi yang sama seperti di PC: santai, siap, berdering, fokus (hitung mundur), lewat deadline, level up, tidur.
 
 ### 2.4 — 13 Des
 - **Logo resmi**: ikon adaptif, ikon bertema (Android 13+), dan ikon notifikasi.

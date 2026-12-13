@@ -35,6 +35,12 @@
         </activity>
 
         <activity
+            android:name=".FocusActivity"
+            android:exported="false"
+            android:label="Fokus"
+            android:launchMode="singleTop" />
+
+        <activity
             android:name=".MainActivity"
             android:exported="false"
             android:label="Pengaturan"
@@ -115,6 +121,34 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_next_info" />
         </receiver>
+
+        <receiver
+            android:name=".TokiWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_toki_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_toki_info" />
+        </receiver>
+
+        <receiver
+            android:name=".TokiWideWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_toki_wide_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_toki_wide_info" />
+        </receiver>
+
+        <receiver
+            android:name=".PomodoroReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".ActionReceiver"
