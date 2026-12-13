@@ -1,0 +1,457 @@
+"use strict";
+/* Pengingat untuk PC — satu halaman, tanpa framework.
+   Data datang dari server (api.tegariman.my.id) lewat /v1/sync dan disimpan di localStorage. */
+
+const DEFAULT_SERVER = "https://api.tegariman.my.id";
+const HOUR_PX = 44, DAY_START = 7, DAY_END = 21;
+const COLORS = ["#D97757", "#6A9BCC", "#55803A", "#B5452E", "#8B6CC1", "#C9A227", "#7A776C"];
+const PRIO = { 1: "Tinggi", 2: "Sedang", 3: "Rendah" };
+const STATUS = [["todo", "Belum"], ["doing", "Sedang jalan"], ["done", "Selesai"]];
+const HARI = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
+const HARI_L = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+const BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+const BULAN_L = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+const TABLES = ["projects", "tasks", "subtasks", "blocks"];
+
+const EMPTY = { server: DEFAULT_SERVER, token: "", user: "", rev: 0, projects: {}, tasks: {}, subtasks: {}, blocks: {} };
+let S = Object.assign({}, EMPTY, safeParse(localStorage.getItem("pengingat")));
+const UI = { view: "projects", project: null, open: null, week: mondayOf(new Date()), lastSync: null,
+  focus: null, pending: false, modalEl: null, confirmDelete: null };
+
+function safeParse(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
+function save() { localStorage.setItem("pengingat", JSON.stringify(S)); }
+
+/* ------------------------------------------------------------------ util DOM */
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith("on")) el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (k === "class") el.className = v;
+    else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
+    else if (k === "value") el.value = v;
+    else if (k === "checked") el.checked = !!v;
+    else if (k === "svg") el.innerHTML = v; // hanya untuk ikon statis di file ini
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) {
+    if (c == null || c === false) continue;
+    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+const ICON = {
+  bell: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFF5EA" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
+  today: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>',
+  projects: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/></svg>',
+  calendar: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+  goals: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>',
+  insights: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
+  ring: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-1px;margin-right:3px"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
+};
+const icon = (n) => h("span", { svg: ICON[n], style: { display: "inline-flex" } });
+const dot = (c) => h("span", { class: "dot", style: { background: safeColor(c) } });
+const field = (label, input) => h("label", { class: "field" }, h("span", {}, label), input);
+
+let toastTimer;
+function toast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 3500);
+}
+
+/* ------------------------------------------------------------------ waktu */
+const pad = (n) => String(n).padStart(2, "0");
+function mondayOf(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
+function addDays(d, n) { const x = new Date(d); x.setDate(x.getDate() + n); return x; }
+function isoDate(d) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+function iso(d) {
+  const off = -d.getTimezoneOffset(), s = off >= 0 ? "+" : "-", a = Math.abs(off);
+  return `${isoDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:00${s}${pad(Math.floor(a / 60))}:${pad(a % 60)}`;
+}
+const hm = (d) => `${pad(d.getHours())}.${pad(d.getMinutes())}`;
+const sameDay = (a, b) => isoDate(a) === isoDate(b);
+function fmtWhen(d) {
+  const now = new Date();
+  if (sameDay(d, now)) return `Hari ini ${hm(d)}`;
+  if (sameDay(d, addDays(now, 1))) return `Besok ${hm(d)}`;
+  return `${HARI[d.getDay()]} ${d.getDate()} ${BULAN[d.getMonth()]} ${hm(d)}`;
+}
+function fmtDate(s) { const [y, m, d] = s.split("-").map(Number); const x = new Date(y, m - 1, d); return `${HARI[x.getDay()]} ${d} ${BULAN[m - 1]}`; }
+const bStart = (b) => new Date(b.start_ts * 1000), bEnd = (b) => new Date(b.end_ts * 1000);
+
+/* ------------------------------------------------------------------ warna */
+function safeColor(c) { return /^#[0-9a-f]{6}$/i.test(c || "") ? c : "#D97757"; }
+function mix(hex, other, amt) {
+  const a = parseInt(safeColor(hex).slice(1), 16), b = parseInt(other.slice(1), 16);
+  const ch = (sh) => Math.round(((a >> sh) & 255) * (1 - amt) + ((b >> sh) & 255) * amt);
+  return "#" + [ch(16), ch(8), ch(0)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+/* ------------------------------------------------------------------ server */
+async function api(method, path, body) {
+  const headers = { "Content-Type": "application/json" };
+  if (S.token) headers.Authorization = "Bearer " + S.token;
+  let res;
+  try {
+    res = await fetch(S.server.replace(/\/$/, "") + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch { throw new Error("Tidak bisa menghubungi server. Cek koneksi internet."); }
+  if (res.status === 401 && S.token && path !== "/v1/auth/login") { logoutLocal(); throw new Error("Sesi berakhir, silakan masuk lagi."); }
+  if (!res.ok) {
+    let d = ""; try { d = (await res.json()).detail; } catch { /* kosong */ }
+    if (Array.isArray(d)) d = d.map((x) => x.msg).join(", ");
+    throw new Error(d || `Server menjawab ${res.status}`);
+  }
+  return res.status === 204 ? null : res.json();
+}
+
+let syncChain = Promise.resolve();
+function sync() {
+  syncChain = syncChain.then(async () => {
+    if (!S.token) return;
+    try {
+      const r = await api("GET", "/v1/sync?since=" + S.rev);
+      for (const t of TABLES) for (const row of r[t] || []) { if (row.deleted) delete S[t][row.id]; else S[t][row.id] = row; }
+      S.rev = r.rev; UI.lastSync = new Date(); save();
+    } catch (e) { toast(e.message); }
+    render();
+  });
+  return syncChain;
+}
+async function act(fn) { try { await fn(); } catch (e) { toast(e.message); } return sync(); }
+function logoutLocal() { S = Object.assign({}, EMPTY, { server: S.server, user: S.user }); save(); UI.open = null; render(true); }
+
+/* ------------------------------------------------------------------ data */
+const projects = () => Object.values(S.projects).filter((p) => !p.archived).sort((a, b) => a.position - b.position || a.name.localeCompare(b.name));
+const tasks = () => Object.values(S.tasks).sort((a, b) => a.position - b.position || a.created_at - b.created_at);
+const subsOf = (id) => Object.values(S.subtasks).filter((s) => s.task_id === id).sort((a, b) => a.position - b.position || a.created_at - b.created_at);
+const blocksOf = (id) => Object.values(S.blocks).filter((b) => b.task_id === id).sort((a, b) => a.start_ts - b.start_ts);
+const nextBlock = (id) => blocksOf(id).find((b) => b.end_ts * 1000 > Date.now());
+const visible = (t) => !UI.project || t.project_id === UI.project;
+
+/* ------------------------------------------------------------------ render */
+function render(force) {
+  const app = document.getElementById("app");
+  const a = document.activeElement;
+  if (!force && a && app.contains(a) && ["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName)) {
+    // Kolom "+ tambah" yang kosong boleh digambar ulang (fokus dikembalikan); kolom yang sedang diketik ditunda.
+    if (a.id && a.tagName === "INPUT" && a.value === "") UI.focus = a.id;
+    else if (a.tagName !== "SELECT") { UI.pending = true; return; }
+  }
+  UI.pending = false;
+  const scroll = document.querySelector(".main")?.scrollTop || 0;
+  const dscroll = document.querySelector(".drawer")?.scrollTop || 0;
+  app.replaceChildren(S.token ? shell() : loginView());
+  if (S.token && UI.open && S.tasks[UI.open]) app.append(drawer(S.tasks[UI.open]));
+  if (UI.modalEl) app.append(UI.modalEl);
+  const m = document.querySelector(".main"); if (m) m.scrollTop = scroll;
+  const d = document.querySelector(".drawer"); if (d) d.scrollTop = dscroll;
+  if (UI.focus) { document.getElementById(UI.focus)?.focus(); UI.focus = null; }
+}
+document.addEventListener("focusout", () => setTimeout(() => { if (UI.pending) render(); }, 0));
+
+function loginView() {
+  const server = h("input", { class: "input", value: S.server, autocomplete: "url" });
+  const user = h("input", { class: "input", value: S.user, autocomplete: "username" });
+  const pass = h("input", { class: "input", type: "password", autocomplete: "current-password" });
+  const go = async (e) => {
+    e.preventDefault();
+    try {
+      S.server = server.value.trim().replace(/\/$/, "") || DEFAULT_SERVER;
+      const r = await api("POST", "/v1/auth/login", { username: user.value.trim(), password: pass.value, device: "PC Windows" });
+      S = Object.assign({}, EMPTY, { server: S.server, user: user.value.trim(), token: r.token }); save();
+      await sync();
+    } catch (err) { toast(err.message); }
+  };
+  return h("form", { class: "login", onsubmit: go },
+    h("div", { class: "logo" }, icon("bell")),
+    h("h1", {}, "Pengingat"),
+    h("p", {}, "Masuk ke server pribadimu. Task dan jadwal di sini sama dengan yang ada di HP."),
+    field("Alamat server", server), field("Username", user), field("Password", pass),
+    h("button", { class: "btn primary", type: "submit" }, "Masuk"));
+}
+
+function shell() {
+  const views = { today: todayView, projects: projectsView, calendar: calendarView };
+  return h("div", { class: "shell" }, sidebar(), h("main", { class: "main" }, views[UI.view]()));
+}
+
+function sidebar() {
+  const nav = (v, label) => h("button", { class: "nav" + (UI.view === v ? " on" : ""), "aria-current": UI.view === v ? "page" : null,
+    onclick: () => { UI.view = v; render(true); } }, icon(v), label);
+  const soon = (v, label) => h("button", { class: "nav", disabled: true, title: "Menyusul di tahap 4" }, icon(v), label, h("span", { class: "tag" }, "nanti"));
+  const open = (pid) => tasks().filter((t) => t.status !== "done" && (!pid || t.project_id === pid)).length;
+  const proj = (p) => h("button", { class: "proj" + (UI.project === (p ? p.id : null) ? " on" : ""),
+    onclick: () => { UI.project = p ? p.id : null; if (UI.view === "today") UI.view = "projects"; render(true); } },
+    p ? dot(p.color) : h("span", { class: "dot", style: { border: "1.5px solid #9A9586" } }), p ? p.name : "Semua", h("span", { class: "n" }, String(open(p && p.id))));
+  return h("nav", { class: "side", "aria-label": "Navigasi" },
+    h("div", { class: "brand" }, h("div", { class: "logo" }, icon("bell")), h("span", {}, "Pengingat")),
+    nav("today", "Today"), nav("projects", "Projects"), nav("calendar", "Calendar"),
+    soon("goals", "Goals"), soon("insights", "Insights"),
+    h("div", { class: "side-h" }, "PROJECT"),
+    proj(null), projects().map(proj),
+    h("button", { class: "proj", style: { color: "var(--accent-dk)" }, onclick: newProjectModal }, "+ Project baru"),
+    h("div", { class: "side-foot" },
+      h("span", {}, `${S.user}${UI.lastSync ? " · " + hm(UI.lastSync) : ""}`),
+      h("button", { class: "btn ghost", style: { height: "30px", padding: "0 8px" }, onclick: () => act(async () => { await api("POST", "/v1/auth/logout"); logoutLocal(); }) }, "Keluar")));
+}
+
+/* ------------------------------------------------------------------ Projects (board) */
+function projectsView() {
+  const p = UI.project && S.projects[UI.project];
+  const list = tasks().filter(visible);
+  return h("div", {},
+    h("div", { class: "head" },
+      h("h1", {}, p ? p.name : "Projects"),
+      h("button", { class: "btn primary", onclick: () => { UI.focus = "quick-todo"; render(true); } }, "+ Task", h("span", { class: "kbd" }, "Ctrl+N"))),
+    h("p", { class: "sub" }, "Tarik kartu antar kolom untuk ganti status. Klik kartu untuk detail, subtask, dan jadwal."),
+    h("div", { class: "board" }, STATUS.map(([st, label]) => column(st, label, list.filter((t) => t.status === st)))));
+}
+
+function column(st, label, items) {
+  if (st === "done") items = items.sort((a, b) => (b.done_at || 0) - (a.done_at || 0)).slice(0, 25);
+  const col = h("section", { class: "col", "aria-label": label,
+    ondragover: (e) => { e.preventDefault(); col.classList.add("over"); },
+    ondragleave: () => col.classList.remove("over"),
+    ondrop: (e) => {
+      e.preventDefault(); col.classList.remove("over");
+      const [kind, id] = e.dataTransfer.getData("text/plain").split(":");
+      const t = kind === "task" && S.tasks[id];
+      if (t && t.status !== st) { t.status = st; render(true); act(() => api("PATCH", "/v1/tasks/" + id, { status: st })); }
+    } },
+    h("div", { class: "col-h" }, h("span", {}, label), h("span", {}, String(items.length))),
+    items.map(card),
+    st === "done" ? null : h("input", { class: "quick", id: "quick-" + st, placeholder: `+ Tambah di ${label}`, "aria-label": `Tambah task di ${label}`,
+      onkeydown: (e) => {
+        if (e.key !== "Enter" || !e.target.value.trim()) return;
+        const title = e.target.value.trim(); e.target.value = ""; UI.focus = "quick-" + st;
+        act(() => api("POST", "/v1/tasks", { title, status: st, project_id: UI.project || undefined, position: Date.now() / 1000 }));
+      } }));
+  return col;
+}
+
+function card(t) {
+  const p = S.projects[t.project_id];
+  const subs = subsOf(t.id), done = subs.filter((s) => s.done).length, nb = nextBlock(t.id);
+  const el = h("article", { class: "card " + t.status, draggable: "true", tabindex: "0", "aria-label": t.title,
+    ondragstart: (e) => { e.dataTransfer.setData("text/plain", "task:" + t.id); el.classList.add("dragging"); },
+    ondragend: () => el.classList.remove("dragging"),
+    onclick: () => { UI.open = t.id; render(true); },
+    onkeydown: (e) => { if (e.key === "Enter") { UI.open = t.id; render(true); } } },
+    p ? h("div", { class: "p" }, dot(p.color), p.name) : null,
+    h("div", { class: "t" }, t.title),
+    subs.length ? h("div", { class: "prog" }, h("div", { class: "bar" }, h("i", { style: { width: Math.round((done * 100) / subs.length) + "%" } })), `${done}/${subs.length} subtask`) : null,
+    chips(t, nb));
+  return el;
+}
+function chips(t, nb) {
+  const c = [];
+  if (t.priority) c.push(h("span", { class: "chip p" + t.priority }, PRIO[t.priority]));
+  if (nb) c.push(h("span", { class: "chip when" }, icon("ring"), fmtWhen(bStart(nb))));
+  if (t.due) c.push(h("span", { class: "chip" }, "Deadline " + fmtDate(t.due)));
+  if (t.estimate_min) c.push(h("span", { class: "chip" }, `${t.estimate_min} mnt`));
+  return c.length ? h("div", { class: "chips" }, c) : null;
+}
+
+/* ------------------------------------------------------------------ panel detail task */
+function drawer(t) {
+  const close = () => { UI.open = null; UI.confirmDelete = null; render(true); };
+  const patch = (ch) => { Object.assign(t, ch); act(() => api("PATCH", "/v1/tasks/" + t.id, ch)); };
+  const subs = subsOf(t.id);
+  const nowish = Date.now() - 24 * 3600e3;
+  const blocks = blocksOf(t.id).filter((b) => b.end_ts * 1000 > nowish);
+
+  const next = new Date(); next.setMinutes(0, 0, 0); next.setHours(next.getHours() + 1);
+  const when = h("input", { class: "input", type: "datetime-local", value: `${isoDate(next)}T${pad(next.getHours())}:00`, "aria-label": "Tanggal dan jam mulai" });
+  const dur = h("input", { class: "input", type: "number", min: "5", step: "5", value: String(t.estimate_min || 60), "aria-label": "Durasi menit", style: { width: "90px" } });
+
+  const panel = h("aside", { class: "drawer", role: "dialog", "aria-label": "Detail task", onclick: (e) => e.stopPropagation() },
+    h("div", { class: "drawer-h" },
+      h("input", { class: "title-in", value: t.title, "aria-label": "Judul task",
+        onchange: (e) => { const v = e.target.value.trim(); if (v && v !== t.title) patch({ title: v }); } }),
+      h("button", { class: "x", "aria-label": "Tutup", onclick: close }, "✕")),
+    h("div", { class: "seg", role: "group", "aria-label": "Status" },
+      STATUS.map(([st, label]) => h("button", { class: t.status === st ? "on" : "", onclick: () => patch({ status: st }) }, label))),
+    h("div", { class: "grid2" },
+      field("Project", h("select", { class: "input", onchange: (e) => patch({ project_id: e.target.value || null }) },
+        h("option", { value: "" }, "Tanpa project"),
+        projects().map((p) => h("option", { value: p.id, selected: p.id === t.project_id ? "selected" : null }, p.name)))),
+      field("Prioritas", h("select", { class: "input", onchange: (e) => patch({ priority: e.target.value ? Number(e.target.value) : null }) },
+        h("option", { value: "" }, "—"),
+        [1, 2, 3].map((n) => h("option", { value: String(n), selected: t.priority === n ? "selected" : null }, PRIO[n])))),
+      field("Deadline", h("input", { class: "input", type: "date", value: t.due || "", onchange: (e) => patch({ due: e.target.value || null }) })),
+      field("Perkiraan durasi (mnt)", h("input", { class: "input", type: "number", min: "1", value: t.estimate_min || "",
+        onchange: (e) => patch({ estimate_min: e.target.value ? Number(e.target.value) : null }) }))),
+
+    h("section", { class: "sec" },
+      h("h3", {}, "Subtask", subs.length ? h("span", { class: "muted", style: { fontFamily: "var(--sans)", fontSize: "13px" } }, `  ${subs.filter((s) => s.done).length}/${subs.length}`) : null),
+      subs.map((s) => h("div", { class: "row" },
+        h("input", { type: "checkbox", class: "check", checked: s.done, "aria-label": s.title,
+          onchange: (e) => { s.done = e.target.checked; act(() => api("PATCH", "/v1/subtasks/" + s.id, { done: s.done })); } }),
+        h("span", { class: "grow", style: s.done ? { textDecoration: "line-through", color: "var(--muted)" } : null }, s.title),
+        h("button", { class: "x", "aria-label": "Hapus subtask " + s.title, onclick: () => act(() => api("DELETE", "/v1/subtasks/" + s.id)) }, "✕"))),
+      h("input", { class: "quick", id: "sub-add", placeholder: "+ Tambah subtask", "aria-label": "Tambah subtask",
+        onkeydown: (e) => {
+          if (e.key !== "Enter" || !e.target.value.trim()) return;
+          const title = e.target.value.trim(); e.target.value = ""; UI.focus = "sub-add";
+          act(() => api("POST", `/v1/tasks/${t.id}/subtasks`, { title, position: Date.now() / 1000 }));
+        } })),
+
+    h("section", { class: "sec" },
+      h("h3", {}, "Jadwal"),
+      h("div", { class: "muted", style: { fontSize: "12px" } }, "Berdering seperti telepon di HP, 10 menit sebelum mulai."),
+      blocks.length ? blocks.map((b) => h("div", { class: "row" },
+        h("span", { class: "grow" }, `${fmtWhen(bStart(b))}–${hm(bEnd(b))}`, h("span", { class: "muted" }, b.ring ? ` · dering ${b.ring_lead_min} mnt sebelum` : " · tanpa dering")),
+        h("button", { class: "x", "aria-label": "Hapus jadwal", onclick: () => act(() => api("DELETE", "/v1/blocks/" + b.id)) }, "✕")))
+        : h("div", { class: "muted" }, "Belum dijadwalkan. Bisa juga tarik task ke Calendar."),
+      h("div", { class: "row" }, h("div", { class: "grow" }, when), dur,
+        h("button", { class: "btn", onclick: () => {
+          const s = new Date(when.value), m = Number(dur.value) || 60;
+          if (isNaN(s) || s <= new Date()) { toast("Pilih waktu yang belum lewat."); return; }
+          act(() => api("POST", "/v1/blocks", { task_id: t.id, start: iso(s), end: iso(new Date(s.getTime() + m * 60e3)), ring: true, ring_lead_min: 10 }));
+        } }, "Jadwalkan"))),
+
+    field("Catatan", h("textarea", { class: "input", value: t.notes || "", onchange: (e) => patch({ notes: e.target.value }) })),
+    h("div", { class: "row", style: { justifyContent: "space-between" } },
+      h("span", { class: "muted", style: { fontSize: "12px" } }, `Dibuat ${fmtWhen(new Date(t.created_at))}`),
+      h("button", { class: "btn danger", onclick: () => {
+        if (UI.confirmDelete !== t.id) { UI.confirmDelete = t.id; render(true); return; }
+        UI.open = null; UI.confirmDelete = null; act(() => api("DELETE", "/v1/tasks/" + t.id));
+      } }, UI.confirmDelete === t.id ? "Yakin hapus? Klik lagi" : "Hapus task")));
+  return h("div", { class: "scrim", onclick: close }, panel);
+}
+
+function newProjectModal() {
+  const used = new Set(projects().map((p) => p.color));
+  let color = COLORS.find((c) => !used.has(c)) || COLORS[projects().length % COLORS.length];
+  const name = h("input", { class: "input", id: "proj-name", placeholder: "Mis. Tesis" });
+  const sw = h("div", { class: "swatches", role: "radiogroup", "aria-label": "Warna" });
+  const paint = () => sw.replaceChildren(...COLORS.map((c) => h("button", { class: c === color ? "on" : "", style: { background: c }, role: "radio",
+    "aria-checked": c === color ? "true" : "false", "aria-label": "Warna " + c, onclick: () => { color = c; paint(); } })));
+  paint();
+  const close = () => { UI.modalEl = null; render(true); };
+  const create = () => { const n = name.value.trim(); if (!n) { toast("Isi nama project."); return; } close();
+    act(() => api("POST", "/v1/projects", { name: n, color, position: Date.now() / 1000 })); };
+  name.addEventListener("keydown", (e) => { if (e.key === "Enter") create(); });
+  UI.modalEl = h("div", { class: "scrim", style: { justifyContent: "center", alignItems: "center" }, onclick: close },
+    h("div", { class: "modal", role: "dialog", "aria-label": "Project baru", onclick: (e) => e.stopPropagation() },
+      h("h2", { style: { fontSize: "22px" } }, "Project baru"), field("Nama", name), field("Warna", sw),
+      h("div", { class: "row", style: { justifyContent: "flex-end" } }, h("button", { class: "btn", onclick: close }, "Batal"), h("button", { class: "btn primary", onclick: create }, "Buat"))));
+  UI.focus = "proj-name"; render(true);
+}
+
+/* ------------------------------------------------------------------ Calendar (minggu) */
+function calendarView() {
+  const start = UI.week, days = [...Array(7)].map((_, i) => addDays(start, i)), now = new Date();
+  const end = addDays(start, 6);
+  const range = start.getMonth() === end.getMonth()
+    ? `${start.getDate()}–${end.getDate()} ${BULAN_L[end.getMonth()]} ${end.getFullYear()}`
+    : `${start.getDate()} ${BULAN[start.getMonth()]} – ${end.getDate()} ${BULAN[end.getMonth()]} ${end.getFullYear()}`;
+  const pool = tasks().filter((t) => visible(t) && t.status !== "done" && !nextBlock(t.id));
+  const H = (DAY_END - DAY_START) * HOUR_PX;
+
+  const dayCol = (d) => {
+    const col = h("div", { class: "day" + (sameDay(d, now) ? " today" : ""), style: { height: H + "px" },
+      ondragover: (e) => { e.preventDefault(); col.classList.add("over"); },
+      ondragleave: () => col.classList.remove("over"),
+      ondrop: (e) => {
+        e.preventDefault(); col.classList.remove("over");
+        const y = e.clientY - col.getBoundingClientRect().top;
+        const mins = DAY_START * 60 + Math.max(0, Math.round(((y / HOUR_PX) * 60) / 15) * 15);
+        const s = new Date(d); s.setHours(0, mins, 0, 0);
+        if (s <= new Date()) { toast("Waktu itu sudah lewat."); return; }
+        const [kind, id] = e.dataTransfer.getData("text/plain").split(":");
+        if (kind === "task" && S.tasks[id]) {
+          const m = S.tasks[id].estimate_min || 60;
+          act(() => api("POST", "/v1/blocks", { task_id: id, start: iso(s), end: iso(new Date(s.getTime() + m * 60e3)), ring: true, ring_lead_min: 10 }));
+        } else if (kind === "block" && S.blocks[id]) {
+          const b = S.blocks[id], len = (b.end_ts - b.start_ts) * 1000;
+          act(() => api("PATCH", "/v1/blocks/" + id, { start: iso(s), end: iso(new Date(s.getTime() + len)) }));
+        }
+      } });
+    const d0 = new Date(d); d0.setHours(0, 0, 0, 0); const d1 = addDays(d0, 1);
+    for (const b of Object.values(S.blocks)) {
+      const bs = bStart(b), be = bEnd(b);
+      if (bs >= d1 || be <= d0) continue;
+      const t = S.tasks[b.task_id];
+      if (t && !visible(t)) continue;
+      const p = t && S.projects[t.project_id], c = p ? p.color : "#D97757";
+      const top = Math.max(0, ((bs.getHours() * 60 + bs.getMinutes() - DAY_START * 60) / 60) * HOUR_PX);
+      const height = Math.max(22, (((be - bs) / 60e3) / 60) * HOUR_PX - 3);
+      const el = h("div", { class: "blk" + (height < 50 ? " compact" : ""), draggable: "true", title: `${t ? t.title : b.title || "Blok"} · ${hm(bs)}–${hm(be)}`,
+        style: { top: top + "px", height: height + "px", background: mix(c, "#FFFFFF", 0.78), color: mix(c, "#000000", 0.45), opacity: be < now ? 0.55 : 1 },
+        ondragstart: (e) => e.dataTransfer.setData("text/plain", "block:" + b.id),
+        onclick: () => { if (t) { UI.open = t.id; render(true); } } },
+        height < 50 ? null : h("small", {}, b.ring ? icon("ring") : null, `${hm(bs)}–${hm(be)}`), h("b", {}, height < 50 && b.ring ? icon("ring") : null, t ? t.title : b.title || "Blok waktu"));
+      col.append(el);
+    }
+    if (sameDay(d, now) && now.getHours() >= DAY_START && now.getHours() < DAY_END) {
+      col.append(h("div", { class: "nowline", style: { top: (((now.getHours() - DAY_START) * 60 + now.getMinutes()) / 60) * HOUR_PX + "px" } }));
+    }
+    return col;
+  };
+
+  return h("div", {},
+    h("div", { class: "head" },
+      h("h1", { style: { flex: "0 0 auto" } }, "Calendar"),
+      h("div", { class: "row", style: { flex: "1 1 auto" } },
+        h("button", { class: "btn", "aria-label": "Minggu sebelumnya", onclick: () => { UI.week = addDays(UI.week, -7); render(true); } }, "‹"),
+        h("span", { style: { fontWeight: 600, padding: "0 6px" } }, range),
+        h("button", { class: "btn", "aria-label": "Minggu berikutnya", onclick: () => { UI.week = addDays(UI.week, 7); render(true); } }, "›"),
+        h("button", { class: "btn ghost", onclick: () => { UI.week = mondayOf(new Date()); render(true); } }, "Minggu ini"))),
+    h("p", { class: "sub" }, "Tarik task dari kiri ke jam kosong; durasi ikut estimasi (default 60 menit). Geser blok untuk memindah jadwal."),
+    h("div", { class: "cal-wrap" },
+      h("aside", { class: "pool", "aria-label": "Belum dijadwalkan" },
+        h("div", { class: "col-h" }, h("span", {}, "Belum dijadwalkan"), h("span", {}, String(pool.length))),
+        pool.length ? pool.map(card) : h("div", { class: "muted", style: { padding: "4px" } }, "Semua task sudah dijadwalkan.")),
+      h("section", { class: "week", "aria-label": "Grid minggu" },
+        h("div", { class: "days" }, h("div", { class: "gut" }),
+          days.map((d) => h("div", { class: sameDay(d, now) ? "today" : "" }, h("b", {}, HARI[d.getDay()]), " " + d.getDate()))),
+        h("div", { class: "grid" },
+          h("div", { class: "hours", style: { height: H + "px" } },
+            [...Array(DAY_END - DAY_START + 1)].map((_, i) => h("span", { style: { top: i * HOUR_PX + "px" } }, `${pad(DAY_START + i)}.00`))),
+          days.map(dayCol)),
+        h("div", { class: "muted", style: { fontSize: "12px", paddingTop: "10px" } }, "Rapat dari Google Calendar hanya tampil di HP."))));
+}
+
+/* ------------------------------------------------------------------ Today */
+function todayView() {
+  const now = new Date(), d0 = new Date(now); d0.setHours(0, 0, 0, 0); const d1 = addDays(d0, 1);
+  const items = Object.values(S.blocks).filter((b) => bStart(b) < d1 && bEnd(b) > d0).sort((a, b) => a.start_ts - b.start_ts);
+  const today = isoDate(now);
+  const open = tasks().filter((t) => t.status !== "done" && t.due);
+  const rows = [];
+  let nowShown = false;
+  for (const b of items) {
+    if (!nowShown && bStart(b) > now) { rows.push(h("div", { class: "now" }, `Sekarang ${hm(now)}`)); nowShown = true; }
+    const t = S.tasks[b.task_id], p = t && S.projects[t.project_id];
+    const ringAt = new Date(b.start_ts * 1000 - b.ring_lead_min * 60e3);
+    rows.push(h("div", { class: "tl-row" + (bEnd(b) <= now ? " past" : ""), tabindex: "0", onclick: () => { if (t) { UI.open = t.id; render(true); } } },
+      h("div", { class: "tl-time" }, h("b", {}, hm(bStart(b))), h("span", { class: "muted" }, hm(bEnd(b)))),
+      h("span", { style: { paddingTop: "5px" } }, dot(p ? p.color : "#D97757")),
+      h("div", { style: { flex: 1 } }, h("div", { style: { fontWeight: 600, fontSize: "15px" } }, t ? t.title : b.title || "Blok waktu"),
+        h("div", { class: "muted", style: { fontSize: "12px" } }, [p && p.name, b.ring ? `dering ${hm(ringAt)}` : "tanpa dering"].filter(Boolean).join(" · ")))));
+  }
+  if (items.length && !nowShown) rows.push(h("div", { class: "now" }, `Sekarang ${hm(now)}`));
+  const dueToday = open.filter((t) => t.due === today), late = open.filter((t) => t.due < today);
+  return h("div", {},
+    h("div", { class: "head" }, h("h1", {}, `${HARI_L[now.getDay()]}, ${now.getDate()} ${BULAN_L[now.getMonth()]}`)),
+    h("p", { class: "sub" }, "Jadwal hari ini dari task yang sudah dijadwalkan."),
+    h("div", { class: "tl" }, rows.length ? rows : h("div", { class: "empty" }, "Belum ada jadwal hari ini. Buka Calendar dan tarik task ke jam kosong.")),
+    dueToday.length ? h("div", { class: "list-sec" }, h("h2", {}, "Deadline hari ini"), h("div", { class: "board" }, h("div", { class: "col" }, dueToday.map(card)))) : null,
+    late.length ? h("div", { class: "list-sec" }, h("h2", {}, "Terlambat"), h("div", { class: "board" }, h("div", { class: "col" }, late.map(card)))) : null);
+}
+
+/* ------------------------------------------------------------------ keyboard & mulai */
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n" && S.token) {
+    e.preventDefault(); UI.view = "projects"; UI.focus = "quick-todo"; render(true);
+  } else if (e.key === "Escape") {
+    if (UI.modalEl) { UI.modalEl = null; render(true); } else if (UI.open) { UI.open = null; render(true); }
+  }
+});
+window.addEventListener("focus", () => sync());
+setInterval(() => sync(), 60_000);
+setInterval(() => { if (UI.view !== "projects") render(); }, 60_000); // garis "sekarang" ikut bergerak
+render(true);
+if (S.token) sync();
