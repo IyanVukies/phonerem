@@ -42,6 +42,23 @@ CREATE TABLE IF NOT EXISTS focus (
   id TEXT PRIMARY KEY, task_id TEXT, start_ts INTEGER NOT NULL, end_ts INTEGER NOT NULL, minutes INTEGER NOT NULL,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, rev INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS hydration (
+  id TEXT PRIMARY KEY, ts INTEGER NOT NULL, sips INTEGER NOT NULL, ml_per_sip INTEGER NOT NULL,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, rev INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_hydration_rev ON hydration(rev);
+CREATE TABLE IF NOT EXISTS sleep (
+  id TEXT PRIMARY KEY, sleep_ts INTEGER NOT NULL, wake_ts INTEGER,
+  actual_sleep_ts INTEGER, actual_wake_ts INTEGER, source TEXT NOT NULL DEFAULT 'button',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, rev INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_sleep_rev ON sleep(rev);
+-- paling banyak satu sesi tidur aktif (belum Wake)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sleep_active ON sleep((1)) WHERE deleted = 0 AND wake_ts IS NULL;
+CREATE TABLE IF NOT EXISTS prefs (
+  id TEXT PRIMARY KEY, value TEXT NOT NULL,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, rev INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS subtasks (
   id TEXT PRIMARY KEY, task_id TEXT NOT NULL, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0,
   position REAL NOT NULL DEFAULT 0,

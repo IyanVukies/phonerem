@@ -6,15 +6,50 @@ Satu sistem, tiga bagian yang saling sinkron:
 
 | Bagian | Versi terbaru | Isi |
 |---|---|---|
-| 🖥️ **PC (Windows)** | **0.6.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
-| 📱 **HP (Android)** | **2.6** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
-| ☁️ **Server** | **0.6.1** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
+| 🖥️ **PC (Windows)** | **0.8.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
+| 📱 **HP (Android)** | **2.7** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
+| ☁️ **Server** | **0.7.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
 
 Urutan: terbaru di atas. Semua tanggal 2026.
 
 ---
 
 ## 🖥️ PC (Windows)
+
+### 0.8.0 — 14 Des · Hydration & Sleep (Patch 2)
+- **Hydration** di Daily Life, dicatat per teguk:
+  - Sekali klik **+1 teguk** langsung tercatat, tanpa dialog. Ada tombol **Urungkan**.
+  - Baris menampilkan jumlah teguk, estimasi ml terhadap target, dan progress.
+  - Panel detail berisi riwayat hari ini (teguk berdekatan digabung, bisa dihapus ✕) dan grafik 7 hari.
+- **Sleep** di Daily Life, cukup tombol **Sleep** lalu **Wake**:
+  - Baris menampilkan durasi tidur terakhir, atau "Sedang tidur" kalau sesi masih berjalan.
+  - Panel detail: koreksi waktu **Tidur/Bangun aktual** (jam tombol ditekan tetap disimpan), "pakai waktu tombol", tambah sesi yang lupa dicatat, hapus sesi, dan grafik 7 malam.
+  - Sesi yang melewati tengah malam didukung. Bangun sebelum tidur atau sesi lebih dari 24 jam ditolak.
+- **Widget**: baris baru di bawah berisi jumlah teguk dengan bar mini, **+1**, ↶ urungkan, dan **Sleep/Wake**. Widget sedikit lebih tinggi.
+- **Toki**: tidur selama sesi tidur berjalan. Klik kanan sekarang ada **+1 teguk** dan **Sleep/Wake**.
+- **Settings › Daily Life**: atur "1 teguk ≈ … ml" dan target hidrasi harian. Keduanya ikut sinkron ke HP.
+- Semua catatan tersimpan dulu di PC lalu dikirim ke server, jadi aman saat offline dan tidak dobel.
+
+### 0.7.0 — 14 Des · Settings & Daily Life (Patch 1)
+- **Daily Life** (menu baru di bawah Calendar): pusat kendali aktivitas harian. Patch ini baru berisi **Focus**:
+  - Baris aktivitas menampilkan timer, task yang dikerjakan, progress, dan tombol Jeda/Lanjut · Lewati · Stop.
+  - Panel detail di kanan berisi total 🍅 dan menit fokus hari ini, plus riwayatnya.
+  - Hydration dan Sleep menyusul di Patch 2.
+- **Settings** (di bawah sidebar): satu tempat untuk semua pengaturan.
+  - General: autostart, ✕ ke tray atau keluar, batas WIP.
+  - Toki & Widget: tampil/sembunyi, bentuk, **ukuran Toki**, kembalikan posisi.
+  - Notifications: dering PC, peringatan bentrok jadwal.
+  - Daily Life: durasi Pomodoro, termasuk "istirahat panjang tiap … 🍅".
+  - About.
+- **Ukuran Toki**: Small 75% · Normal · Large 150%. Gambar tetap tajam, Toki tetap di dalam layar, dan ukurannya tersimpan di PC ini.
+- **Deteksi bentrok jadwal** di Calendar:
+  - Sesi yang beririsan diberi tanda ⚠ dan ditaruh berdampingan.
+  - Muncul peringatan saat membuat, menggeser, atau mengubah durasi sesi. Sesinya tetap disimpan dan tidak digeser otomatis.
+  - Keterangan bentrok juga tampil di panel task dan Today.
+  - Sesi yang selesai tepat saat sesi lain mulai tidak dihitung bentrok.
+- **Pomodoro bisa dijeda** (Jeda/Lanjut), dari Daily Life, sidebar, maupun widget.
+- **Toki langsung muncul saat Windows mulai** (autostart). Kalau desktop belum siap, Toki dicoba dimunculkan lagi.
+- Logo di kiri atas sedikit lebih besar.
 
 ### 0.6.0 — 13 Des · Timeloo
 - **Nama baru: Timeloo**, tampil di title bar, sidebar, login, tray, widget, dan jendela dering.
@@ -101,6 +136,19 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 
 ## 📱 HP (Android)
 
+### 2.7 — 14 Des · Daily Life (Patch 3)
+- **Tab Daily** berisi tiga baris aktivitas dengan tombol langsung:
+  - **Hydration**: +1 teguk, Urungkan.
+  - **Sleep**: Sleep/Wake.
+  - **Focus**: Pomodoro yang sama dengan layar Fokus.
+- Ketuk baris untuk membuka detail:
+  - Hydration: riwayat yang bisa dihapus, grafik 7 hari, serta atur ml/teguk dan target (ikut sinkron ke PC).
+  - Sleep: koreksi jam tidur/bangun lewat pemilih jam, tambah sesi yang lupa dicatat, riwayat, grafik 7 malam.
+- **Widget Daily 4×1**: jumlah teguk + progress, **+1**, ↶ urungkan, dan **Sleep/Wake**, tanpa membuka aplikasi.
+- **Toki** tidur selama sesi tidur berjalan.
+- **Tanda bentrok jadwal** (⚠ + nama sesi + menit) di timeline Hari ini.
+- Data Daily Life sinkron dengan PC (server 0.7). Pencatatan aman saat offline, dan kalau Sleep ditekan di HP dan PC tetap jadi satu sesi.
+
 ### 2.6 — 13 Des · Timeloo
 - **Nama aplikasi Timeloo** dan tulisan **Timel∞** di header Hari ini dan Pengaturan.
 - Ikon di dalam aplikasi berupa tile putih bersudut membulat. Ikon launcher tetap mengikuti bentuk ikon HP.
@@ -151,6 +199,16 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## ☁️ Server
+
+### 0.7.0 — 14 Des · Daily Life
+- **Tabel baru: `hydration`** (teguk + ml per catatan, supaya histori tidak berubah saat ml/teguk diganti).
+  - `POST /v1/hydration` aman dikirim ulang, `DELETE` untuk urungkan.
+- **Tabel baru: `sleep`**:
+  - `POST /v1/sleep/start` dijaga **hanya satu sesi aktif**: kalau HP sudah menekan Sleep, PC mendapat sesi yang sama.
+  - `POST /v1/sleep/{id}/wake` untuk mengakhiri sesi.
+  - `PATCH` untuk koreksi waktu aktual, `POST /v1/sleep` untuk sesi manual, `DELETE` untuk menghapus.
+- **Tabel baru: `prefs`** (ml per teguk, target harian), diatur lewat `PUT /v1/prefs/{key}`.
+- Ketiganya ikut `/v1/sync`. Aplikasi HP lama tetap jalan normal.
 
 ### 0.6.1 — 13 Des
 - Halaman login Claude (OAuth) dan konektor MCP memakai nama dan logo **Timeloo**.

@@ -11,14 +11,15 @@ const HARI = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
 const HARI_L = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 const BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 const BULAN_L = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
-const TABLES = ["projects", "tasks", "subtasks", "blocks", "focus"];
+const TABLES = ["projects", "tasks", "subtasks", "blocks", "focus", "hydration", "sleep", "prefs"];
 
-const EMPTY = { schema: 3, server: DEFAULT_SERVER, token: "", user: "", rev: 0, projects: {}, tasks: {}, subtasks: {}, blocks: {}, focus: {}, focusQueue: [] };
+const EMPTY = { schema: 4, server: DEFAULT_SERVER, token: "", user: "", rev: 0, projects: {}, tasks: {}, subtasks: {}, blocks: {}, focus: {}, focusQueue: [],
+  hydration: {}, sleep: {}, prefs: {}, dlQueue: [] };
 let S = Object.assign({}, EMPTY, safeParse(localStorage.getItem("pengingat")));
 // Naikkan angka ini kalau server menambah kolom: cache lokal dibuang dan semua data diunduh ulang,
 // supaya PC tidak menampilkan nilai yang tidak pernah tersimpan di server.
-const DATA_SCHEMA = 3; // 3 = tabel focus (pomodoro, server 0.6+)
-if (S.schema !== DATA_SCHEMA) { S = Object.assign({}, EMPTY, { server: S.server, user: S.user, token: S.token, schema: DATA_SCHEMA, focusQueue: S.focusQueue || [] }); }
+const DATA_SCHEMA = 4; // 3 = tabel focus (server 0.6+), 4 = hydration, sleep, prefs (server 0.7+)
+if (S.schema !== DATA_SCHEMA) { S = Object.assign({}, EMPTY, { server: S.server, user: S.user, token: S.token, schema: DATA_SCHEMA, focusQueue: S.focusQueue || [], dlQueue: S.dlQueue || [] }); }
 const UI = { pmode: localStorage.getItem("pmode") || "board", pa: localStorage.getItem("pa") || "ic", view: "projects", project: null, open: null, week: mondayOf(new Date()), lastSync: null,
   focus: null, pending: false, modalEl: null, confirmDelete: null };
 
@@ -51,6 +52,10 @@ const ICON = {
   calendar: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
   goals: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>',
   insights: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
+  daily: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c3 4 6 7 6 11a6 6 0 0 1-12 0c0-4 3-7 6-11z"/></svg>',
+  settings: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  timer: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg>',
+  chevR: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
   ring: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-1px;margin-right:3px"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
 };
 const icon = (n) => h("span", { svg: ICON[n], style: { display: "inline-flex" } });
@@ -131,7 +136,7 @@ function sync() {
     if (!S.token) return;
     try {
       const r = await api("GET", "/v1/sync?since=" + S.rev);
-      for (const t of TABLES) for (const row of r[t] || []) { if (row.deleted) delete S[t][row.id]; else S[t][row.id] = row; }
+      for (const t of TABLES) for (const row of r[t] || []) { S[t] = S[t] || {}; if (row.deleted) delete S[t][row.id]; else S[t][row.id] = row; }
       S.rev = r.rev; UI.lastSync = new Date(); save(); pushAlarms();
     } catch (e) { toast(e.message); }
     render();
@@ -161,6 +166,43 @@ const tasks = () => Object.values(S.tasks).sort((a, b) => a.position - b.positio
 const subsOf = (id) => Object.values(S.subtasks).filter((s) => s.task_id === id).sort((a, b) => a.position - b.position || a.created_at - b.created_at);
 const blocksOf = (id) => Object.values(S.blocks).filter((b) => b.task_id === id).sort((a, b) => a.start_ts - b.start_ts);
 const nextBlock = (id) => blocksOf(id).find((b) => b.end_ts * 1000 > Date.now());
+
+/* Bentrok jadwal: hanya peringatan, tidak memblokir dan tidak menggeser apa pun.
+   Dua sesi bentrok kalau intervalnya beririsan; selesai tepat saat yang lain mulai = tidak bentrok. */
+const blockName = (b) => { const t = S.tasks[b.task_id]; return t ? t.title : b.title || "Blok waktu"; };
+function clashes(startTs, endTs, exceptId) {
+  return Object.values(S.blocks)
+    .filter((o) => o.id !== exceptId && o.start_ts < endTs && startTs < o.end_ts)
+    .map((o) => ({ b: o, min: Math.round((Math.min(endTs, o.end_ts) - Math.max(startTs, o.start_ts)) / 60) }))
+    .sort((a, b) => b.min - a.min);
+}
+const clashText = (list) => `Bentrok dengan “${blockName(list[0].b)}” · ${list[0].min} mnt${list.length > 1 ? ` (+${list.length - 1} lainnya)` : ""}`;
+const conflictWarnOn = () => localStorage.getItem("conflictWarn") !== "0";
+function warnClash(startMs, endMs, exceptId) {
+  if (!conflictWarnOn()) return;
+  const c = clashes(startMs / 1000, endMs / 1000, exceptId);
+  if (c.length) toast("⚠ " + clashText(c) + ". Tetap disimpan.");
+}
+/** Atur lajur supaya sesi yang beririsan tampil berdampingan, bukan saling menutupi. */
+function laneLayout(list) {
+  const out = new Map(); let cluster = [], clusterEnd = -Infinity;
+  const flush = () => {
+    const lanes = [];
+    for (const b of cluster) {
+      let i = lanes.findIndex((end) => end <= b.start_ts);
+      if (i < 0) { i = lanes.length; lanes.push(0); }
+      lanes[i] = b.end_ts; out.set(b.id, { lane: i, n: 0 });
+    }
+    for (const b of cluster) out.get(b.id).n = lanes.length;
+    cluster = []; clusterEnd = -Infinity;
+  };
+  for (const b of [...list].sort((a, b) => a.start_ts - b.start_ts || b.end_ts - a.end_ts)) {
+    if (b.start_ts >= clusterEnd && cluster.length) flush();
+    cluster.push(b); clusterEnd = Math.max(clusterEnd, b.end_ts);
+  }
+  if (cluster.length) flush();
+  return out;
+}
 const visible = (t) => !UI.project || t.project_id === UI.project;
 
 /* ------------------------------------------------------------------ render */
@@ -219,7 +261,8 @@ function loginView() {
 }
 
 function shell() {
-  const views = { today: todayView, projects: projectsView, calendar: calendarView };
+  const views = { today: todayView, projects: projectsView, calendar: calendarView, daily: dailyView, settings: settingsView };
+  if (!views[UI.view]) UI.view = "today";
   return h("div", { class: "shell" }, sidebar(), h("main", { class: "main" }, views[UI.view]()));
 }
 
@@ -233,12 +276,13 @@ function sidebar() {
     p ? dot(p.color) : h("span", { class: "dot", style: { border: "1.5px solid #9A9586" } }), p ? p.name : "Semua", h("span", { class: "n" }, String(open(p && p.id))));
   return h("nav", { class: "side", "aria-label": "Navigasi" },
     h("div", { class: "brand" }, h("img", { class: "logo", src: "logo.svg", alt: "" }), h("img", { class: "wordmark", src: "wordmark.svg", alt: "Timeloo" })),
-    nav("today", "Today"), nav("projects", "Projects"), nav("calendar", "Calendar"),
+    nav("today", "Today"), nav("projects", "Projects"), nav("calendar", "Calendar"), nav("daily", "Daily Life"),
     soon("goals", "Goals"), soon("insights", "Insights"),
     h("div", { class: "side-h", title: "Angka = task aktif (Belum + Sedang jalan)" }, "PROJECT", h("span", { style: { float: "right", fontWeight: 400, letterSpacing: 0 } }, "task aktif")),
     proj(null), projects().map(proj),
     h("button", { class: "proj", style: { color: "var(--accent-dk)" }, onclick: newProjectModal }, "+ Project baru"),
     pomoCard(),
+    h("div", { class: "side-bottom" }, nav("settings", "Settings")),
     h("div", { class: "side-foot" },
       h("span", { title: UI.version ? `Timeloo v${UI.version}` : null }, `${S.user}${UI.lastSync ? " · " + hm(UI.lastSync) : ""}${UI.version ? " · v" + UI.version : ""}`),
       h("button", { class: "btn ghost", style: { height: "30px", padding: "0 8px" }, onclick: () => act(async () => { await api("POST", "/v1/auth/logout"); logoutLocal(); }) }, "Keluar")));
@@ -414,6 +458,7 @@ function drawer(t) {
     if (r.date <= new Date()) { toast("Waktu itu sudah lewat."); return; }
     const m = t.estimate_min || 60;
     document.activeElement?.blur();
+    warnClash(r.date.getTime(), r.date.getTime() + m * 60e3);
     act(() => api("POST", "/v1/blocks", { task_id: t.id, start: iso(r.date), end: iso(new Date(r.date.getTime() + m * 60e3)), ring: true, ring_lead_min: 10 }));
   };
   for (const x of [timeIn]) x.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); schedule(); } });
@@ -460,11 +505,13 @@ function drawer(t) {
         upcoming.length ? h("span", { class: "badge ok" }, `✓ Terjadwal · ${upcoming.length} sesi`) : h("span", { class: "badge" }, "Belum dijadwalkan")),
       blocks.length ? blocks.map((b) => {
         const past = bEnd(b) <= new Date();
-        return h("div", { class: "sess" + (past ? " past" : "") },
+        const cl = past ? [] : clashes(b.start_ts, b.end_ts, b.id);
+        return h("div", { class: "sess" + (past ? " past" : "") + (cl.length ? " clash" : "") },
           h("div", { class: "grow" },
             h("div", { class: "sess-t" }, `${fmtWhen(bStart(b))}–${hm(bEnd(b))}`),
             h("div", { class: "sess-s" }, past ? "Sudah lewat"
-              : b.ring ? [icon("ring"), `berdering ${hm(new Date(b.start_ts * 1000 - b.ring_lead_min * 60e3))} di HP & PC`] : "tanpa dering")),
+              : b.ring ? [icon("ring"), `berdering ${hm(new Date(b.start_ts * 1000 - b.ring_lead_min * 60e3))} di HP & PC`] : "tanpa dering"),
+            cl.length ? h("div", { class: "clash-note" }, "⚠ " + clashText(cl)) : null),
           h("button", { class: "x", "aria-label": "Hapus jadwal", onclick: () => act(() => api("DELETE", "/v1/blocks/" + b.id)) }, "✕"));
       }) : null,
       h("div", { class: "row", style: { alignItems: "flex-end" } },
@@ -621,26 +668,32 @@ function calendarView() {
         const [kind, id] = e.dataTransfer.getData("text/plain").split(":");
         if (kind === "task" && S.tasks[id]) {
           const m = S.tasks[id].estimate_min || 60;
+          warnClash(s.getTime(), s.getTime() + m * 60e3);
           act(() => api("POST", "/v1/blocks", { task_id: id, start: iso(s), end: iso(new Date(s.getTime() + m * 60e3)), ring: true, ring_lead_min: 10 }));
         } else if (kind === "block" && S.blocks[id]) {
           const b = S.blocks[id], len = (b.end_ts - b.start_ts) * 1000;
+          warnClash(s.getTime(), s.getTime() + len, id);
           act(() => api("PATCH", "/v1/blocks/" + id, { start: iso(s), end: iso(new Date(s.getTime() + len)) }));
         }
       } });
     const d0 = new Date(d); d0.setHours(0, 0, 0, 0); const d1 = addDays(d0, 1);
-    for (const b of Object.values(S.blocks)) {
+    const dayBlocks = Object.values(S.blocks).filter((b) => bStart(b) < d1 && bEnd(b) > d0 && !(S.tasks[b.task_id] && !visible(S.tasks[b.task_id])));
+    const lanes = laneLayout(dayBlocks);
+    for (const b of dayBlocks) {
       const bs = bStart(b), be = bEnd(b);
-      if (bs >= d1 || be <= d0) continue;
       const t = S.tasks[b.task_id];
-      if (t && !visible(t)) continue;
+      const ln = lanes.get(b.id) || { lane: 0, n: 1 };
+      const cl = clashes(b.start_ts, b.end_ts, b.id);
       const p = t && S.projects[t.project_id], c = p ? p.color : "#D97757";
       const top = bs < d0 ? 0 : Math.max(0, ((bs.getHours() * 60 + bs.getMinutes() - DAY_START * 60) / 60) * HOUR_PX);
       const height = Math.min(H - top, Math.max(22, (((be - bs) / 60e3) / 60) * HOUR_PX - 3));
-      const el = h("div", { class: "blk" + (height < 50 ? " compact" : ""), draggable: "true", title: `${t ? t.title : b.title || "Blok"} · ${hm(bs)}–${hm(be)}`,
-        style: { top: top + "px", height: height + "px", background: mix(c, "#FFFFFF", 0.78), color: mix(c, "#000000", 0.45), opacity: be < now ? 0.55 : 1 },
+      const lanePos = ln.n > 1 ? { left: `calc(${(ln.lane * 100) / ln.n}% + 2px)`, right: "auto", width: `calc(${100 / ln.n}% - 4px)` } : {};
+      const el = h("div", { class: "blk" + (height < 50 ? " compact" : "") + (cl.length ? " clash" : ""), draggable: "true",
+        title: `${t ? t.title : b.title || "Blok"} · ${hm(bs)}–${hm(be)}${cl.length ? "\n⚠ " + clashText(cl) : ""}`,
+        style: Object.assign({ top: top + "px", height: height + "px", background: mix(c, "#FFFFFF", 0.78), color: mix(c, "#000000", 0.45), opacity: be < now ? 0.55 : 1 }, lanePos),
         ondragstart: (e) => e.dataTransfer.setData("text/plain", "block:" + b.id),
         onclick: () => { if (UI.justResized) return; if (t) { UI.open = t.id; render(true); } } },
-        height < 50 ? null : h("small", {}, b.ring ? icon("ring") : null, `${hm(bs)}–${hm(be)}`), h("b", {}, height < 50 && b.ring ? icon("ring") : null, t ? t.title : b.title || "Blok waktu"));
+        height < 50 ? null : h("small", {}, b.ring ? icon("ring") : null, `${hm(bs)}–${hm(be)}`), h("b", {}, cl.length ? h("span", { class: "clash-ic", "aria-label": "Bentrok" }, "⚠ ") : null, height < 50 && b.ring ? icon("ring") : null, t ? t.title : b.title || "Blok waktu"));
       if (be > now) el.append(h("div", { class: "blk-resize", title: "Tarik untuk ubah durasi", onmousedown: (e) => startResize(e, b, el) }));
       col.append(el);
     }
@@ -686,6 +739,7 @@ function quickScheduleModal(start) {
   const create = () => {
     const t = title.value.trim(); if (!t) { toast("Isi judul task."); return; }
     const m = 60, pid = projVal || undefined; close();
+    warnClash(start.getTime(), start.getTime() + m * 60e3);
     act(async () => {
       const task = await api("POST", "/v1/tasks", { title: t, status: "todo", project_id: pid, estimate_min: m, position: Date.now() / 1000 });
       await api("POST", "/v1/blocks", { task_id: task.id, start: iso(start), end: iso(new Date(start.getTime() + m * 60e3)), ring: true, ring_lead_min: 10 });
@@ -722,6 +776,7 @@ function startResize(e, b, el) {
     UI.resizing = false; UI.justResized = true; setTimeout(() => { UI.justResized = false; }, 50);
     if (mins === origMin) { render(true); return; }
     b.end_ts = b.start_ts + mins * 60; render(true);
+    warnClash(b.start_ts * 1000, b.end_ts * 1000, b.id);
     act(() => api("PATCH", "/v1/blocks/" + b.id, { end: iso(new Date(bs.getTime() + mins * 60e3)) }));
   };
   document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);
@@ -743,7 +798,8 @@ function todayView() {
       h("div", { class: "tl-time" }, h("b", {}, hm(bStart(b))), h("span", { class: "muted" }, hm(bEnd(b)))),
       h("span", { style: { paddingTop: "5px" } }, dot(p ? p.color : "#D97757")),
       h("div", { style: { flex: 1 } }, h("div", { style: { fontWeight: 600, fontSize: "15px" } }, t ? t.title : b.title || "Blok waktu"),
-        h("div", { class: "muted", style: { fontSize: "12px" } }, [p && p.name, b.ring ? `dering ${hm(ringAt)}` : "tanpa dering"].filter(Boolean).join(" · ")))));
+        h("div", { class: "muted", style: { fontSize: "12px" } }, [p && p.name, b.ring ? `dering ${hm(ringAt)}` : "tanpa dering"].filter(Boolean).join(" · ")),
+        (() => { const cl = bEnd(b) > now ? clashes(b.start_ts, b.end_ts, b.id) : []; return cl.length ? h("div", { class: "clash-note" }, "⚠ " + clashText(cl)) : null; })())));
   }
   if (items.length && !nowShown) rows.push(h("div", { class: "now" }, `Sekarang ${hm(now)}`));
   const dueToday = open.filter((t) => t.due === today), late = open.filter((t) => t.due < today);
@@ -758,6 +814,7 @@ function todayView() {
 /* ------------------------------------------------------------------ Pomodoro (timer berjalan di Rust) */
 const POMO_LABEL = { focus: "Fokus", break: "Istirahat", long: "Istirahat panjang" };
 UI.pomo = { active: false, config: { focus_min: 25, break_min: 5, long_min: 15, every: 4 } };
+const pomoLeft = () => (UI.pomo.paused_left_ms ? UI.pomo.paused_left_ms : UI.pomo.ends_ms - Date.now());
 const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`; };
 const pomoInvoke = (cmd, args) => (TAURI ? TAURI.invoke(cmd, args).catch((e) => toast(String(e))) : Promise.resolve(null));
 
@@ -774,7 +831,7 @@ function pomoCard() {
         h("label", {}, h("span", {}, label), h("input", { class: "input", type: "number", min: "1", max: "180", id: "pc-" + k, value: String(c[k]) }))),
       h("button", { class: "btn primary", style: { height: "32px" }, onclick: () => {
         const v = (k) => Math.max(1, Number(document.getElementById("pc-" + k).value) || 1);
-        pomoInvoke("pomo_config", { focusMin: v("focus_min"), breakMin: v("break_min"), longMin: v("long_min") });
+        pomoInvoke("pomo_config", { focusMin: v("focus_min"), breakMin: v("break_min"), longMin: v("long_min"), every: c.every });
         UI.pomoCfg = false; render(true);
       } }, "Simpan")) : null;
     return h("div", { class: "pomo idle" },
@@ -787,20 +844,385 @@ function pomoCard() {
   const t = p.task_id && S.tasks[p.task_id];
   return h("div", { class: "pomo " + p.phase },
     h("div", { class: "pomo-h" }, h("span", {}, POMO_LABEL[p.phase] || "Fokus"), h("span", {}, "🍅".repeat(Math.min(p.done, 8)) || "")),
-    h("div", { class: "pomo-time", id: "pomo-time" }, mmss(p.ends_ms - Date.now())),
+    h("div", { class: "pomo-time", id: "pomo-time" }, mmss(pomoLeft())),
     h("button", { class: "pomo-task", disabled: !t, onclick: () => { if (t) { UI.open = t.id; render(true); } } }, t ? t.title : (p.title || "Fokus umum")),
     h("div", { class: "row" },
+      h("button", { class: "btn", style: { height: "30px", flex: 1 }, onclick: () => pomoInvoke(p.paused_left_ms ? "pomo_resume" : "pomo_pause") }, p.paused_left_ms ? "Lanjut" : "Jeda"),
       h("button", { class: "btn", style: { height: "30px", flex: 1 }, onclick: () => pomoInvoke("pomo_skip") }, "Lewati"),
-      h("button", { class: "btn", style: { height: "30px", flex: 1 }, onclick: () => pomoInvoke("pomo_stop") }, "Berhenti")));
+      h("button", { class: "btn", style: { height: "30px", flex: 1 }, onclick: () => pomoInvoke("pomo_stop") }, "Stop")));
 }
 
 function pomoTaskRow(t) {
   const p = UI.pomo, mine = p.active && p.task_id === t.id, fc = focusCount(t.id);
   const mins = Object.values(S.focus || {}).filter((f) => f.task_id === t.id).reduce((a, f) => a + f.minutes, 0);
   return h("div", { class: "row pomo-row" },
-    mine ? h("span", { class: "pomo-live" }, `${POMO_LABEL[p.phase]} · `, h("b", { id: "pomo-time-task" }, mmss(p.ends_ms - Date.now())))
+    mine ? h("span", { class: "pomo-live" }, `${POMO_LABEL[p.phase]} · `, h("b", { id: "pomo-time-task" }, mmss(pomoLeft())))
       : h("button", { class: "btn primary", style: { height: "34px" }, onclick: () => pomoStart(t) }, `▶ Fokus ${p.config.focus_min} mnt`),
     fc ? h("span", { class: "muted", style: { fontSize: "12px", marginLeft: "auto" } }, `🍅 ${fc} · ${mins} mnt fokus`) : null);
+}
+
+/* ------------------------------------------------------------------ Daily Life (baris aktivitas + panel detail) */
+const pomoPct = () => {
+  const p = UI.pomo; if (!p.active) return 0;
+  const total = Math.max(1, p.ends_ms - p.started_ms);
+  return Math.round(Math.min(1, Math.max(0, 1 - pomoLeft() / total)) * 100);
+};
+function focusToday() {
+  const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+  const seen = new Set(), list = [];
+  for (const f of [...Object.values(S.focus || {}), ...(S.focusQueue || [])]) {
+    if (seen.has(f.id) || f.end_ts * 1000 < d0.getTime()) continue;
+    seen.add(f.id); list.push(f);
+  }
+  return list.sort((a, b) => b.end_ts - a.end_ts);
+}
+function activityRow({ key, iconName, tint, name, primary, primaryId, support, pct, barId, actions }) {
+  const open = UI.dailyPanel === key;
+  return h("div", { class: "act-row" + (open ? " on" : "") },
+    h("div", { class: "act-ic", style: { background: tint[0], color: tint[1] } }, icon(iconName)),
+    h("div", { class: "act-main" },
+      h("span", { class: "act-name" }, name),
+      h("span", { class: "act-primary", id: primaryId || null }, primary),
+      h("span", { class: "act-sup" }, support)),
+    pct == null ? h("div", { class: "act-bar-sp" }) : h("div", { class: "act-bar" }, h("i", { id: barId || null, style: { width: pct + "%" } })),
+    h("div", { class: "act-actions" }, actions),
+    h("button", { class: "act-more", "aria-label": `Detail ${name}`, "aria-expanded": open ? "true" : "false",
+      onclick: () => { UI.dailyPanel = open ? null : key; render(true); } }, icon("chevR")));
+}
+function focusRow() {
+  const p = UI.pomo, c = p.config, list = focusToday();
+  const t = p.task_id && S.tasks[p.task_id];
+  if (!p.active) {
+    return activityRow({ key: "focus", iconName: "timer", tint: ["#F6E3D9", "#A34A2B"], name: "FOCUS",
+      primary: `${pad(c.focus_min)}:00`, support: list.length ? `Siap fokus · ${list.length} 🍅 hari ini` : "Siap fokus",
+      pct: 0, actions: [h("button", { class: "btn primary", onclick: () => pomoStart(null) }, `Mulai ${c.focus_min} mnt`)] });
+  }
+  const paused = !!p.paused_left_ms, cur = p.phase === "focus" ? p.done + 1 : p.done;
+  const what = p.phase === "focus" ? (t ? t.title : p.title || "Fokus umum") : POMO_LABEL[p.phase];
+  return activityRow({ key: "focus", iconName: "timer", tint: p.phase === "focus" ? ["#F6E3D9", "#A34A2B"] : ["#E4EDDC", "#3F6A28"], name: "FOCUS",
+    primary: mmss(pomoLeft()), primaryId: "dl-focus-time",
+    support: `${paused ? "Dijeda · " : ""}🍅 ${cur}/${c.every} · ${what}`, pct: pomoPct(), barId: "dl-focus-bar",
+    actions: [
+      h("button", { class: "btn", onclick: () => pomoInvoke(paused ? "pomo_resume" : "pomo_pause") }, paused ? "Lanjut" : "Jeda"),
+      h("button", { class: "btn ghost muted-btn", onclick: () => pomoInvoke("pomo_skip") }, "Lewati"),
+      h("button", { class: "btn ghost danger-txt", onclick: () => pomoInvoke("pomo_stop") }, "Stop")] });
+}
+function focusPanel() {
+  const list = focusToday(), mins = list.reduce((a, f) => a + f.minutes, 0), c = UI.pomo.config;
+  const name = (f) => (f.task_id && S.tasks[f.task_id] ? S.tasks[f.task_id].title : "Fokus umum");
+  return h("aside", { class: "dl-panel", "aria-label": "Detail Focus" },
+    h("div", { class: "row", style: { justifyContent: "space-between" } },
+      h("h2", { style: { fontSize: "22px" } }, "Focus"),
+      h("button", { class: "x", "aria-label": "Tutup", onclick: () => { UI.dailyPanel = null; render(true); } }, "✕")),
+    h("div", {}, `${list.length} 🍅 · ${mins} mnt fokus hari ini`),
+    h("section", {}, h("h3", { class: "dl-lbl" }, "RIWAYAT HARI INI"),
+      list.length ? list.map((f) => h("div", { class: "dl-log" },
+        h("span", { class: "muted", style: { width: "52px" } }, hm(new Date(f.end_ts * 1000))),
+        h("span", { class: "grow ellip" }, name(f)), h("span", { class: "muted" }, `${f.minutes} mnt`)))
+        : h("div", { class: "muted", style: { fontSize: "13px" } }, "Belum ada 🍅 hari ini.")),
+    h("div", { class: "muted", style: { fontSize: "12px", marginTop: "auto" } },
+      `${c.focus_min} / ${c.break_min} · panjang ${c.long_min} tiap ${c.every} 🍅 · `,
+      h("button", { class: "linkbtn", onclick: () => { UI.view = "settings"; render(true); } }, "ubah di Settings"),
+      h("div", { style: { marginTop: "4px" } }, "Fokus untuk task tertentu: buka task → ▶ Fokus.")));
+}
+function dailyView() {
+  const now = new Date();
+  return h("div", { class: "daily" },
+    h("div", { class: "daily-rows" },
+      h("div", { class: "head" }, h("h1", { style: { flex: "0 0 auto" } }, "Daily Life"),
+        h("span", { class: "muted", style: { fontSize: "14px" } }, `${HARI_L[now.getDay()]}, ${now.getDate()} ${BULAN_L[now.getMonth()]}`)),
+      h("div", { class: "act-list" }, hydRow(), sleepRow(), focusRow())),
+    UI.dailyPanel === "hyd" ? hydPanel() : UI.dailyPanel === "sleep" ? sleepPanel() : UI.dailyPanel === "focus" ? focusPanel() : null);
+}
+
+/* ------------------------------------------------------------------ Daily Life: data hidrasi & tidur
+   Dicatat langsung di layar (optimistis), lalu dikirim ke server lewat antrean S.dlQueue
+   supaya tetap aman saat offline dan tidak dobel (setiap catatan punya id sendiri). */
+const uid = (p) => `${p}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+const nowS = () => Math.floor(Date.now() / 1000);
+const pref = (k, d) => { const v = Number(S.prefs && S.prefs[k] && S.prefs[k].value); return v > 0 ? v : d; };
+const mlPerSip = () => pref("hydration.ml_per_sip", 20);
+const targetMl = () => pref("hydration.target_ml", 2000);
+const dayStart = (d = new Date()) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+const fmtDur = (sec) => { const m = Math.max(0, Math.round(sec / 60)); return `${Math.floor(m / 60)} j ${pad(m % 60)} m`; };
+
+function dlQueue(op) { S.dlQueue = [...(S.dlQueue || []), op]; save(); flushDaily(); }
+let dlFlushing = false;
+async function flushDaily() {
+  if (!S.token || dlFlushing) return;
+  dlFlushing = true;
+  let sent = false;
+  try {
+    while ((S.dlQueue || []).length) {
+      const op = S.dlQueue[0];
+      try {
+        if (op.op === "hyd_add") await api("POST", "/v1/hydration", op.body);
+        else if (op.op === "hyd_del") await api("DELETE", "/v1/hydration/" + op.id).catch((e) => { if (!/tidak ditemukan/.test(e.message)) throw e; });
+        else if (op.op === "sleep_start") {
+          const row = await api("POST", "/v1/sleep/start", op.body);
+          if (row.id !== op.body.id) { // perangkat lain sudah menekan Sleep: pakai sesi itu
+            delete S.sleep[op.body.id]; S.sleep[row.id] = row;
+            for (const q of S.dlQueue) if (q.id === op.body.id) q.id = row.id;
+          }
+        } else if (op.op === "sleep_wake") await api("POST", `/v1/sleep/${op.id}/wake`, { ts: op.ts });
+        else if (op.op === "sleep_patch") await api("PATCH", "/v1/sleep/" + op.id, op.body);
+        else if (op.op === "sleep_manual") await api("POST", "/v1/sleep", op.body);
+        else if (op.op === "sleep_del") await api("DELETE", "/v1/sleep/" + op.id);
+        else if (op.op === "pref") await api("PUT", "/v1/prefs/" + op.key, { value: op.value });
+      } catch (e) {
+        if (/menghubungi server/.test(e.message)) break; // offline: coba lagi nanti
+        if (e.message === "Not Found") { // server lama (< 0.7) belum punya fitur ini: simpan dulu, kirim setelah server diperbarui
+          if (!UI.dlOldServer) { UI.dlOldServer = true; toast("Server belum diperbarui ke 0.7 — catatan Daily Life disimpan dulu di PC."); }
+          break;
+        }
+        toast(e.message); // ditolak server (mis. waktu tidak valid): buang supaya antrean tidak macet
+      }
+      S.dlQueue.shift(); save(); sent = true;
+    }
+  } finally { dlFlushing = false; }
+  if (sent) sync();
+}
+
+// --- hidrasi
+function hydToday() {
+  const d0 = dayStart().getTime() / 1000;
+  return Object.values(S.hydration || {}).filter((r) => r.ts >= d0).sort((a, b) => b.ts - a.ts);
+}
+const hydSum = (rows) => ({ sips: rows.reduce((a, r) => a + r.sips, 0), ml: rows.reduce((a, r) => a + r.sips * r.ml_per_sip, 0) });
+function addSip() {
+  const row = { id: uid("pch"), ts: nowS(), sips: 1, ml_per_sip: mlPerSip() };
+  S.hydration[row.id] = row; dlQueue({ op: "hyd_add", body: row }); render(true);
+}
+function removeHyd(ids) {
+  for (const id of ids) {
+    delete S.hydration[id];
+    const i = (S.dlQueue || []).findIndex((q) => q.op === "hyd_add" && q.body.id === id);
+    if (i >= 0) S.dlQueue.splice(i, 1); else S.dlQueue = [...(S.dlQueue || []), { op: "hyd_del", id }];
+  }
+  save(); flushDaily(); render(true);
+}
+function undoSip() { const last = hydToday()[0]; if (last) removeHyd([last.id]); else toast("Belum ada teguk hari ini."); }
+/** Teguk yang berdekatan (≤ 2 menit) digabung jadi satu baris di riwayat. */
+function hydGroups(rows) {
+  const out = [];
+  for (const r of rows) {
+    const g = out[out.length - 1];
+    if (g && g.first - r.ts <= 120) { g.ids.push(r.id); g.sips += r.sips; g.ml += r.sips * r.ml_per_sip; g.first = r.ts; }
+    else out.push({ ts: r.ts, first: r.ts, ids: [r.id], sips: r.sips, ml: r.sips * r.ml_per_sip });
+  }
+  return out;
+}
+
+// --- tidur
+const sleepEff = (r) => [r.actual_sleep_ts ?? r.sleep_ts, r.actual_wake_ts ?? r.wake_ts];
+const activeSleep = () => Object.values(S.sleep || {}).find((r) => r.wake_ts == null);
+const doneSleeps = () => Object.values(S.sleep || {}).filter((r) => r.wake_ts != null).sort((a, b) => sleepEff(b)[1] - sleepEff(a)[1]);
+function sleepToggle() {
+  const a = activeSleep();
+  if (a) {
+    const ts = nowS();
+    if (ts <= sleepEff(a)[0]) { toast("Waktu bangun harus setelah waktu tidur."); return; }
+    a.wake_ts = ts; dlQueue({ op: "sleep_wake", id: a.id, ts });
+    toast(`Tidur tercatat · ${fmtDur(ts - sleepEff(a)[0])}`);
+  } else {
+    const row = { id: uid("pcs"), sleep_ts: nowS(), wake_ts: null, actual_sleep_ts: null, actual_wake_ts: null, source: "button" };
+    S.sleep[row.id] = row; dlQueue({ op: "sleep_start", body: { id: row.id, ts: row.sleep_ts } });
+  }
+  render(true);
+}
+/** Jam "hh:mm" → timestamp terdekat dengan acuan (bisa melewati tengah malam). */
+function nearTs(refTs, hhmm) {
+  const m = /^(\d{1,2})[.:](\d{2})$/.exec((hhmm || "").trim()); if (!m || +m[1] > 23 || +m[2] > 59) return null;
+  const d = new Date(refTs * 1000); d.setHours(+m[1], +m[2], 0, 0);
+  let ts = Math.floor(d.getTime() / 1000);
+  if (ts - refTs > 12 * 3600) ts -= 86400; else if (refTs - ts > 12 * 3600) ts += 86400;
+  return ts;
+}
+function patchSleep(r, field, hhmm) {
+  const ref = field === "actual_sleep_ts" ? r.sleep_ts : r.wake_ts;
+  const ts = hhmm === null ? null : nearTs(ref, hhmm);
+  if (hhmm !== null && ts == null) { toast("Format jam hh:mm, mis. 23:30"); return; }
+  const next = Object.assign({}, r, { [field]: ts }), [s, w] = sleepEff(next);
+  if (w != null && (w <= s || w - s > 86400)) { toast("Waktu bangun harus setelah waktu tidur (maks. 24 jam)."); render(true); return; }
+  S.sleep[r.id] = next; dlQueue({ op: "sleep_patch", id: r.id, body: { [field]: ts } }); render(true);
+}
+function deleteSleep(r) {
+  delete S.sleep[r.id];
+  const pending = (S.dlQueue || []).some((q) => (q.op === "sleep_start" && q.body.id === r.id) || (q.op === "sleep_manual" && q.body.id === r.id));
+  if (pending) S.dlQueue = S.dlQueue.filter((q) => q.id !== r.id && !(q.body && q.body.id === r.id));
+  else S.dlQueue = [...(S.dlQueue || []), { op: "sleep_del", id: r.id }];
+  save(); flushDaily(); render(true);
+}
+const dayName = (ts) => { const d = new Date(ts * 1000); return `${HARI[d.getDay()]} ${d.getDate()}`; };
+
+// --- aksi cepat dari widget / Toki (lewat event Tauri, dijalankan di jendela utama)
+function dailyAction(kind) {
+  if (!S.token) return;
+  if (kind === "sip") addSip();
+  else if (kind === "undo") undoSip();
+  else if (kind === "sleep") sleepToggle();
+}
+if (window.__TAURI__ && window.__TAURI__.event) window.__TAURI__.event.listen("daily-action", (e) => dailyAction(e.payload));
+setInterval(flushDaily, 20_000);
+
+// --- baris & panel
+const ICON_DROP = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c3 4 6 7 6 11a6 6 0 0 1-12 0c0-4 3-7 6-11z"/></svg>';
+const ICON_MOON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>';
+ICON.drop = ICON_DROP; ICON.moon = ICON_MOON;
+
+function hydRow() {
+  const sum = hydSum(hydToday()), tgt = targetMl();
+  return activityRow({ key: "hyd", iconName: "drop", tint: ["#F6E3D9", "#A34A2B"], name: "HYDRATION",
+    primary: `${sum.sips} teguk`, support: `≈ ${sum.ml.toLocaleString("id-ID")} / ${tgt.toLocaleString("id-ID")} ml${sum.ml >= tgt ? " · target tercapai ✓" : ""}`,
+    pct: Math.min(100, Math.round((sum.ml / tgt) * 100)),
+    actions: [h("button", { class: "btn primary", onclick: addSip }, "+1 teguk"),
+      h("button", { class: "btn ghost muted-btn", onclick: undoSip, disabled: !sum.sips }, "Urungkan")] });
+}
+function sleepRow() {
+  const a = activeSleep(), last = doneSleeps()[0];
+  let primary = "—", support = "Belum ada catatan tidur";
+  if (a) { primary = fmtDur(nowS() - sleepEff(a)[0]); support = `Sedang tidur · sejak ${hm(new Date(sleepEff(a)[0] * 1000))}`; }
+  else if (last) { const [s, w] = sleepEff(last); primary = fmtDur(w - s); support = `Tidur ${hm(new Date(s * 1000))} · Bangun ${hm(new Date(w * 1000))}`; }
+  return activityRow({ key: "sleep", iconName: "moon", tint: ["#E3E8EF", "#3E5675"], name: "SLEEP", primary, support, pct: null,
+    actions: [h("button", { class: "btn dark", onclick: sleepToggle }, a ? "Wake" : "Sleep")] });
+}
+function bars(vals, labels, color, dim, fmt) {
+  const max = Math.max(1, ...vals);
+  return h("div", { class: "dl-bars", role: "img", "aria-label": labels.map((l, i) => `${l}: ${fmt(vals[i])}`).join(", ") },
+    vals.map((v, i) => h("div", { class: "dl-bar", title: `${labels[i]} · ${fmt(v)}` },
+      h("div", { class: "dl-bar-box" }, h("i", { style: { height: Math.max(3, Math.round((v / max) * 52)) + "px", background: i === vals.length - 1 ? color : dim } })),
+      h("span", {}, labels[i]))));
+}
+function panelHead(title) {
+  return h("div", { class: "row", style: { justifyContent: "space-between" } }, h("h2", { style: { fontSize: "22px" } }, title),
+    h("button", { class: "x", "aria-label": "Tutup", onclick: () => { UI.dailyPanel = null; render(true); } }, "✕"));
+}
+function hydPanel() {
+  const rows = hydToday(), sum = hydSum(rows), tgt = targetMl();
+  const days = [...Array(7)].map((_, i) => { const d = dayStart(); d.setDate(d.getDate() - (6 - i)); return d; });
+  const perDay = days.map((d) => { const a = d.getTime() / 1000, b = a + 86400;
+    return hydSum(Object.values(S.hydration || {}).filter((r) => r.ts >= a && r.ts < b)).ml; });
+  return h("aside", { class: "dl-panel", "aria-label": "Detail Hydration" }, panelHead("Hydration"),
+    h("div", {}, `${sum.sips} teguk ≈ ${sum.ml.toLocaleString("id-ID")} ml · `, h("span", { class: "muted" }, `${Math.round((sum.ml / tgt) * 100)}% dari ${tgt.toLocaleString("id-ID")} ml`)),
+    h("section", {}, h("h3", { class: "dl-lbl" }, "HARI INI"),
+      rows.length ? hydGroups(rows).map((g) => h("div", { class: "dl-log" },
+        h("span", { class: "muted", style: { width: "52px" } }, hm(new Date(g.ts * 1000))),
+        h("span", { class: "grow" }, `+${g.sips} teguk`), h("span", { class: "muted" }, `≈ ${g.ml} ml`),
+        h("button", { class: "x", style: { width: "24px", height: "22px" }, "aria-label": `Hapus catatan ${hm(new Date(g.ts * 1000))}`, onclick: () => removeHyd(g.ids) }, "✕")))
+        : h("div", { class: "muted", style: { fontSize: "13px" } }, "Belum ada teguk hari ini.")),
+    h("section", {}, h("h3", { class: "dl-lbl" }, "7 HARI · ml"), bars(perDay, days.map((d) => HARI[d.getDay()]), "#D97757", "#EBC9B8", (v) => `${v} ml`)),
+    h("div", { class: "muted", style: { fontSize: "12px", marginTop: "auto" } }, `1 teguk ≈ ${mlPerSip()} ml (estimasi pribadi) · `,
+      h("button", { class: "linkbtn", onclick: () => { UI.view = "settings"; render(true); } }, "ubah di Settings")));
+}
+function timeField(r, field, label, pressedTs) {
+  const val = r[field] != null ? r[field] : field === "actual_sleep_ts" ? r.sleep_ts : r.wake_ts;
+  const edited = r[field] != null;
+  return h("div", { class: "dl-time" },
+    h("span", { class: "muted" }, label),
+    h("input", { class: "input", style: { width: "76px", height: "32px", textAlign: "center" }, value: val != null ? hm(new Date(val * 1000)).replace(".", ":") : "", "aria-label": label,
+      disabled: val == null, onchange: (e) => patchSleep(r, field, e.target.value) }),
+    h("span", { class: "muted", style: { fontSize: "12px" } }, pressedTs != null ? `ditekan ${hm(new Date(pressedTs * 1000))}` : "belum"),
+    edited ? h("button", { class: "linkbtn", style: { fontSize: "12px" }, onclick: () => patchSleep(r, field, null) }, "pakai waktu tombol") : null);
+}
+function sleepPanel() {
+  const a = activeSleep(), done = doneSleeps(), cur = a || done[0];
+  const nights = [...Array(7)].map((_, i) => { const d = dayStart(); d.setDate(d.getDate() - (6 - i)); return d; });
+  const perNight = nights.map((d) => { const a0 = d.getTime() / 1000, b0 = a0 + 86400;
+    return done.filter((r) => { const w = sleepEff(r)[1]; return w >= a0 && w < b0; }).reduce((t, r) => t + (sleepEff(r)[1] - sleepEff(r)[0]) / 3600, 0); });
+  const add = UI.sleepAdd;
+  return h("aside", { class: "dl-panel", "aria-label": "Detail Sleep" }, panelHead("Sleep"),
+    cur ? h("section", {}, h("h3", { class: "dl-lbl" }, a ? "SESI BERJALAN" : "SESI TERAKHIR"),
+      timeField(cur, "actual_sleep_ts", "Tidur", cur.sleep_ts),
+      a ? null : timeField(cur, "actual_wake_ts", "Bangun", cur.wake_ts),
+      a ? null : h("div", { class: "muted", style: { fontSize: "13px", paddingTop: "6px" } }, `Durasi ${fmtDur(sleepEff(cur)[1] - sleepEff(cur)[0])}`))
+      : h("div", { class: "muted", style: { fontSize: "13px" } }, "Tekan Sleep sebelum tidur dan Wake setelah bangun."),
+    h("section", {}, h("h3", { class: "dl-lbl" }, "RIWAYAT"),
+      done.slice(0, 6).map((r) => { const [s, w] = sleepEff(r);
+        return h("div", { class: "dl-log" }, h("span", { class: "grow" }, `${dayName(s)} → ${dayName(w)}`), h("span", {}, fmtDur(w - s)),
+          h("button", { class: "x", style: { width: "24px", height: "22px" }, "aria-label": `Hapus sesi ${dayName(s)}`, onclick: () => deleteSleep(r) }, "✕")); }),
+      add ? h("div", { class: "dl-add" },
+        h("input", { class: "input", id: "sa-date", type: "date", value: isoDate(addDays(new Date(), -1)), "aria-label": "Tanggal tidur" }),
+        h("input", { class: "input", id: "sa-s", placeholder: "23:00", "aria-label": "Jam tidur", style: { width: "70px" } }),
+        h("input", { class: "input", id: "sa-w", placeholder: "06:30", "aria-label": "Jam bangun", style: { width: "70px" } }),
+        h("button", { class: "btn primary", onclick: () => {
+          const v = (id) => document.getElementById(id).value, base = new Date(v("sa-date") + "T12:00:00");
+          const sTs = nearTs(Math.floor(base.getTime() / 1000) + 11 * 3600, v("sa-s")), wTs0 = nearTs(Math.floor(base.getTime() / 1000) + 18 * 3600, v("sa-w"));
+          if (sTs == null || wTs0 == null) { toast("Isi jam tidur & bangun (hh:mm)."); return; }
+          const wTs = wTs0 <= sTs ? wTs0 + 86400 : wTs0;
+          if (wTs - sTs > 86400) { toast("Sesi tidur maksimal 24 jam."); return; }
+          const row = { id: uid("pcm"), sleep_ts: sTs, wake_ts: wTs, actual_sleep_ts: sTs, actual_wake_ts: wTs, source: "manual" };
+          S.sleep[row.id] = row; dlQueue({ op: "sleep_manual", body: { id: row.id, sleep_ts: sTs, wake_ts: wTs } }); UI.sleepAdd = false; render(true);
+        } }, "Simpan"))
+        : h("button", { class: "linkbtn", style: { fontSize: "13px", paddingTop: "8px" }, onclick: () => { UI.sleepAdd = true; render(true); } }, "+ Tambah sesi yang lupa dicatat")),
+    h("section", {}, h("h3", { class: "dl-lbl" }, "7 MALAM · jam"), bars(perNight, nights.map((d) => HARI[d.getDay()]), "#4F6A8A", "#C4CFDC", (v) => `${v.toFixed(1)} jam`)));
+}
+
+/* ------------------------------------------------------------------ Settings */
+UI.settings = null;
+function loadSettings() {
+  if (!TAURI) return;
+  TAURI.invoke("app_settings").then((v) => { UI.settings = v; if (v && v.pomo) UI.pomo.config = v.pomo; render(true); }).catch(() => {});
+}
+function setSetting(key, value) {
+  if (!TAURI) { toast("Pengaturan ini hanya ada di aplikasi Windows."); return; }
+  if (UI.settings && key in UI.settings) UI.settings[key] = value;
+  render(true);
+  TAURI.invoke("set_setting", { key, value }).then(loadSettings).catch((e) => { toast(String(e)); loadSettings(); });
+}
+const sw = (on, label, onchange, disabled) => h("button", { class: "switch" + (on ? " on" : ""), role: "switch", "aria-checked": on ? "true" : "false",
+  "aria-label": label, disabled: !!disabled, onclick: () => onchange(!on) }, h("i", {}));
+const segc = (opts, val, onpick, disabled) => h("div", { class: "segc", role: "radiogroup" }, opts.map(([v, label]) =>
+  h("button", { class: val === v ? "on" : "", role: "radio", "aria-checked": val === v ? "true" : "false", disabled: !!disabled, onclick: () => onpick(v) }, label)));
+const srow = (title, desc, ctrl) => h("div", { class: "srow" }, h("div", { class: "grow" }, h("div", { class: "srow-t" }, title), desc ? h("div", { class: "srow-d" }, desc) : null), ctrl);
+function prefNum(key, val, lo, hi, unit) {
+  return h("label", { class: "row", style: { gap: "6px", fontSize: "13px", color: "var(--muted)" } },
+    h("input", { class: "input snum", style: { width: "76px" }, type: "number", min: String(lo), max: String(hi), value: String(val), "aria-label": key,
+      onchange: (e) => {
+        const v = Math.round(Number(e.target.value));
+        if (!(v >= lo && v <= hi)) { toast(`Nilai harus ${lo}–${hi}`); render(true); return; }
+        S.prefs[key] = Object.assign({}, S.prefs[key], { id: key, value: String(v) }); dlQueue({ op: "pref", key, value: v }); render(true);
+      } }), unit);
+}
+const sgroup = (name, rows) => h("section", { class: "sgroup" }, h("h2", {}, name), rows);
+function settingsView() {
+  if (TAURI && !UI.settings && !UI.settingsLoading) { UI.settingsLoading = true; loadSettings(); }
+  const st = UI.settings || { ring: true, widget: true, pet: false, close_to_tray: true, toki_scale: 1, autostart: false, pomo: UI.pomo.config };
+  const off = !TAURI, c = st.pomo || UI.pomo.config;
+  const pnum = (k, max) => h("input", { class: "input snum", type: "number", min: "1", max: String(max), value: String(c[k]), "aria-label": k, disabled: off,
+    onchange: (e) => {
+      const v = Math.min(max, Math.max(1, Number(e.target.value) || 1)); c[k] = v;
+      pomoInvoke("pomo_config", { focusMin: c.focus_min, breakMin: c.break_min, longMin: c.long_min, every: c.every }).then(loadSettings);
+    } });
+  return h("div", { class: "settings" },
+    h("div", { class: "head" }, h("h1", {}, "Settings")),
+    off ? h("div", { class: "muted", style: { marginBottom: "12px" } }, "Pengaturan Windows hanya bisa diubah di aplikasi Timeloo untuk Windows.") : null,
+    sgroup("GENERAL", [
+      srow("Jalan saat Windows mulai", "Toki langsung muncul di desktop.", sw(st.autostart, "Jalan saat Windows mulai", (v) => setSetting("autostart", v), off)),
+      srow("Tombol ✕ menyembunyikan ke tray", "Kalau mati, ✕ menutup aplikasi dan dering di PC ikut berhenti.", sw(st.close_to_tray, "Sembunyikan ke tray", (v) => setSetting("close_to_tray", v), off)),
+      srow("Batas task Sedang jalan (WIP)", "Hanya peringatan di Projects.", h("input", { class: "input snum", type: "number", min: "1", max: "20", value: String(wipLimit()), "aria-label": "Batas WIP",
+        onchange: (e) => { localStorage.setItem("wipLimit", String(Math.min(20, Math.max(1, Number(e.target.value) || RULES.WIP_LIMIT_DEFAULT)))); render(true); } })),
+    ]),
+    sgroup("TOKI & WIDGET", [
+      srow("Tampilkan di desktop", "", sw(st.widget, "Tampilkan widget", (v) => setSetting("widget", v), off)),
+      srow("Bentuk", "Bisa juga lewat ▾ di widget atau klik Toki.", segc([[false, "Widget"], [true, "Toki"]], st.pet, (v) => setSetting("pet", v), off || !st.widget)),
+      srow("Ukuran Toki", "Tetap tajam (pixel art), hanya di PC ini.", segc([[0.75, "Small"], [1, "Normal"], [1.5, "Large"]], st.toki_scale, (v) => setSetting("toki_scale", v), off)),
+      srow("Posisi", "Kalau widget atau Toki hilang dari layar.", h("button", { class: "btn", disabled: off, onclick: () => setSetting("reset_position", true) }, "Kembalikan posisi")),
+    ]),
+    sgroup("NOTIFICATIONS", [
+      srow("Dering jadwal di PC", "Jendela dering + suara. Di HP diatur di aplikasi HP.", sw(st.ring, "Dering di PC", (v) => setSetting("ring", v), off)),
+      srow("Peringatan bentrok jadwal", "Muncul saat sesi baru atau yang digeser menabrak sesi lain. Penanda di Calendar tetap tampil.",
+        sw(conflictWarnOn(), "Peringatan bentrok", (v) => { localStorage.setItem("conflictWarn", v ? "1" : "0"); render(true); })),
+    ]),
+    sgroup("DAILY LIFE", [
+      srow("Pomodoro", "Fokus · istirahat · istirahat panjang (menit) · setiap … 🍅",
+        h("div", { class: "row", style: { gap: "8px" } }, pnum("focus_min", 180), pnum("break_min", 60), pnum("long_min", 90), pnum("every", 12))),
+      srow("1 teguk ≈", "Estimasi pribadi, bukan ukuran pasti. Catatan lama tidak ikut berubah.", prefNum("hydration.ml_per_sip", mlPerSip(), 1, 500, "ml")),
+      srow("Target hidrasi harian", "Preferensi pribadi, bukan rekomendasi medis.", prefNum("hydration.target_ml", targetMl(), 100, 10000, "ml")),
+    ]),
+    sgroup("ABOUT", [
+      srow(`Timeloo untuk Windows${UI.version ? " v" + UI.version : ""}`, `Server ${S.server.replace(/^https?:\/\//, "")} · masuk sebagai ${S.user}`,
+        h("button", { class: "btn danger", onclick: () => act(async () => { await api("POST", "/v1/auth/logout"); logoutLocal(); }) }, "Keluar")),
+    ]));
 }
 
 /* catatan 🍅 dari Rust → antrean lokal → server (aman kalau sedang offline) */
@@ -829,9 +1251,11 @@ if (TAURI) {
   setInterval(flushFocus, 15_000);
   // hitung mundur tanpa menggambar ulang seluruh halaman
   setInterval(() => {
-    if (!UI.pomo.active) return;
-    const txt = mmss(UI.pomo.ends_ms - Date.now());
-    for (const id of ["pomo-time", "pomo-time-task"]) { const e = document.getElementById(id); if (e) e.textContent = txt; }
+    if (!UI.pomo.active || UI.pomo.paused_left_ms) return;
+    const txt = mmss(pomoLeft());
+    for (const id of ["pomo-time", "pomo-time-task", "dl-focus-time"]) { const e = document.getElementById(id); if (e) e.textContent = txt; }
+    const bar = document.getElementById("dl-focus-bar");
+    if (bar) bar.style.width = pomoPct() + "%";
   }, 1000);
 }
 

@@ -112,7 +112,7 @@ object Cloud {
 
     private fun file(ctx: Context) = File(ctx.filesDir, "cloud.json")
 
-    private val TABLES = listOf("projects", "tasks", "subtasks", "blocks", "focus")
+    private val TABLES = listOf("projects", "tasks", "subtasks", "blocks", "focus", "hydration", "sleep", "prefs")
 
     private fun empty() = JSONObject().put("rev", 0).apply { for (t in TABLES) put(t, JSONObject()) }
 
@@ -153,6 +153,20 @@ object Cloud {
             save(ctx, cur)
         }
         Scheduler.reschedule(ctx)
+    }
+
+    // --- akses mentah untuk Daily Life (Daily.kt): baris tabel & perubahan lokal sebelum terkirim
+    fun rows(ctx: Context, table: String): List<JSONObject> {
+        val m = load(ctx).optJSONObject(table) ?: return emptyList()
+        return m.keys().asSequence().map { m.getJSONObject(it) }.toList()
+    }
+
+    fun putLocal(ctx: Context, table: String, row: JSONObject) = synchronized(lock) {
+        val cur = load(ctx); cur.getJSONObject(table).put(row.getString("id"), row); save(ctx, cur)
+    }
+
+    fun removeLocal(ctx: Context, table: String, id: String) = synchronized(lock) {
+        val cur = load(ctx); cur.getJSONObject(table).remove(id); save(ctx, cur)
     }
 
     fun lastSync(ctx: Context): Long = load(ctx).optLong("syncedAt", 0)

@@ -10,6 +10,7 @@ Semua endpoint di bawah /v1 butuh `Authorization: Bearer <token>` dari /v1/auth/
 
 from datetime import date as Date, datetime, timedelta, timezone
 from enum import Enum
+import sqlite3
 from typing import Any, Literal
 
 import os
@@ -21,7 +22,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from . import auth, db
 
-api = FastAPI(title="Timeloo API", version="0.6.1")
+api = FastAPI(title="Timeloo API", version="0.7.0")
 
 
 class MethodOverride:
@@ -170,6 +171,10 @@ TABLES = {
     "subtasks": ["id", "task_id", "title", "done", "position"],
     "blocks": ["id", "task_id", "title", "start", "end", "start_ts", "end_ts", "ring", "ring_lead_min"],
     "focus": ["id", "task_id", "start_ts", "end_ts", "minutes"],
+    # Daily Life (server 0.7): catatan teguk, sesi tidur, dan preferensi pribadi yang ikut sinkron
+    "hydration": ["id", "ts", "sips", "ml_per_sip"],
+    "sleep": ["id", "sleep_ts", "wake_ts", "actual_sleep_ts", "actual_wake_ts", "source"],
+    "prefs": ["id", "value"],
 }
 BOOL_COLS = {"archived", "ring", "deleted", "done"}
 
@@ -511,6 +516,158 @@ def create_focus(body: FocusIn, user=Depends(auth.current_user)):
         except HTTPException:
             pass
     return _insert("focus", body.model_dump())
+
+
+# --- Daily Life: hidrasi (satuan teguk; ml disimpan per catatan supaya histori tidak berubah)
+class HydrationIn(BaseModel):
+    id: str | None = Field(None, max_length=64)
+    ts: int = Field(ge=0)
+    sips: int = Field(1, ge=1, le=50)
+    ml_per_sip: int = Field(ge=1, le=500)
+
+
+@api.post("/v1/hydration", status_code=201)
+def create_hydration(body: HydrationIn, user=Depends(auth.current_user)):
+    if body.id:  # aman dikirim ulang dari antrean offline
+        r = db.get_con().execute("SELECT * FROM hydration WHERE id = ?", (body.id,)).fetchone()
+        if r is not None:
+            return _row(r)
+    return _insert("hydration", body.model_dump())
+
+
+@api.delete("/v1/hydration/{id_}", status_code=204)
+def delete_hydration(id_: str, user=Depends(auth.current_user)):
+    r = db.get_con().execute("SELECT deleted FROM hydration WHERE id = ?", (id_,)).fetchone()
+    if r is None:
+        raise HTTPException(404, "catatan tidak ditemukan")
+    if not r["deleted"]:  # undo dua kali tidak error
+        _soft_delete("hydration", id_)
+
+
+# --- Daily Life: tidur (tombol Sleep/Wake + koreksi waktu aktual)
+MAX_SLEEP_S = 24 * 3600
+
+
+def _eff(row: dict) -> tuple[int, int | None]:
+    """Waktu tidur & bangun yang dipakai untuk durasi: aktual kalau ada, kalau tidak waktu tombol."""
+    s = row["actual_sleep_ts"] if row["actual_sleep_ts"] is not None else row["sleep_ts"]
+    w = row["actual_wake_ts"] if row["actual_wake_ts"] is not None else row["wake_ts"]
+    return s, w
+
+
+def _check_sleep(s: int, w: int | None) -> None:
+    if w is None:
+        return
+    if w <= s:
+        raise HTTPException(422, "waktu bangun harus setelah waktu tidur")
+    if w - s > MAX_SLEEP_S:
+        raise HTTPException(422, "sesi tidur lebih dari 24 jam")
+
+
+def _active_sleep(con) -> dict | None:
+    r = con.execute("SELECT * FROM sleep WHERE deleted = 0 AND wake_ts IS NULL ORDER BY sleep_ts DESC LIMIT 1").fetchone()
+    return _row(r) if r else None
+
+
+class SleepStartIn(BaseModel):
+    id: str | None = Field(None, max_length=64)
+    ts: int | None = Field(None, ge=0)
+
+
+@api.post("/v1/sleep/start")
+def sleep_start(body: SleepStartIn, user=Depends(auth.current_user)):
+    """Mulai sesi tidur. Hanya boleh ada satu sesi aktif: kalau sudah ada (mis. ditekan di HP), sesi itu yang dikembalikan."""
+    con = db.get_con()
+    if body.id:
+        r = con.execute("SELECT * FROM sleep WHERE id = ?", (body.id,)).fetchone()
+        if r is not None:
+            return _row(r)
+    active = _active_sleep(con)
+    if active:
+        return active
+    try:
+        return _insert("sleep", {"id": body.id, "sleep_ts": body.ts or db.now_ms() // 1000, "source": "button"})
+    except sqlite3.IntegrityError:  # perangkat lain menekan Sleep di saat yang sama
+        return _active_sleep(db.get_con())
+
+
+class SleepWakeIn(BaseModel):
+    ts: int | None = Field(None, ge=0)
+
+
+@api.post("/v1/sleep/{id_}/wake")
+def sleep_wake(id_: str, body: SleepWakeIn, user=Depends(auth.current_user)):
+    row = _get("sleep", id_)
+    if row["wake_ts"] is not None:  # sudah diakhiri (mungkin dari perangkat lain)
+        return row
+    w = body.ts or db.now_ms() // 1000
+    s, _ = _eff(row)
+    _check_sleep(s, w)
+    return _update("sleep", id_, {"wake_ts": w})
+
+
+class SleepManualIn(BaseModel):
+    id: str | None = Field(None, max_length=64)
+    sleep_ts: int = Field(ge=0)
+    wake_ts: int = Field(ge=0)
+
+
+@api.post("/v1/sleep", status_code=201)
+def sleep_manual(body: SleepManualIn, user=Depends(auth.current_user)):
+    """Tambah sesi yang lupa dicatat (tidak lewat tombol)."""
+    _check_sleep(body.sleep_ts, body.wake_ts)
+    if body.id:
+        r = db.get_con().execute("SELECT * FROM sleep WHERE id = ?", (body.id,)).fetchone()
+        if r is not None:
+            return _row(r)
+    return _insert("sleep", {"id": body.id, "sleep_ts": body.sleep_ts, "wake_ts": body.wake_ts,
+                             "actual_sleep_ts": body.sleep_ts, "actual_wake_ts": body.wake_ts, "source": "manual"})
+
+
+class SleepPatch(BaseModel):
+    actual_sleep_ts: int | None = Field(None, ge=0)
+    actual_wake_ts: int | None = Field(None, ge=0)
+
+
+@api.patch("/v1/sleep/{id_}")
+def sleep_patch(id_: str, body: SleepPatch, user=Depends(auth.current_user)):
+    """Koreksi waktu aktual. Kirim null untuk kembali memakai waktu tombol."""
+    row = _get("sleep", id_)
+    changes = body.model_dump(exclude_unset=True)
+    if changes.get("actual_wake_ts") is not None and row["wake_ts"] is None:
+        raise HTTPException(422, "sesi masih berjalan: tekan Wake dulu")
+    merged = {**row, **changes}
+    _check_sleep(*_eff(merged))
+    return _update("sleep", id_, changes)
+
+
+@api.delete("/v1/sleep/{id_}", status_code=204)
+def sleep_delete(id_: str, user=Depends(auth.current_user)):
+    _soft_delete("sleep", id_)
+
+
+# --- preferensi pribadi yang ikut sinkron (HP & PC)
+PREFS = {"hydration.ml_per_sip": (1, 500, 20), "hydration.target_ml": (100, 10000, 2000)}
+
+
+class PrefIn(BaseModel):
+    value: int
+
+
+@api.put("/v1/prefs/{key}")
+def put_pref(key: str, body: PrefIn, user=Depends(auth.current_user)):
+    if key not in PREFS:
+        raise HTTPException(404, "pengaturan tidak dikenal")
+    lo, hi, _ = PREFS[key]
+    if not lo <= body.value <= hi:
+        raise HTTPException(422, f"nilai harus {lo}–{hi}")
+    with db.tx() as con:
+        rev = db.next_rev(con)
+        t = db.now_ms()
+        con.execute("INSERT INTO prefs (id, value, created_at, updated_at, rev, deleted) VALUES (?, ?, ?, ?, ?, 0) "
+                    "ON CONFLICT(id) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, rev = excluded.rev, deleted = 0",
+                    (key, str(body.value), t, t, rev))
+    return _get("prefs", key)
 
 
 # --- sinkronisasi

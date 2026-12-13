@@ -14,7 +14,7 @@ const ANIM = {
   level_up:  { row: 5, frames: 5, ms: 120 },
   tidur:     { row: 6, frames: 4, ms: 420 },
 };
-const SCALE = 3, CELL = 40 * SCALE;
+let SCALE = 3, CELL = 40 * SCALE; // diubah lewat Settings › Ukuran Toki (0.75× / 1× / 1.5×)
 const SOON_MIN = 10;
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -50,9 +50,11 @@ function compute() {
   frac = 0;
   if (!S.token) return ["tidur", { title: "Belum masuk", text: "Buka Timeloo lalu masuk dulu." }];
   if (ringing) return ["berdering", { title: short(ringing.title), text: "Waktunya! Cek jendela dering." }];
+  const asleep = Object.values(S.sleep || {}).find((r) => r.wake_ts == null);
+  if (asleep) return ["tidur", { title: "Sedang tidur…", text: `sejak ${hm(new Date((asleep.actual_sleep_ts ?? asleep.sleep_ts) * 1000))} · klik kanan › Wake` }];
   if (next && minsTo <= SOON_MIN) return ["siap", { title: short(title(next)), text: `${minsTo} mnt lagi!` }];
   if (pomo && pomo.active) {
-    const left = pomo.ends_ms - nowMs, total = Math.max(1, pomo.ends_ms - pomo.started_ms);
+    const left = pomo.paused_left_ms || pomo.ends_ms - nowMs, total = Math.max(1, pomo.ends_ms - pomo.started_ms);
     const mm = `${pad(Math.floor(Math.max(0, left) / 60000))}:${pad(Math.floor(Math.max(0, left) / 1000) % 60)}`;
     const name = short((S.tasks || {})[pomo.task_id]?.title || pomo.title || "Fokus umum");
     if (pomo.phase === "focus") { frac = Math.max(0, Math.min(1, left / total)); return ["fokus", { title: `🍅 ${name}`, text: `Fokus · ${mm}` }]; }
@@ -72,6 +74,14 @@ function compute() {
 }
 
 // ------------------------------------------------------------------ gambar
+/** Ukuran Toki: sprite tetap tajam (image-rendering: pixelated), jendela diatur oleh aplikasi. */
+function applyScale(k) {
+  const f = [0.75, 1, 1.5].includes(Number(k)) ? Number(k) : 1;
+  SCALE = 3 * f; CELL = 40 * SCALE;
+  Object.assign(el.toki.style, { width: CELL + "px", height: CELL + "px", marginLeft: -CELL / 2 + "px",
+    backgroundSize: `${320 * SCALE}px ${280 * SCALE}px` });
+}
+
 let frame = 0, last = 0;
 function tick(t) {
   const a = ANIM[state];
@@ -128,11 +138,20 @@ el.toki.addEventListener("mouseleave", () => { hover = false; el.bubble.classLis
 window.addEventListener("contextmenu", (e) => { e.preventDefault(); el.menu.classList.toggle("show"); el.bubble.classList.remove("show"); });
 window.addEventListener("mousedown", (e) => { if (!el.menu.contains(e.target)) el.menu.classList.remove("show"); }, true);
 window.addEventListener("blur", () => el.menu.classList.remove("show"));
+const daily = (kind) => T && T.event.emit("daily-action", kind);
+document.getElementById("m-sip").onclick = () => { el.menu.classList.remove("show"); daily("sip"); };
+document.getElementById("m-sleep").onclick = () => { el.menu.classList.remove("show"); daily("sleep"); };
+window.addEventListener("contextmenu", () => {
+  const asleep = Object.values(load().sleep || {}).some((r) => r.wake_ts == null);
+  document.getElementById("m-sleep").textContent = asleep ? "Wake (akhiri tidur)" : "Sleep (mulai tidur)";
+});
 document.getElementById("m-widget").onclick = () => { el.menu.classList.remove("show"); invoke("pet_to_widget"); };
 document.getElementById("m-open").onclick = () => { el.menu.classList.remove("show"); invoke("open_main"); };
 document.getElementById("m-hide").onclick = () => { el.menu.classList.remove("show"); invoke("hide_widget"); };
 
 window.addEventListener("storage", refresh);
+if (T) T.event.listen("toki-scale", (e) => applyScale(e.payload));
+invoke("toki_size").then((k) => { if (k) applyScale(k); });
 if (T) T.event.listen("pomo", refresh);
 setInterval(() => { if (pomo && pomo.active) refresh(); }, 1000);
 setInterval(refresh, 5000);
