@@ -13,8 +13,12 @@ const BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "O
 const BULAN_L = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 const TABLES = ["projects", "tasks", "subtasks", "blocks"];
 
-const EMPTY = { server: DEFAULT_SERVER, token: "", user: "", rev: 0, projects: {}, tasks: {}, subtasks: {}, blocks: {} };
+const EMPTY = { schema: 2, server: DEFAULT_SERVER, token: "", user: "", rev: 0, projects: {}, tasks: {}, subtasks: {}, blocks: {} };
 let S = Object.assign({}, EMPTY, safeParse(localStorage.getItem("pengingat")));
+// Naikkan angka ini kalau server menambah kolom: cache lokal dibuang dan semua data diunduh ulang,
+// supaya PC tidak menampilkan nilai yang tidak pernah tersimpan di server.
+const DATA_SCHEMA = 2; // 2 = kolom complexity + durasi default (server 0.4+)
+if (S.schema !== DATA_SCHEMA) { S = Object.assign({}, EMPTY, { server: S.server, user: S.user, token: S.token, schema: DATA_SCHEMA }); }
 const UI = { pmode: localStorage.getItem("pmode") || "board", pa: localStorage.getItem("pa") || "ic", view: "projects", project: null, open: null, week: mondayOf(new Date()), lastSync: null,
   focus: null, pending: false, modalEl: null, confirmDelete: null };
 

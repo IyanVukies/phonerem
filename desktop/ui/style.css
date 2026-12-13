@@ -263,5 +263,5 @@ textarea.input { height: 90px; padding: 8px 10px; resize: vertical; }
 .framed .side { padding-top: 10px; }
 .framed .brand { min-height: 34px; padding-right: 0; }
 .framed .main { padding-top: 44px; }
-.framed .scrim { top: 34px; }
+.framed .drawer { padding-top: 54px; }
 .framed .login { margin-top: calc(12vh + 20px); }
