@@ -201,7 +201,7 @@ PALE = {"base": (214, 160, 140, 255), "dark": (178, 126, 112, 255), "deep": (134
 
 
 # ------------------------------------------------------------------ kondisi (frame animasi)
-def states():
+def states(with_bar=True):
     s = {}
     a, _, _ = slime(); b, _, _ = slime(squash=1); c, _, _ = slime(face="blink")
     s["santai"] = [a, a, b, a, a, c, a, b]
@@ -220,7 +220,8 @@ def states():
     f = []
     for i, frac in enumerate((0.62, 0.6, 0.58, 0.56)):
         img, cx, top = slime(face="focus", mouth_kind="flat", bottom=32, shadow_y=32)
-        bar(img, 35, frac)
+        if with_bar:
+            bar(img, 35, frac)
         f.append(img)
     s["fokus"] = f
     f = []
@@ -272,6 +273,12 @@ if __name__ == "__main__":
         for cidx, fr in enumerate(frames):
             sheet.paste(fr, (cidx * W, r * H))
     sheet.save(f"{out}/toki-sheet.png")
+    # versi aplikasi: bar waktu digambar oleh aplikasi (berkurang sesuai sisa waktu sesungguhnya)
+    app = Image.new("RGBA", sheet.size, T)
+    for r, (k, frames) in enumerate(states(with_bar=False).items()):
+        for cidx, fr in enumerate(frames):
+            app.paste(fr, (cidx * W, r * H))
+    app.save(f"{out}/toki-sheet-app.png")
 
     # lembar pratinjau
     sans = ImageFont.truetype("/home/claude/PengingatTelepon/desktop/ui/fonts/SourceSerif4-Regular.ttf", 15)

@@ -1,0 +1,130 @@
+"use strict";
+/* Toki — maskot slime pengganti widget saat diperkecil. Hanya indikator: kondisinya mengikuti jadwal.
+   Data dibaca dari localStorage yang sama dengan aplikasi utama (sudah tersinkron dengan server). */
+const T = window.__TAURI__;
+const invoke = (cmd, args) => (T ? T.core.invoke(cmd, args).catch(() => null) : Promise.resolve(null));
+
+// Baris sprite sheet (toki.png, 40×40 per frame) — urutan sama dengan branding/toki/toki.py
+const ANIM = {
+  santai:    { row: 0, frames: 8, ms: 160 },
+  siap:      { row: 1, frames: 5, ms: 110 },
+  berdering: { row: 2, frames: 4, ms: 90 },
+  fokus:     { row: 3, frames: 4, ms: 220 },
+  poisoned:  { row: 4, frames: 4, ms: 200 },
+  level_up:  { row: 5, frames: 5, ms: 120 },
+  tidur:     { row: 6, frames: 4, ms: 420 },
+};
+const SCALE = 3, CELL = 40 * SCALE;
+const SOON_MIN = 10;
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const el = { toki: document.getElementById("toki"), bar: document.getElementById("bar"), fill: document.querySelector("#bar i"),
+  bubble: document.getElementById("bubble"), menu: document.getElementById("menu") };
+
+const pad = (n) => String(n).padStart(2, "0");
+const hm = (d) => `${pad(d.getHours())}.${pad(d.getMinutes())}`;
+const isoDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const short = (s, n = 22) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+
+let ringing = null;
+let state = "santai", info = { title: "", text: "" }, frac = 0;
+
+function load() { try { return JSON.parse(localStorage.getItem("pengingat")) || {}; } catch { return {}; } }
+
+/** Kondisi Toki, berurutan dari yang paling penting. */
+function compute() {
+  const S = load(), now = new Date(), nowMs = now.getTime(), today = isoDate(now);
+  const tasks = Object.values(S.tasks || {}), blocks = Object.values(S.blocks || {});
+  const title = (b) => (S.tasks || {})[b.task_id]?.title || b.title || "Sesi kerja";
+  const upcoming = blocks.filter((b) => b.end_ts * 1000 > nowMs).sort((a, b) => a.start_ts - b.start_ts);
+  const live = upcoming.find((b) => b.start_ts * 1000 <= nowMs);
+  const next = upcoming.find((b) => b.start_ts * 1000 > nowMs);
+  const minsTo = next ? Math.ceil((next.start_ts * 1000 - nowMs) / 60e3) : Infinity;
+  const late = tasks.filter((t) => t.status !== "done" && t.due && t.due < today);
+  const todayBlocks = blocks.filter((b) => isoDate(new Date(b.start_ts * 1000)) === today);
+  const todayTaskIds = new Set([...tasks.filter((t) => t.due === today).map((t) => t.id), ...todayBlocks.map((b) => b.task_id).filter(Boolean)]);
+  const todayTasks = tasks.filter((t) => todayTaskIds.has(t.id));
+  const nextToday = next && isoDate(new Date(next.start_ts * 1000)) === today;
+  const h = now.getHours();
+
+  frac = 0;
+  if (!S.token) return ["tidur", { title: "Belum masuk", text: "Buka Pengingat lalu masuk dulu." }];
+  if (ringing) return ["berdering", { title: short(ringing.title), text: "Waktunya! Cek jendela dering." }];
+  if (next && minsTo <= SOON_MIN) return ["siap", { title: short(title(next)), text: `${minsTo} mnt lagi!` }];
+  if (live) {
+    const dur = live.end_ts - live.start_ts, left = live.end_ts * 1000 - nowMs;
+    frac = Math.max(0, Math.min(1, left / (dur * 1000)));
+    return ["fokus", { title: short(title(live)), text: `Fokus · sisa ${Math.max(1, Math.round(left / 60e3))} mnt` }];
+  }
+  if (late.length) return ["poisoned", { title: "Lewat deadline!", text: `${late.length} task belum selesai` }];
+  if (todayTasks.length && todayTasks.every((t) => t.status === "done") && !nextToday)
+    return ["level_up", { title: "LEVEL UP!", text: "Semua task hari ini beres." }];
+  if (h >= 21 || h < 6 || (!nextToday && h >= 17))
+    return ["tidur", { title: "Zzz…", text: next ? `Berikutnya ${short(title(next), 16)}` : "Tidak ada jadwal." }];
+  return ["santai", { title: next ? short(title(next)) : "Santai dulu", text: next ? `${nextToday ? "Hari ini" : "Nanti"} ${hm(new Date(next.start_ts * 1000))}` : "Belum ada jadwal." }];
+}
+
+// ------------------------------------------------------------------ gambar
+let frame = 0, last = 0;
+function tick(t) {
+  const a = ANIM[state];
+  if (!reduceMotion && t - last >= a.ms) { frame = (frame + 1) % a.frames; last = t; }
+  const f = reduceMotion ? 0 : frame;
+  el.toki.style.backgroundPosition = `-${f * CELL}px -${a.row * CELL}px`;
+  requestAnimationFrame(tick);
+}
+
+let hover = false, bubbleTimer;
+function paintBubble() {
+  el.bubble.replaceChildren(Object.assign(document.createElement("b"), { textContent: info.title }), document.createTextNode(info.text));
+}
+function showBubble(ms) {
+  paintBubble(); el.bubble.classList.add("show");
+  clearTimeout(bubbleTimer);
+  if (ms) bubbleTimer = setTimeout(() => { if (!hover) el.bubble.classList.remove("show"); }, ms);
+}
+
+async function refresh() {
+  ringing = await invoke("ring_info");
+  const [s, i] = compute();
+  const changed = s !== state;
+  state = s; info = i;
+  if (changed) frame = 0;
+  el.bar.style.display = state === "fokus" ? "block" : "none";
+  el.fill.style.width = `${Math.round(frac * 100)}%`;
+  el.toki.setAttribute("aria-label", `Toki: ${info.title}. ${info.text}`);
+  if (hover || el.bubble.classList.contains("show")) paintBubble();
+  if (changed && (state === "siap" || state === "berdering" || state === "level_up")) showBubble(6000);
+}
+
+// ------------------------------------------------------------------ interaksi: klik = widget, seret = pindah
+let down = null;
+el.toki.addEventListener("mousedown", (e) => {
+  if (e.button !== 0) return;
+  down = { x: e.screenX, y: e.screenY, moved: false };
+});
+window.addEventListener("mousemove", (e) => {
+  if (!down || down.moved) return;
+  if (Math.abs(e.screenX - down.x) + Math.abs(e.screenY - down.y) > 4) {
+    down.moved = true;
+    if (T) T.window.getCurrentWindow().startDragging();
+  }
+});
+window.addEventListener("mouseup", () => {
+  if (down && !down.moved) invoke("pet_to_widget");
+  down = null;
+});
+el.toki.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") invoke("pet_to_widget"); });
+el.toki.addEventListener("mouseenter", () => { hover = true; showBubble(); });
+el.toki.addEventListener("mouseleave", () => { hover = false; el.bubble.classList.remove("show"); });
+window.addEventListener("contextmenu", (e) => { e.preventDefault(); el.menu.classList.toggle("show"); el.bubble.classList.remove("show"); });
+window.addEventListener("mousedown", (e) => { if (!el.menu.contains(e.target)) el.menu.classList.remove("show"); }, true);
+window.addEventListener("blur", () => el.menu.classList.remove("show"));
+document.getElementById("m-widget").onclick = () => { el.menu.classList.remove("show"); invoke("pet_to_widget"); };
+document.getElementById("m-open").onclick = () => { el.menu.classList.remove("show"); invoke("open_main"); };
+document.getElementById("m-hide").onclick = () => { el.menu.classList.remove("show"); invoke("hide_widget"); };
+
+window.addEventListener("storage", refresh);
+setInterval(refresh, 5000);
+refresh();
+requestAnimationFrame(tick);

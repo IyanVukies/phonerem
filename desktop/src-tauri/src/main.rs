@@ -31,13 +31,19 @@ struct Alarm {
 struct Settings {
     ring: bool,
     widget: bool,
+    /// Widget sedang diperkecil jadi Toki (maskot slime)
+    pet: bool,
     first_run_done: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { ring: true, widget: true, first_run_done: false }
+        Settings { ring: true, widget: true, pet: false, first_run_done: false }
     }
 }
+
+const WIDGET_W: f64 = 300.0;
+const PET_W: f64 = 210.0;
+const PET_H: f64 = 200.0;
 
 #[derive(Default)]
 struct AppState {
@@ -137,39 +143,101 @@ fn place_widget_default(app: &AppHandle, w: &tauri::WebviewWindow) {
     let _ = app;
 }
 
+fn widget_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
+    if let Some(w) = app.get_webview_window("widget") {
+        return Some(w);
+    }
+    let fresh = !app.path().app_config_dir().map(|d| d.join(".window-state.json").exists()).unwrap_or(false);
+    let w = WebviewWindowBuilder::new(app, "widget", WebviewUrl::App("widget.html".into()))
+        .title("Pengingat · Widget")
+        .inner_size(WIDGET_W, 236.0)
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .focused(false)
+        .visible(false)
+        .build()
+        .ok()?;
+    if fresh {
+        place_widget_default(app, &w);
+    }
+    Some(w)
+}
+
+fn pet_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
+    if let Some(w) = app.get_webview_window("pet") {
+        return Some(w);
+    }
+    WebviewWindowBuilder::new(app, "pet", WebviewUrl::App("pet.html".into()))
+        .title("Toki")
+        .inner_size(PET_W, PET_H)
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .focused(false)
+        .visible(false)
+        .build()
+        .ok()
+}
+
+/// Tampilkan widget atau Toki sesuai mode; `on=false` menyembunyikan keduanya.
 fn set_widget(app: &AppHandle, on: bool) {
-    app.state::<AppState>().settings.lock().unwrap().widget = on;
+    let pet = {
+        let st = app.state::<AppState>();
+        let mut s = st.settings.lock().unwrap();
+        s.widget = on;
+        s.pet
+    };
     save_settings(app);
     if let Some(t) = app.try_state::<TrayItems>() {
         let _ = t.widget.set_checked(on);
     }
-    if let Some(w) = app.get_webview_window("widget") {
-        let _ = if on { w.show() } else { w.hide() };
-        return;
+    let (show, hide) = if pet { ("pet", "widget") } else { ("widget", "pet") };
+    if let Some(w) = app.get_webview_window(hide) {
+        let _ = w.hide();
     }
     if on {
-        let fresh = !app
-            .path()
-            .app_config_dir()
-            .map(|d| d.join(".window-state.json").exists())
-            .unwrap_or(false);
-        if let Ok(w) = WebviewWindowBuilder::new(app, "widget", WebviewUrl::App("widget.html".into()))
-            .title("Pengingat · Widget")
-            .inner_size(300.0, 236.0)
-            .resizable(false)
-            .decorations(false)
-            .transparent(true)
-            .shadow(false)
-            .skip_taskbar(true)
-            .always_on_top(true)
-            .focused(false)
-            .build()
-        {
-            if fresh {
-                place_widget_default(app, &w);
+        let w = if show == "pet" { pet_window(app) } else { widget_window(app) };
+        if let Some(w) = w {
+            let _ = w.show();
+        }
+    } else if let Some(w) = app.get_webview_window(show) {
+        let _ = w.hide();
+    }
+}
+
+/// Pindah widget ↔ Toki di tempat yang sama (tepi kanan atas sejajar).
+fn switch_pet(app: &AppHandle, to_pet: bool) {
+    let (from, dx) = if to_pet { ("widget", WIDGET_W - PET_W) } else { ("pet", PET_W - WIDGET_W) };
+    let anchor = app.get_webview_window(from).and_then(|w| {
+        let sf = w.scale_factor().unwrap_or(1.0);
+        w.outer_position().ok().map(|p| (p.x as f64 + dx * sf, p.y as f64))
+    });
+    app.state::<AppState>().settings.lock().unwrap().pet = to_pet;
+    let target = if to_pet { pet_window(app) } else { widget_window(app) };
+    if let (Some(w), Some((x, y))) = (target.as_ref(), anchor) {
+        let _ = w.set_position(tauri::PhysicalPosition::new(x.max(0.0) as i32, y.max(0.0) as i32));
+    }
+    set_widget(app, true);
+}
+
+fn reset_widget_position(app: &AppHandle) {
+    for label in ["widget", "pet"] {
+        if let Some(w) = app.get_webview_window(label) {
+            if let Ok(Some(m)) = w.primary_monitor() {
+                let size = m.size().to_logical::<f64>(m.scale_factor());
+                let width = if label == "pet" { PET_W } else { WIDGET_W };
+                let _ = w.set_position(tauri::LogicalPosition::new(size.width - width - 40.0, 80.0));
             }
         }
     }
+    set_widget(app, true);
 }
 
 fn open_ring_window(app: &AppHandle, a: &Alarm) {
@@ -282,6 +350,17 @@ fn hide_widget(app: AppHandle) {
     set_widget(&app, false);
 }
 
+// async: membuat jendela dari command sinkron bisa deadlock di Windows
+#[tauri::command]
+async fn widget_to_pet(app: AppHandle) {
+    switch_pet(&app, true);
+}
+
+#[tauri::command]
+async fn pet_to_widget(app: AppHandle) {
+    switch_pet(&app, false);
+}
+
 // ------------------------------------------------------------------ tray
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let s = app.state::<AppState>().settings.lock().unwrap().clone();
@@ -290,10 +369,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let widget = CheckMenuItem::with_id(app, "widget", "Widget desktop", true, s.widget, None::<&str>)?;
     let ring = CheckMenuItem::with_id(app, "ring", "Dering di PC", true, s.ring, None::<&str>)?;
     let autostart = CheckMenuItem::with_id(app, "autostart", "Jalan saat Windows mulai", true, auto_on, None::<&str>)?;
+    let reset = MenuItem::with_id(app, "reset_widget", "Kembalikan posisi widget", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Keluar", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&open, &sep, &widget, &ring, &autostart, &sep2, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &sep, &widget, &reset, &ring, &autostart, &sep2, &quit])?;
     app.manage(TrayItems { widget: widget.clone(), ring: ring.clone(), autostart: autostart.clone() });
 
     let mut tray = TrayIconBuilder::with_id("main")
@@ -326,6 +406,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                     let _ = t.autostart.set_checked(al.is_enabled().unwrap_or(on));
                 }
             }
+            "reset_widget" => reset_widget_position(app),
             "quit" => {
                 sound::stop();
                 app.exit(0);
@@ -356,7 +437,7 @@ fn main() {
                 .build(),
         )
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![set_alarms, ring_info, ring_action, open_main, hide_widget])
+        .invoke_handler(tauri::generate_handler![set_alarms, ring_info, ring_action, open_main, hide_widget, widget_to_pet, pet_to_widget])
         .on_window_event(|w, ev| {
             if let WindowEvent::CloseRequested { api, .. } = ev {
                 // tombol X hanya menyembunyikan; aplikasi tetap jalan di tray supaya dering tetap bunyi

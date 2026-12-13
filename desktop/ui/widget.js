@@ -46,6 +46,7 @@ function render() {
     h("img", { class: "logo", src: "logo.svg", alt: "" }),
     h("span", { "data-tauri-drag-region": "" }, next && next.start_ts * 1000 <= now ? "SEKARANG" : "BERIKUTNYA"),
     h("div", { class: "sp", "data-tauri-drag-region": "" }),
+    h("button", { class: "w-x", title: "Kecilkan jadi Toki", "aria-label": "Kecilkan jadi Toki", onclick: () => T && T.invoke("widget_to_pet") }, "▾"),
     h("button", { class: "w-x", title: "Sembunyikan widget (bisa dimunculkan lagi dari ikon tray)", "aria-label": "Sembunyikan widget", onclick: () => T && T.invoke("hide_widget") }, "✕"));
   const kids = [head];
   if (!S.token) {

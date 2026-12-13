@@ -5,7 +5,8 @@
   "windows": [
     "main",
     "widget",
-    "ring"
+    "ring",
+    "pet"
   ],
   "permissions": [
     "core:default",
