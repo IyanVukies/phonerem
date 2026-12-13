@@ -161,6 +161,43 @@ const tasks = () => Object.values(S.tasks).sort((a, b) => a.position - b.positio
 const subsOf = (id) => Object.values(S.subtasks).filter((s) => s.task_id === id).sort((a, b) => a.position - b.position || a.created_at - b.created_at);
 const blocksOf = (id) => Object.values(S.blocks).filter((b) => b.task_id === id).sort((a, b) => a.start_ts - b.start_ts);
 const nextBlock = (id) => blocksOf(id).find((b) => b.end_ts * 1000 > Date.now());
+
+/* Bentrok jadwal: hanya peringatan, tidak memblokir dan tidak menggeser apa pun.
+   Dua sesi bentrok kalau intervalnya beririsan; selesai tepat saat yang lain mulai = tidak bentrok. */
+const blockName = (b) => { const t = S.tasks[b.task_id]; return t ? t.title : b.title || "Blok waktu"; };
+function clashes(startTs, endTs, exceptId) {
+  return Object.values(S.blocks)
+    .filter((o) => o.id !== exceptId && o.start_ts < endTs && startTs < o.end_ts)
+    .map((o) => ({ b: o, min: Math.round((Math.min(endTs, o.end_ts) - Math.max(startTs, o.start_ts)) / 60) }))
+    .sort((a, b) => b.min - a.min);
+}
+const clashText = (list) => `Bentrok dengan “${blockName(list[0].b)}” · ${list[0].min} mnt${list.length > 1 ? ` (+${list.length - 1} lainnya)` : ""}`;
+const conflictWarnOn = () => localStorage.getItem("conflictWarn") !== "0";
+function warnClash(startMs, endMs, exceptId) {
+  if (!conflictWarnOn()) return;
+  const c = clashes(startMs / 1000, endMs / 1000, exceptId);
+  if (c.length) toast("⚠ " + clashText(c) + ". Tetap disimpan.");
+}
+/** Atur lajur supaya sesi yang beririsan tampil berdampingan, bukan saling menutupi. */
+function laneLayout(list) {
+  const out = new Map(); let cluster = [], clusterEnd = -Infinity;
+  const flush = () => {
+    const lanes = [];
+    for (const b of cluster) {
+      let i = lanes.findIndex((end) => end <= b.start_ts);
+      if (i < 0) { i = lanes.length; lanes.push(0); }
+      lanes[i] = b.end_ts; out.set(b.id, { lane: i, n: 0 });
+    }
+    for (const b of cluster) out.get(b.id).n = lanes.length;
+    cluster = []; clusterEnd = -Infinity;
+  };
+  for (const b of [...list].sort((a, b) => a.start_ts - b.start_ts || b.end_ts - a.end_ts)) {
+    if (b.start_ts >= clusterEnd && cluster.length) flush();
+    cluster.push(b); clusterEnd = Math.max(clusterEnd, b.end_ts);
+  }
+  if (cluster.length) flush();
+  return out;
+}
 const visible = (t) => !UI.project || t.project_id === UI.project;
 
 /* ------------------------------------------------------------------ render */
@@ -414,6 +451,7 @@ function drawer(t) {
     if (r.date <= new Date()) { toast("Waktu itu sudah lewat."); return; }
     const m = t.estimate_min || 60;
     document.activeElement?.blur();
+    warnClash(r.date.getTime(), r.date.getTime() + m * 60e3);
     act(() => api("POST", "/v1/blocks", { task_id: t.id, start: iso(r.date), end: iso(new Date(r.date.getTime() + m * 60e3)), ring: true, ring_lead_min: 10 }));
   };
   for (const x of [timeIn]) x.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); schedule(); } });
@@ -460,11 +498,13 @@ function drawer(t) {
         upcoming.length ? h("span", { class: "badge ok" }, `✓ Terjadwal · ${upcoming.length} sesi`) : h("span", { class: "badge" }, "Belum dijadwalkan")),
       blocks.length ? blocks.map((b) => {
         const past = bEnd(b) <= new Date();
-        return h("div", { class: "sess" + (past ? " past" : "") },
+        const cl = past ? [] : clashes(b.start_ts, b.end_ts, b.id);
+        return h("div", { class: "sess" + (past ? " past" : "") + (cl.length ? " clash" : "") },
           h("div", { class: "grow" },
             h("div", { class: "sess-t" }, `${fmtWhen(bStart(b))}–${hm(bEnd(b))}`),
             h("div", { class: "sess-s" }, past ? "Sudah lewat"
-              : b.ring ? [icon("ring"), `berdering ${hm(new Date(b.start_ts * 1000 - b.ring_lead_min * 60e3))} di HP & PC`] : "tanpa dering")),
+              : b.ring ? [icon("ring"), `berdering ${hm(new Date(b.start_ts * 1000 - b.ring_lead_min * 60e3))} di HP & PC`] : "tanpa dering"),
+            cl.length ? h("div", { class: "clash-note" }, "⚠ " + clashText(cl)) : null),
           h("button", { class: "x", "aria-label": "Hapus jadwal", onclick: () => act(() => api("DELETE", "/v1/blocks/" + b.id)) }, "✕"));
       }) : null,
       h("div", { class: "row", style: { alignItems: "flex-end" } },
@@ -621,26 +661,32 @@ function calendarView() {
         const [kind, id] = e.dataTransfer.getData("text/plain").split(":");
         if (kind === "task" && S.tasks[id]) {
           const m = S.tasks[id].estimate_min || 60;
+          warnClash(s.getTime(), s.getTime() + m * 60e3);
           act(() => api("POST", "/v1/blocks", { task_id: id, start: iso(s), end: iso(new Date(s.getTime() + m * 60e3)), ring: true, ring_lead_min: 10 }));
         } else if (kind === "block" && S.blocks[id]) {
           const b = S.blocks[id], len = (b.end_ts - b.start_ts) * 1000;
+          warnClash(s.getTime(), s.getTime() + len, id);
           act(() => api("PATCH", "/v1/blocks/" + id, { start: iso(s), end: iso(new Date(s.getTime() + len)) }));
         }
       } });
     const d0 = new Date(d); d0.setHours(0, 0, 0, 0); const d1 = addDays(d0, 1);
-    for (const b of Object.values(S.blocks)) {
+    const dayBlocks = Object.values(S.blocks).filter((b) => bStart(b) < d1 && bEnd(b) > d0 && !(S.tasks[b.task_id] && !visible(S.tasks[b.task_id])));
+    const lanes = laneLayout(dayBlocks);
+    for (const b of dayBlocks) {
       const bs = bStart(b), be = bEnd(b);
-      if (bs >= d1 || be <= d0) continue;
       const t = S.tasks[b.task_id];
-      if (t && !visible(t)) continue;
+      const ln = lanes.get(b.id) || { lane: 0, n: 1 };
+      const cl = clashes(b.start_ts, b.end_ts, b.id);
       const p = t && S.projects[t.project_id], c = p ? p.color : "#D97757";
       const top = bs < d0 ? 0 : Math.max(0, ((bs.getHours() * 60 + bs.getMinutes() - DAY_START * 60) / 60) * HOUR_PX);
       const height = Math.min(H - top, Math.max(22, (((be - bs) / 60e3) / 60) * HOUR_PX - 3));
-      const el = h("div", { class: "blk" + (height < 50 ? " compact" : ""), draggable: "true", title: `${t ? t.title : b.title || "Blok"} · ${hm(bs)}–${hm(be)}`,
-        style: { top: top + "px", height: height + "px", background: mix(c, "#FFFFFF", 0.78), color: mix(c, "#000000", 0.45), opacity: be < now ? 0.55 : 1 },
+      const lanePos = ln.n > 1 ? { left: `calc(${(ln.lane * 100) / ln.n}% + 2px)`, right: "auto", width: `calc(${100 / ln.n}% - 4px)` } : {};
+      const el = h("div", { class: "blk" + (height < 50 ? " compact" : "") + (cl.length ? " clash" : ""), draggable: "true",
+        title: `${t ? t.title : b.title || "Blok"} · ${hm(bs)}–${hm(be)}${cl.length ? "\n⚠ " + clashText(cl) : ""}`,
+        style: Object.assign({ top: top + "px", height: height + "px", background: mix(c, "#FFFFFF", 0.78), color: mix(c, "#000000", 0.45), opacity: be < now ? 0.55 : 1 }, lanePos),
         ondragstart: (e) => e.dataTransfer.setData("text/plain", "block:" + b.id),
         onclick: () => { if (UI.justResized) return; if (t) { UI.open = t.id; render(true); } } },
-        height < 50 ? null : h("small", {}, b.ring ? icon("ring") : null, `${hm(bs)}–${hm(be)}`), h("b", {}, height < 50 && b.ring ? icon("ring") : null, t ? t.title : b.title || "Blok waktu"));
+        height < 50 ? null : h("small", {}, b.ring ? icon("ring") : null, `${hm(bs)}–${hm(be)}`), h("b", {}, cl.length ? h("span", { class: "clash-ic", "aria-label": "Bentrok" }, "⚠ ") : null, height < 50 && b.ring ? icon("ring") : null, t ? t.title : b.title || "Blok waktu"));
       if (be > now) el.append(h("div", { class: "blk-resize", title: "Tarik untuk ubah durasi", onmousedown: (e) => startResize(e, b, el) }));
       col.append(el);
     }
@@ -686,6 +732,7 @@ function quickScheduleModal(start) {
   const create = () => {
     const t = title.value.trim(); if (!t) { toast("Isi judul task."); return; }
     const m = 60, pid = projVal || undefined; close();
+    warnClash(start.getTime(), start.getTime() + m * 60e3);
     act(async () => {
       const task = await api("POST", "/v1/tasks", { title: t, status: "todo", project_id: pid, estimate_min: m, position: Date.now() / 1000 });
       await api("POST", "/v1/blocks", { task_id: task.id, start: iso(start), end: iso(new Date(start.getTime() + m * 60e3)), ring: true, ring_lead_min: 10 });
@@ -722,6 +769,7 @@ function startResize(e, b, el) {
     UI.resizing = false; UI.justResized = true; setTimeout(() => { UI.justResized = false; }, 50);
     if (mins === origMin) { render(true); return; }
     b.end_ts = b.start_ts + mins * 60; render(true);
+    warnClash(b.start_ts * 1000, b.end_ts * 1000, b.id);
     act(() => api("PATCH", "/v1/blocks/" + b.id, { end: iso(new Date(bs.getTime() + mins * 60e3)) }));
   };
   document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);
@@ -743,7 +791,8 @@ function todayView() {
       h("div", { class: "tl-time" }, h("b", {}, hm(bStart(b))), h("span", { class: "muted" }, hm(bEnd(b)))),
       h("span", { style: { paddingTop: "5px" } }, dot(p ? p.color : "#D97757")),
       h("div", { style: { flex: 1 } }, h("div", { style: { fontWeight: 600, fontSize: "15px" } }, t ? t.title : b.title || "Blok waktu"),
-        h("div", { class: "muted", style: { fontSize: "12px" } }, [p && p.name, b.ring ? `dering ${hm(ringAt)}` : "tanpa dering"].filter(Boolean).join(" · ")))));
+        h("div", { class: "muted", style: { fontSize: "12px" } }, [p && p.name, b.ring ? `dering ${hm(ringAt)}` : "tanpa dering"].filter(Boolean).join(" · ")),
+        (() => { const cl = bEnd(b) > now ? clashes(b.start_ts, b.end_ts, b.id) : []; return cl.length ? h("div", { class: "clash-note" }, "⚠ " + clashText(cl)) : null; })())));
   }
   if (items.length && !nowShown) rows.push(h("div", { class: "now" }, `Sekarang ${hm(now)}`));
   const dueToday = open.filter((t) => t.due === today), late = open.filter((t) => t.due < today);
