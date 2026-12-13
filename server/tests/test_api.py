@@ -72,6 +72,14 @@ def test_blocks_today_and_sync(c):
     assert s2["tasks"][0]["deleted"] is True and s2["blocks"][0]["deleted"] is True
 
 
+def test_method_override_for_android(c):
+    t = c.post("/v1/tasks", json={"title": "Coba override"}).json()
+    r = c.post(f"/v1/tasks/{t['id']}", json={"status": "doing"}, headers={"X-HTTP-Method-Override": "PATCH"})
+    assert r.status_code == 200 and r.json()["status"] == "doing"
+    r = c.post(f"/v1/tasks/{t['id']}", headers={"X-HTTP-Method-Override": "DELETE"})
+    assert r.status_code == 204 and c.get("/v1/tasks").json() == []
+
+
 def test_client_ids_and_logout(c):
     pid = "11111111-2222-3333-4444-555555555555"
     assert c.post("/v1/projects", json={"id": pid, "name": "Lab"}).json()["id"] == pid

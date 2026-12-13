@@ -17,7 +17,26 @@ from pydantic import BaseModel, Field, field_validator
 
 from . import auth, db
 
-app = FastAPI(title="Pengingat Telepon API", version="0.1.0")
+app = FastAPI(title="Pengingat Telepon API", version="0.1.1")
+
+
+class MethodOverride:
+    """HttpURLConnection di Android tidak bisa PATCH: klien boleh kirim POST +
+    header `X-HTTP-Method-Override: PATCH` (atau DELETE)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["method"] == "POST":
+            for k, v in scope.get("headers", []):
+                if k == b"x-http-method-override" and v.upper() in (b"PATCH", b"DELETE", b"PUT"):
+                    scope = dict(scope, method=v.decode().upper())
+                    break
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(MethodOverride)
 
 HEX = r"^#[0-9A-Fa-f]{6}$"
 
