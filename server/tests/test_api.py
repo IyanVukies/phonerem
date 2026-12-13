@@ -63,7 +63,7 @@ def test_blocks_today_and_sync(c):
     assert len(s0["tasks"]) == 1 and len(s0["blocks"]) == 1
     c.patch(f"/v1/blocks/{b['id']}", json={"start": "2026-12-14T13:30:00+07:00"})
     s1 = c.get("/v1/sync", params={"since": rev}).json()
-    assert [x["id"] for x in s1["blocks"]] == [b["id"]] and s1["tasks"] == []
+    assert [x["id"] for x in s1["blocks"]] == [b["id"]] and len(s1["tasks"]) <= 1  # resize ikut ubah estimate task
     assert c.patch(f"/v1/blocks/{b['id']}", json={"end": "2026-12-14T13:00:00+07:00"}).status_code == 422
 
     # Hapus task: bloknya ikut terhapus dan muncul di sync sebagai deleted
@@ -129,3 +129,21 @@ def test_cors_for_desktop_app(c):
     assert r.status_code == 200 and r.headers["access-control-allow-origin"] == "http://tauri.localhost"
     r = c.get("/v1/me", headers={"Origin": "https://evil.example"})
     assert "access-control-allow-origin" not in r.headers
+
+
+def test_duration_two_way(c):
+    t = c.post("/v1/tasks", json={"title": "Durasi"}).json()
+    # membuat blok mengisi estimate_min yang kosong
+    b = c.post("/v1/blocks", json={"task_id": t["id"], "start": "2099-01-05T09:00:00+07:00",
+                                        "end": "2099-01-05T10:30:00+07:00"}).json()
+    assert c.get("/v1/tasks").json()[0]["estimate_min"] == 90
+    # resize blok -> estimate ikut
+    c.patch(f"/v1/blocks/{b['id']}", json={"end": "2099-01-05T11:00:00+07:00"})
+    assert [x for x in c.get("/v1/tasks").json() if x["id"] == t["id"]][0]["estimate_min"] == 120
+    # geser tanpa ubah durasi -> estimate tetap
+    c.patch(f"/v1/blocks/{b['id']}", json={"start": "2099-01-05T13:00:00+07:00", "end": "2099-01-05T15:00:00+07:00"})
+    # ketik estimate -> blok ikut
+    c.patch(f"/v1/tasks/{t['id']}", json={"estimate_min": 45})
+    blk = c.get("/v1/blocks?from=2099-01-01T00:00:00%2B07:00&to=2099-01-10T00:00:00%2B07:00").json()[0]
+    assert blk["end"] == "2099-01-05T13:45:00+07:00"
+    assert blk["end_ts"] - blk["start_ts"] == 45 * 60

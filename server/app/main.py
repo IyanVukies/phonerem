@@ -13,6 +13,7 @@ from enum import Enum
 from typing import Any, Literal
 
 import os
+import time
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,7 +21,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from . import auth, db
 
-app = FastAPI(title="Pengingat Telepon API", version="0.2.1")
+app = FastAPI(title="Pengingat Telepon API", version="0.3.0")
 
 
 class MethodOverride:
@@ -347,9 +348,37 @@ def create_task(body: TaskIn, user=Depends(auth.current_user)):
     return _insert("tasks", _task_values(body.model_dump()))
 
 
+# Durasi task dan panjang blok terhubung dua arah:
+# - estimate_min diubah  -> semua blok task itu yang belum selesai ikut panjang/pendek
+# - blok di-resize/dibuat -> estimate_min task ikut jadi durasi blok itu
+def _sync_blocks_to_estimate(task_id: str, minutes: int) -> None:
+    now = int(time.time())
+    rows = db.get_con().execute(
+        "SELECT id, start FROM blocks WHERE task_id = ? AND deleted = 0 AND end_ts > ?", (task_id, now)).fetchall()
+    for r in rows:
+        start = _parse_dt(r["start"])
+        end = start + timedelta(minutes=minutes)
+        cur = _get("blocks", r["id"])
+        if cur["end_ts"] != int(end.timestamp()):
+            _update("blocks", r["id"], {"end": end.isoformat(timespec="seconds"), "end_ts": int(end.timestamp())})
+
+
+def _sync_estimate_to_block(block: dict) -> None:
+    if not block.get("task_id"):
+        return
+    minutes = max(1, round((block["end_ts"] - block["start_ts"]) / 60))
+    task = _get("tasks", block["task_id"])
+    if task.get("estimate_min") != minutes:
+        _update("tasks", block["task_id"], {"estimate_min": minutes})
+
+
 @app.patch("/v1/tasks/{id_}")
 def update_task(id_: str, body: TaskPatch, user=Depends(auth.current_user)):
-    return _update("tasks", id_, _task_values(body.model_dump(exclude_unset=True)))
+    changes = _task_values(body.model_dump(exclude_unset=True))
+    res = _update("tasks", id_, changes)
+    if changes.get("estimate_min"):
+        _sync_blocks_to_estimate(id_, int(changes["estimate_min"]))
+    return res
 
 
 @app.delete("/v1/tasks/{id_}", status_code=204)
@@ -406,7 +435,9 @@ def create_block(body: BlockIn, user=Depends(auth.current_user)):
     if not data.get("task_id") and not data.get("title"):
         raise HTTPException(422, "blok butuh task_id atau title")
     _check_block_order(data["start_ts"], data["end_ts"])
-    return _insert("blocks", data)
+    res = _insert("blocks", data)
+    _sync_estimate_to_block(res)
+    return res
 
 
 @app.patch("/v1/blocks/{id_}")
@@ -414,7 +445,10 @@ def update_block(id_: str, body: BlockPatch, user=Depends(auth.current_user)):
     cur = _get("blocks", id_)
     data = _block_values(body.model_dump(exclude_unset=True))
     _check_block_order(data.get("start_ts", cur["start_ts"]), data.get("end_ts", cur["end_ts"]))
-    return _update("blocks", id_, data)
+    res = _update("blocks", id_, data)
+    if res["end_ts"] - res["start_ts"] != cur["end_ts"] - cur["start_ts"]:
+        _sync_estimate_to_block(res)
+    return res
 
 
 @app.delete("/v1/blocks/{id_}", status_code=204)

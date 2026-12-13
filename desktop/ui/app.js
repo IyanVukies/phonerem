@@ -292,6 +292,7 @@ function drawer(t) {
   const subs = subsOf(t.id);
   const nowish = Date.now() - 24 * 3600e3;
   const blocks = blocksOf(t.id).filter((b) => b.end_ts * 1000 > nowish);
+  const upcoming = blocks.filter((b) => b.end_ts * 1000 > Date.now());
 
   const next = new Date(); next.setMinutes(0, 0, 0); next.setHours(next.getHours() + 1);
   const dateIn = h("input", { class: "input", value: dmy(next), placeholder: "dd/mm/yyyy", inputmode: "numeric", "aria-label": "Tanggal (dd/mm/yyyy)" });
@@ -321,7 +322,7 @@ function drawer(t) {
         h("option", { value: "" }, "—"),
         [1, 2, 3].map((n) => h("option", { value: String(n), selected: t.priority === n ? "selected" : null }, PRIO[n])))),
       field("Deadline", h("input", { class: "input", type: "date", value: t.due || "", onchange: (e) => patch({ due: e.target.value || null }) })),
-      field("Perkiraan durasi (mnt)", h("input", { class: "input", type: "number", min: "1", value: t.estimate_min || "",
+      field("Durasi (mnt) · = panjang blok", h("input", { class: "input", type: "number", min: "1", value: t.estimate_min || "",
         onchange: (e) => patch({ estimate_min: e.target.value ? Number(e.target.value) : null }) }))),
 
     h("section", { class: "sec" },
@@ -339,17 +340,22 @@ function drawer(t) {
         } })),
 
     h("section", { class: "sec" },
-      h("h3", {}, "Jadwal"),
-      h("div", { class: "muted", style: { fontSize: "12px" } }, "Berdering seperti telepon di HP, 10 menit sebelum mulai."),
-      blocks.length ? blocks.map((b) => h("div", { class: "row" },
-        h("span", { class: "grow" }, `${fmtWhen(bStart(b))}–${hm(bEnd(b))}`, h("span", { class: "muted" }, b.ring ? ` · dering ${b.ring_lead_min} mnt sebelum` : " · tanpa dering")),
-        h("button", { class: "x", "aria-label": "Hapus jadwal", onclick: () => act(() => api("DELETE", "/v1/blocks/" + b.id)) }, "✕")))
-        : h("div", { class: "muted" }, "Belum dijadwalkan. Bisa juga tarik task ke Calendar."),
+      h("div", { class: "row", style: { justifyContent: "space-between" } },
+        h("h3", {}, "Jadwal"),
+        upcoming.length ? h("span", { class: "badge ok" }, `✓ Terjadwal · ${upcoming.length} sesi`) : h("span", { class: "badge" }, "Belum dijadwalkan")),
+      blocks.length ? blocks.map((b) => {
+        const past = bEnd(b) <= new Date();
+        return h("div", { class: "sess" + (past ? " past" : "") },
+          h("div", { class: "grow" },
+            h("div", { class: "sess-t" }, `${fmtWhen(bStart(b))}–${hm(bEnd(b))}`),
+            h("div", { class: "sess-s" }, past ? "Sudah lewat"
+              : b.ring ? [icon("ring"), `berdering ${hm(new Date(b.start_ts * 1000 - b.ring_lead_min * 60e3))} di HP & PC`] : "tanpa dering")),
+          h("button", { class: "x", "aria-label": "Hapus jadwal", onclick: () => act(() => api("DELETE", "/v1/blocks/" + b.id)) }, "✕"));
+      }) : h("div", { class: "sess-empty" }, "Isi tanggal dan jam di bawah, atau tarik task ini ke Calendar."),
       h("div", { class: "row", style: { alignItems: "flex-end" } },
-        h("label", { class: "field grow" }, h("span", {}, "Tanggal · dd/mm/yyyy"), dateIn),
+        h("label", { class: "field grow" }, h("span", {}, upcoming.length ? "Tambah sesi · dd/mm/yyyy" : "Tanggal · dd/mm/yyyy"), dateIn),
         h("label", { class: "field", style: { width: "96px" } }, h("span", {}, "Jam · hh:mm"), timeIn),
-        h("button", { class: "btn", onclick: schedule }, "Jadwalkan")),
-      h("div", { class: "muted", style: { fontSize: "12px" } }, `Durasi awal ${t.estimate_min || 60} menit. Ubah dengan menarik tepi bawah blok di Calendar.`)),
+        h("button", { class: upcoming.length ? "btn" : "btn primary", onclick: schedule }, upcoming.length ? "+ Sesi" : "Jadwalkan"))),
 
     field("Catatan", h("textarea", { class: "input", value: t.notes || "", onchange: (e) => patch({ notes: e.target.value }) })),
     h("div", { class: "row", style: { justifyContent: "space-between" } },

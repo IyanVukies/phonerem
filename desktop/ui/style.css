@@ -153,3 +153,12 @@ textarea.input { height: 90px; padding: 8px 10px; resize: vertical; }
 .blk-resize::after { content: ""; position: absolute; left: 50%; bottom: 2px; width: 22px; height: 3px; margin-left: -11px; border-radius: 3px; background: currentColor; opacity: 0; transition: opacity .15s; }
 .blk:hover .blk-resize::after { opacity: .35; }
 .blk-tip { position: absolute; left: 4px; pointer-events: none; white-space: nowrap; font-size: 11px; font-weight: 600; padding: 2px 6px; border-radius: 6px; background: #2B2A27; color: #F5F4ED; z-index: 5; }
+
+.badge { font-size: 12px; padding: 3px 9px; border-radius: 99px; background: var(--soft); color: var(--muted); font-weight: 600; }
+.badge.ok { background: #E4EDDC; color: #3F6A28; }
+.sess { display: flex; align-items: center; gap: 8px; padding: 9px 10px 9px 12px; border-radius: 10px; background: var(--accent-soft); border-left: 4px solid var(--accent); }
+.sess.past { background: var(--soft); border-left-color: #B8B3A4; color: var(--muted); }
+.sess-t { font-weight: 600; }
+.sess-s { font-size: 12px; color: #8E3F22; }
+.sess.past .sess-s { color: var(--muted); }
+.sess-empty { padding: 12px; border-radius: 10px; border: 1px dashed #CFCBBD; color: var(--muted); font-size: 13px; }
