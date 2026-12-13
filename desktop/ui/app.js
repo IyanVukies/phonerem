@@ -5,7 +5,7 @@
 const DEFAULT_SERVER = "https://api.tegariman.my.id";
 const HOUR_PX = 44, DAY_START = 7, DAY_END = 21;
 const COLORS = ["#D97757", "#6A9BCC", "#55803A", "#B5452E", "#8B6CC1", "#C9A227", "#7A776C"];
-const PRIO = { 1: "Tinggi", 2: "Sedang", 3: "Rendah" };
+const PRIO = IMPORTANCE; // dari priority.js (kolom priority = Kepentingan)
 const STATUS = [["todo", "Belum"], ["doing", "Sedang jalan"], ["done", "Selesai"]];
 const HARI = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
 const HARI_L = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
@@ -15,7 +15,7 @@ const TABLES = ["projects", "tasks", "subtasks", "blocks"];
 
 const EMPTY = { server: DEFAULT_SERVER, token: "", user: "", rev: 0, projects: {}, tasks: {}, subtasks: {}, blocks: {} };
 let S = Object.assign({}, EMPTY, safeParse(localStorage.getItem("pengingat")));
-const UI = { view: "projects", project: null, open: null, week: mondayOf(new Date()), lastSync: null,
+const UI = { pmode: localStorage.getItem("pmode") || "board", pa: localStorage.getItem("pa") || "ic", view: "projects", project: null, open: null, week: mondayOf(new Date()), lastSync: null,
   focus: null, pending: false, modalEl: null, confirmDelete: null };
 
 function safeParse(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
@@ -220,7 +220,7 @@ function sidebar() {
     h("div", { class: "brand" }, h("div", { class: "logo" }, icon("bell")), h("span", {}, "Pengingat")),
     nav("today", "Today"), nav("projects", "Projects"), nav("calendar", "Calendar"),
     soon("goals", "Goals"), soon("insights", "Insights"),
-    h("div", { class: "side-h" }, "PROJECT"),
+    h("div", { class: "side-h", title: "Angka = task aktif (Belum + Sedang jalan)" }, "PROJECT", h("span", { style: { float: "right", fontWeight: 400, letterSpacing: 0 } }, "task aktif")),
     proj(null), projects().map(proj),
     h("button", { class: "proj", style: { color: "var(--accent-dk)" }, onclick: newProjectModal }, "+ Project baru"),
     h("div", { class: "side-foot" },
@@ -232,12 +232,16 @@ function sidebar() {
 function projectsView() {
   const p = UI.project && S.projects[UI.project];
   const list = tasks().filter(visible);
+  const mode = (m, label) => h("button", { class: UI.pmode === m ? "on" : "", "aria-pressed": UI.pmode === m ? "true" : "false",
+    onclick: () => { UI.pmode = m; localStorage.setItem("pmode", m); render(true); } }, label);
   return h("div", {},
     h("div", { class: "head" },
       h("h1", {}, p ? p.name : "Projects"),
-      h("button", { class: "btn primary", onclick: () => { UI.focus = "quick-todo"; render(true); } }, "+ Task", h("span", { class: "kbd" }, "Ctrl+N"))),
-    h("p", { class: "sub" }, "Tarik kartu antar kolom untuk ganti status. Klik kartu untuk detail, subtask, dan jadwal."),
-    h("div", { class: "board" }, STATUS.map(([st, label]) => column(st, label, list.filter((t) => t.status === st)))));
+      h("div", { class: "tabs", role: "group", "aria-label": "Tampilan" }, mode("board", "Board"), mode("summary", "Ringkasan")),
+      h("button", { class: "btn primary", onclick: () => { UI.pmode = "board"; UI.focus = "quick-todo"; render(true); } }, "+ Task", h("span", { class: "kbd" }, "Ctrl+N"))),
+    UI.pmode === "summary" ? summaryView(list) : [
+      h("p", { class: "sub" }, "Tarik kartu antar kolom untuk ganti status. Klik kartu untuk detail, subtask, dan jadwal."),
+      h("div", { class: "board" }, STATUS.map(([st, label]) => column(st, label, list.filter((t) => t.status === st))))]);
 }
 
 function column(st, label, items) {
@@ -251,7 +255,7 @@ function column(st, label, items) {
       const t = kind === "task" && S.tasks[id];
       if (t && t.status !== st) { t.status = st; render(true); act(() => api("PATCH", "/v1/tasks/" + id, { status: st })); }
     } },
-    h("div", { class: "col-h" }, h("span", {}, label), h("span", {}, String(items.length))),
+    st === "doing" ? wipHeader(label, items.length) : h("div", { class: "col-h" }, h("span", {}, label), h("span", {}, String(items.length))),
     items.map(card),
     st === "done" ? null : h("input", { class: "quick", id: "quick-" + st, placeholder: `+ Tambah di ${label}`, "aria-label": `Tambah task di ${label}`,
       onkeydown: (e) => {
@@ -260,6 +264,19 @@ function column(st, label, items) {
         act(() => api("POST", "/v1/tasks", { title, status: st, project_id: UI.project || undefined, position: Date.now() / 1000 }));
       } }));
   return col;
+}
+
+function wipLimit() { return Number(localStorage.getItem("wipLimit")) || RULES.WIP_LIMIT_DEFAULT; }
+function wipHeader(label, n) {
+  const lim = wipLimit(), over = n > lim;
+  const count = UI.editWip
+    ? h("input", { class: "wip-in", id: "wip-in", type: "number", min: "1", max: "20", value: String(lim), "aria-label": "Batas WIP",
+        onkeydown: (e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") { UI.editWip = false; render(true); } },
+        onblur: (e) => { const v = Math.round(Number(e.target.value)); if (v >= 1) localStorage.setItem("wipLimit", String(v)); UI.editWip = false; render(true); } })
+    : h("button", { class: "wip" + (over ? " over" : ""), title: "Batas task Sedang jalan (WIP). Klik untuk ubah.",
+        onclick: () => { UI.editWip = true; UI.focus = "wip-in"; render(true); } }, `${n}/${lim}`);
+  return [h("div", { class: "col-h" }, h("span", {}, label), count),
+    over ? h("div", { class: "wip-warn" }, `Lebih dari ${lim} task berjalan, selesaikan satu dulu?`) : null];
 }
 
 function card(t) {
@@ -278,7 +295,8 @@ function card(t) {
 }
 function chips(t, nb) {
   const c = [];
-  if (t.priority) c.push(h("span", { class: "chip p" + t.priority }, PRIO[t.priority]));
+  const imp = Prio.importance(t);
+  if (imp !== 2) c.push(h("span", { class: "chip p" + imp }, imp === 1 ? "⚑ Tinggi" : "Rendah"));
   if (nb) c.push(h("span", { class: "chip when" }, icon("ring"), fmtWhen(bStart(nb))));
   if (t.due) c.push(h("span", { class: "chip" }, "Deadline " + fmtDate(t.due)));
   if (t.estimate_min) c.push(h("span", { class: "chip" }, `${t.estimate_min} mnt`));
@@ -318,13 +336,25 @@ function drawer(t) {
       field("Project", h("select", { class: "input", onchange: (e) => patch({ project_id: e.target.value || null }) },
         h("option", { value: "" }, "Tanpa project"),
         projects().map((p) => h("option", { value: p.id, selected: p.id === t.project_id ? "selected" : null }, p.name)))),
-      field("Prioritas", h("select", { class: "input", onchange: (e) => patch({ priority: e.target.value ? Number(e.target.value) : null }) },
-        h("option", { value: "" }, "—"),
-        [1, 2, 3].map((n) => h("option", { value: String(n), selected: t.priority === n ? "selected" : null }, PRIO[n])))),
-      field("Deadline", h("input", { class: "input", type: "date", value: t.due || "", onchange: (e) => patch({ due: e.target.value || null }) })),
+      field("Deadline · dd/mm/yyyy", h("input", { class: "input", value: t.due ? t.due.split("-").reverse().join("/") : "", placeholder: "dd/mm/yyyy", inputmode: "numeric",
+        onchange: (e) => {
+          const v = e.target.value.trim();
+          if (!v) { patch({ due: null }); return; }
+          const r = parseTyped(v, "00:00");
+          if (r.error) { toast(r.error); e.target.value = t.due ? t.due.split("-").reverse().join("/") : ""; return; }
+          patch({ due: isoDate(r.date) });
+        } })),
       field("Durasi (mnt) · = panjang blok", h("input", { class: "input", type: "number", min: "1", value: t.estimate_min || "",
         onchange: (e) => patch({ estimate_min: e.target.value ? Number(e.target.value) : null }) }))),
 
+    h("div", { class: "field" }, h("span", {}, "Kepentingan"),
+      h("div", { class: "seg3", role: "group", "aria-label": "Kepentingan" },
+        [3, 2, 1].map((n) => h("button", { class: Prio.importance(t) === n ? "on" : "", onclick: () => patch({ priority: n }) }, IMPORTANCE[n])))),
+    h("div", { class: "field" }, h("span", {}, "Complexity · seberapa sulit, bukan seberapa lama"),
+      h("div", { class: "seg3", role: "group", "aria-label": "Complexity" },
+        [1, 2, 3].map((n) => h("button", { class: t.complexity === n ? "on" : "", title: t.complexity === n ? "Klik lagi untuk mengosongkan" : null,
+          onclick: () => patch({ complexity: t.complexity === n ? null : n }) }, COMPLEXITY[n])))),
+    t.status !== "done" ? h("div", { class: "pos" }, "Eisenhower: ", h("b", {}, eisLabel(t)), " · Impact–Complexity: ", h("b", {}, icLabel(t))) : null,
     h("section", { class: "sec" },
       h("h3", {}, "Subtask", subs.length ? h("span", { class: "muted", style: { fontFamily: "var(--sans)", fontSize: "13px" } }, `  ${subs.filter((s) => s.done).length}/${subs.length}`) : null),
       subs.map((s) => h("div", { class: "row" },
@@ -384,6 +414,98 @@ function newProjectModal() {
       h("h2", { style: { fontSize: "22px" } }, "Project baru"), field("Nama", name), field("Warna", sw),
       h("div", { class: "row", style: { justifyContent: "flex-end" } }, h("button", { class: "btn", onclick: close }, "Batal"), h("button", { class: "btn primary", onclick: create }, "Buat"))));
   UI.focus = "proj-name"; render(true);
+}
+
+/* ------------------------------------------------------------------ Ringkasan (alternatif Board) */
+const allBlocks = () => Object.values(S.blocks);
+function icLabel(t) { const q = Prio.icQuadrant(t); return q === "unclassified" ? "Unclassified" : IC_QUADS[q].title; }
+function eisLabel(t) { const q = Prio.eisQuadrant(t, allBlocks()); return q === "nodeadline" ? "Belum ada deadline" : EIS_QUADS[q].title; }
+
+function setDue(t, d) { t.due = isoDate(d); act(() => api("PATCH", "/v1/tasks/" + t.id, { due: t.due })); }
+function endOfWeek() { const d = new Date(); const n = (7 - d.getDay()) % 7 || 7; return addDays(d, n); }
+
+function summaryView(list) {
+  const now = new Date(), blocks = allBlocks();
+  const open = list.filter((t) => t.status !== "done");
+  const pr = Prio.progress(list);
+  const doing = list.filter((t) => t.status === "doing").length, lim = wipLimit();
+  const stat = (label, val, sub, cls) => h("div", { class: "stat" }, h("span", { class: "muted" }, label), h("b", { class: cls || "" }, String(val)), sub ? h("span", { class: "muted" }, sub) : null);
+
+  const withDue = open.filter((t) => t.due).sort(Prio.byDue);
+  const late = withDue.filter((t) => Prio.daysLeft(t, now) < 0);
+  const soon = withDue.filter((t) => { const d = Prio.daysLeft(t, now); return d >= 0 && d <= 7; });
+  const dlRow = (t, red) => h("button", { class: "dl-row", onclick: () => { UI.open = t.id; render(true); } },
+    dot(S.projects[t.project_id]?.color || "#B8B3A4"), h("span", { class: "grow" }, t.title),
+    h("span", { class: red ? "red" : "muted" }, fmtDate(t.due)));
+
+  return [
+    h("div", { class: "stats" },
+      stat("Total task", pr.total, UI.project ? "project ini" : "semua project"),
+      stat("Belum", list.filter((t) => t.status === "todo").length),
+      stat("Sedang jalan", doing, `batas WIP ${lim}`, doing > lim ? "warn" : "accent"),
+      stat("Selesai", pr.done),
+      h("div", { class: "stat prog-card" },
+        h("div", { class: "row", style: { justifyContent: "space-between" } }, h("b", { style: { fontSize: "13px", fontFamily: "var(--sans)" } }, "Progress"), h("span", { class: "muted" }, `${pr.done} dari ${pr.total} task selesai`)),
+        h("div", { class: "pbar" }, h("i", { style: { width: pr.pct + "%" } })),
+        h("b", {}, pr.pct + "%"),
+        h("span", { class: "muted", style: { fontSize: "11px" } }, "dihitung per task; subtask tidak ikut dihitung"))),
+    h("div", { class: "sum-wrap" },
+      h("div", { class: "sum-left" },
+        h("section", { class: "panel" },
+          h("div", { class: "panel-h" }, h("h3", { class: "red" }, "Lewat deadline"), h("span", { class: "muted" }, String(late.length))),
+          late.length ? late.map((t) => dlRow(t, true)) : h("div", { class: "muted small" }, "Tidak ada. Mantap.")),
+        h("section", { class: "panel" },
+          h("div", { class: "panel-h" }, h("h3", {}, "Deadline 7 hari"), h("span", { class: "muted" }, String(soon.length))),
+          soon.length ? soon.map((t) => dlRow(t, false)) : h("div", { class: "muted small" }, "Tidak ada deadline 7 hari ke depan.")),
+        h("div", { class: "muted small", style: { padding: "0 4px" } }, `Semua angka mengikuti filter project di sidebar.${UI.project ? "" : ' Pilih satu project untuk ringkasan khusus project itu.'}`)),
+      h("div", { class: "grow", style: { minWidth: 0 } }, priorityAnalysis(open, blocks, now)))];
+}
+
+function priorityAnalysis(open, blocks, now) {
+  const tab = (k, label) => h("button", { class: UI.pa === k ? "on" : "", "aria-pressed": UI.pa === k ? "true" : "false",
+    onclick: () => { UI.pa = k; localStorage.setItem("pa", k); render(true); } }, label);
+  const openTask = (t) => () => { UI.open = t.id; render(true); };
+  const prow = (t, meta, metaCls) => h("button", { class: "prow", onclick: openTask(t) },
+    dot(S.projects[t.project_id]?.color || "#B8B3A4"), h("span", { class: "n" }, t.title), meta ? h("span", { class: "w " + (metaCls || "") }, meta) : null);
+  const impMeta = (t) => { const i = Prio.importance(t); return [IMPORTANCE[i], i === 1 ? "red" : ""]; };
+  const quad = (q, items, metaFn) => h("div", { class: "quad", style: { background: q.bg } },
+    h("div", { class: "quad-h" }, h("b", {}, q.title), h("span", { class: "muted" }, [q.sub, String(items.length)].filter(Boolean).join(" · "))),
+    items.map((t) => { const [m, c] = metaFn(t); return prow(t, m, c); }));
+  const grid = (cols, rowsLbl, cells) => h("div", { class: "qgrid" },
+    h("div"), h("div", { class: "ax" }, cols[0]), h("div", { class: "ax" }, cols[1]),
+    h("div", { class: "ax v" }, rowsLbl[0]), cells[0], cells[1],
+    h("div", { class: "ax v" }, rowsLbl[1]), cells[2], cells[3]);
+
+  let body;
+  if (UI.pa === "ic") {
+    const by = (k) => open.filter((t) => Prio.icQuadrant(t) === k).sort(Prio.byImportanceThenDue);
+    const un = by("unclassified");
+    body = [
+      h("div", { class: "muted small" }, "Kepentingan × tingkat kesulitan (bukan durasi). Penting = Tinggi/Normal · Kompleks = Sedang/Berat · urut: kepentingan, lalu deadline. Task selesai tidak ditampilkan."),
+      grid(["Ringan", "Sedang · Berat"], ["Tinggi · Normal", "Rendah"],
+        ["quick", "major", "fill", "low"].map((k) => quad(IC_QUADS[k], by(k), impMeta))),
+      un.length ? h("div", { class: "strip" },
+        h("div", { class: "strip-h" }, h("b", {}, `Unclassified · ${un.length}`), h("span", { class: "muted" }, "Complexity belum diisi — klik task untuk mengisi")),
+        un.map((t) => prow(t, "isi Complexity ▸", "muted"))) : null];
+  } else {
+    const by = (k) => open.filter((t) => Prio.eisQuadrant(t, blocks, now) === k).sort(Prio.byDue);
+    const urgMeta = (t) => [Prio.dueText(t, blocks, now), Prio.isUrgent(t, blocks, now) ? "red" : ""];
+    const nd = by("nodeadline").sort(Prio.byImportanceThenDue);
+    const chip = (label, d, t) => h("button", { class: "chip-btn", title: `Deadline ${fmtDate(isoDate(d))} (bukan jadwal)`, onclick: () => setDue(t, d) }, label);
+    body = [
+      h("div", { class: "muted small" }, `Kepentingan × urgency otomatis. Mendesak = deadline lewat, atau sisa hari ≤ ${RULES.URGENT_BUFFER_DAYS} + sisa durasi ÷ ${RULES.WORK_HOURS_PER_DAY} jam · urut: deadline terdekat. Kategori hanya saran.`),
+      grid(["Mendesak", "Tidak mendesak"], ["Penting", "Tidak penting"],
+        ["do", "schedule", "minimize", "review"].map((k) => quad(EIS_QUADS[k], by(k), urgMeta))),
+      nd.length ? h("div", { class: "strip" },
+        h("div", { class: "strip-h" }, h("b", {}, `Belum ada deadline · ${nd.length}`), h("span", { class: "muted" }, "tidak dianggap tidak mendesak; tetapkan deadline untuk mengklasifikasikan")),
+        nd.map((t) => h("div", { class: "row" }, h("div", { class: "grow", style: { minWidth: 0 } }, prow(t, IMPORTANCE[Prio.importance(t)], "muted")),
+          h("span", { class: "muted small", style: { whiteSpace: "nowrap" } }, "⚑ Tetapkan deadline:"),
+          chip("Hari ini", new Date(), t), chip("Besok", addDays(new Date(), 1), t), chip("Minggu ini", endOfWeek(), t)))) : null];
+  }
+  return h("section", { class: "panel pa" },
+    h("div", { class: "row" }, h("h2", { class: "grow" }, "Priority Analysis"),
+      h("div", { class: "tabs", role: "group", "aria-label": "Jenis matrix" }, tab("ic", "Impact–Complexity"), tab("eis", "Eisenhower"))),
+    body);
 }
 
 /* ------------------------------------------------------------------ Calendar (minggu) */

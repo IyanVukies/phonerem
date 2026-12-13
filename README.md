@@ -77,3 +77,8 @@ Tauri v2 + HTML/CSS/JS biasa (`desktop/ui`). Isinya: **Today**, **Projects** (bo
 - Installer: tab **Actions → Desktop Windows →** artifact `Pengingat-Windows-Installer` (`Pengingat_x.y.z_x64-setup.exe`).
 - Login memakai akun server yang sama dengan HP. Server minimal **0.2.1** (CORS).
 - Coba di browser tanpa build: `cd desktop/ui && python -m http.server 5500`, lalu jalankan server dengan `PHONEREM_CORS=http://localhost:5500`.
+
+### Prioritas (enhancement tahap 2)
+- **Kepentingan** (kolom `priority`: 1 Tinggi, 2 Normal, 3 Rendah; default Normal) dan **Complexity** (1 Ringan, 2 Sedang, 3 Berat; boleh kosong).
+- Aturan ada di satu file: `desktop/ui/priority.js` (konstanta `RULES`). Tes: `node desktop/tests/priority.test.js desktop/ui/priority.js`.
+- Projects → **Ringkasan**: angka, progress per task, deadline, Impact–Complexity, dan Eisenhower otomatis. WIP limit di kolom Sedang jalan (klik angkanya untuk ubah).

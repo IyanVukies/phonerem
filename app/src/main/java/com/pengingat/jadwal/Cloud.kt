@@ -25,7 +25,8 @@ object Cloud {
     data class Task(
         val id: String, val projectId: String?, val title: String, val notes: String, val status: String,
         val due: String?, val estimateMin: Int?, val position: Double, val createdAt: Long,
-        val priority: Int?,
+        val priority: Int?,      // Kepentingan: 1 Tinggi, 2 Normal, 3 Rendah (kosong = Normal)
+        val complexity: Int?,    // Tingkat kesulitan: 1 Ringan, 2 Sedang, 3 Berat (kosong = belum diklasifikasi)
     )
     data class Subtask(val id: String, val taskId: String, val title: String, val done: Boolean, val position: Double, val createdAt: Long)
     data class Block(
@@ -175,6 +176,7 @@ object Cloud {
                 it.optString("status", "todo"), it.str("due"), if (it.isNull("estimate_min")) null else it.optInt("estimate_min"),
                 it.optDouble("position", 0.0), it.optLong("created_at"),
                 if (it.isNull("priority")) null else it.optInt("priority").takeIf { p -> p in 1..3 },
+                if (it.isNull("complexity")) null else it.optInt("complexity").takeIf { c -> c in 1..3 },
             )
         }.sortedWith(compareBy({ it.position }, { it.createdAt })).toList()
     }

@@ -89,6 +89,8 @@ def _migrate(con: sqlite3.Connection) -> None:
     cols = {r[1] for r in con.execute("PRAGMA table_info(tasks)")}
     if "priority" not in cols:
         con.execute("ALTER TABLE tasks ADD COLUMN priority INTEGER")
+    if "complexity" not in cols:
+        con.execute("ALTER TABLE tasks ADD COLUMN complexity INTEGER")
 
 
 def reset_for_tests(path: str) -> None:

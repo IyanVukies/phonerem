@@ -350,7 +350,8 @@ class HomeActivity : Activity() {
         content.addView(card)
     }
 
-    private val PRIO = mapOf(1 to "Tinggi", 2 to "Sedang", 3 to "Rendah")
+    private val PRIO = mapOf(1 to "Tinggi", 2 to "Normal", 3 to "Rendah")
+    private val COMPLEXITY = mapOf(1 to "Ringan", 2 to "Sedang", 3 to "Berat")
     private fun prioColor(p: Int) = when (p) { 1 -> 0xFFA33A22.toInt(); 2 -> 0xFF7A5C12.toInt(); else -> 0xFF3F6A28.toInt() }
 
     private fun taskRow(t: Cloud.Task, projects: Map<String, Cloud.Project>): View {
@@ -375,7 +376,7 @@ class HomeActivity : Activity() {
             if (t.status == "done") paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
         })
         val sub = SpannableStringBuilder()
-        t.priority?.let { pr ->
+        t.priority?.takeIf { it != 2 }?.let { pr ->
             val s = sub.length
             sub.append("⚑ ${PRIO[pr]}")
             sub.setSpan(ForegroundColorSpan(prioColor(pr)), s, sub.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -433,17 +434,29 @@ class HomeActivity : Activity() {
         }
         box.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(projRow) })
 
-        // Prioritas
-        var priority = t.priority
-        box.addView(Ui.text(this, "Prioritas", 13f, C.MUTED).apply { setPadding(0, Ui.dp(this@HomeActivity, 10), 0, 0) })
+        // Kepentingan (kolom priority; kosong dianggap Normal)
+        var priority: Int = t.priority ?: 2
+        box.addView(Ui.text(this, "Kepentingan", 13f, C.MUTED).apply { setPadding(0, Ui.dp(this@HomeActivity, 10), 0, 0) })
         val prioRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val prioChips = mutableListOf<Pair<Int?, TextView>>()
+        val prioChips = mutableListOf<Pair<Int, TextView>>()
         fun paintPrio() = prioChips.forEach { (v, c) -> styleChip(c, v == priority) }
-        listOf<Int?>(null, 1, 2, 3).forEach { v ->
-            val c = chip(v?.let { PRIO[it]!! } ?: "—", v?.let { prioColor(it) }, v == priority) { priority = v; paintPrio() }
+        listOf(3, 2, 1).forEach { v ->
+            val c = chip(PRIO[v]!!, null, v == priority) { priority = v; paintPrio() }
             prioChips += v to c; prioRow.addView(c)
         }
         box.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(prioRow) })
+
+        // Complexity: tingkat kesulitan, bukan durasi. Ketuk lagi untuk mengosongkan.
+        var complexity = t.complexity
+        box.addView(Ui.text(this, "Complexity · seberapa sulit, bukan seberapa lama", 13f, C.MUTED).apply { setPadding(0, Ui.dp(this@HomeActivity, 10), 0, 0) })
+        val cxRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val cxChips = mutableListOf<Pair<Int, TextView>>()
+        fun paintCx() = cxChips.forEach { (v, c) -> styleChip(c, v == complexity) }
+        listOf(1, 2, 3).forEach { v ->
+            val c = chip(COMPLEXITY[v]!!, null, v == complexity) { complexity = if (complexity == v) null else v; paintCx() }
+            cxChips += v to c; cxRow.addView(c)
+        }
+        box.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(cxRow) })
 
         // Subtask (langsung tersimpan)
         val subHead = Ui.text(this, "Subtask", 13f, C.MUTED).apply { setPadding(0, Ui.dp(this@HomeActivity, 12), 0, 0) }
@@ -547,7 +560,8 @@ class HomeActivity : Activity() {
                 val newTitle = title.text.toString().trim()
                 if (newTitle.isNotEmpty() && newTitle != t.title) ch.put("title", newTitle)
                 if (status != t.status) ch.put("status", status)
-                if (priority != t.priority) ch.put("priority", priority ?: JSONObject.NULL)
+                if (priority != (t.priority ?: 2)) ch.put("priority", priority)
+                if (complexity != t.complexity) ch.put("complexity", complexity ?: JSONObject.NULL)
                 if (project != t.projectId) ch.put("project_id", project ?: JSONObject.NULL)
                 if (due != t.due) ch.put("due", due ?: JSONObject.NULL)
                 val e = est.text.toString().toIntOrNull()

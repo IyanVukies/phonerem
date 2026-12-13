@@ -147,3 +147,12 @@ def test_duration_two_way(c):
     blk = c.get("/v1/blocks?from=2099-01-01T00:00:00%2B07:00&to=2099-01-10T00:00:00%2B07:00").json()[0]
     assert blk["end"] == "2099-01-05T13:45:00+07:00"
     assert blk["end_ts"] - blk["start_ts"] == 45 * 60
+
+
+def test_importance_default_and_complexity(c):
+    t = c.post("/v1/tasks", json={"title": "Baru"}).json()
+    assert t["priority"] == 2 and t["complexity"] is None
+    t = c.patch(f"/v1/tasks/{t['id']}", json={"complexity": 3, "priority": 1}).json()
+    assert t["complexity"] == 3 and t["priority"] == 1
+    assert c.patch(f"/v1/tasks/{t['id']}", json={"complexity": 4}).status_code == 422
+    assert c.patch(f"/v1/tasks/{t['id']}", json={"complexity": None}).json()["complexity"] is None
