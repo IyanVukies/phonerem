@@ -72,6 +72,18 @@ class Prefs(ctx: Context) {
         }
         set(v) = sp.edit().putString("snoozes", JSONArray(v.map { it.toJson() }).toString()).apply()
 
+    var serverUrl: String
+        get() = sp.getString("server", "https://api.tegariman.my.id") ?: "https://api.tegariman.my.id"
+        set(v) = sp.edit().putString("server", v).apply()
+
+    var token: String
+        get() = sp.getString("token", "") ?: ""
+        set(v) = sp.edit().putString("token", v).apply()
+
+    var username: String
+        get() = sp.getString("username", "") ?: ""
+        set(v) = sp.edit().putString("username", v).apply()
+
     var nextInfo: String
         get() = sp.getString("nextInfo", "-") ?: "-"
         set(v) = sp.edit().putString("nextInfo", v).apply()

@@ -83,6 +83,17 @@ class MainActivity : Activity() {
             addView(nextText)
         })
 
+        // 0. Akun server
+        if (Cloud.loggedIn(this)) root.addView(Ui.card(this).apply {
+            addView(Ui.title(this@MainActivity, "Akun server"))
+            addView(Ui.text(this@MainActivity, "${prefs.username} · ${prefs.serverUrl.removePrefix("https://")}", 14f, grey))
+            addView(Ui.button(this@MainActivity, "Keluar dari server", Ui.Style.GHOST) {
+                Cloud.async({ Cloud.logout(this@MainActivity); Scheduler.reschedule(this@MainActivity) }) {
+                    runOnUiThread { toast("Sudah keluar"); recreate() }
+                }
+            })
+        })
+
         // 1. Checklist izin
         statusBox = Ui.card(this)
         root.addView(statusBox)

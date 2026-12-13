@@ -53,6 +53,15 @@ Mode gelap otomatis mengikuti tema HP. Hitung mundur diperbarui tiap menit saat 
 - *Berdering*: layar penuh (seperti sebelumnya).
 - *Tidak dijawab*: notifikasi dengan tombol *Sudah tahu* dan *Bunyikan lagi N mnt*.
 
+## Task & jadwal (v2.0)
+Aplikasi terhubung ke server pribadi (`server/`, di `https://api.tegariman.my.id`).
+- **Hari ini**: timeline gabungan rapat Google Calendar + blok task, garis "Sekarang", deadline hari ini & yang terlambat.
+- **Task**: chip project (warna), tambah task cepat, centang selesai, kelompok Sedang jalan / Belum / Selesai.
+- Ketuk task → ubah judul, status, project, deadline, estimasi, dan **Jadwalkan** ke jam tertentu.
+- Blok jadwal otomatis **berdering seperti telepon** (N menit sebelum, ikut pengaturan) dan tampil di widget & lock screen.
+- Sinkron saat aplikasi dibuka, setelah tiap perubahan, dan tiap 15 menit di background. Dering tetap jalan tanpa internet.
+- Pengaturan lama pindah ke tombol **Pengaturan** (ada juga kartu Akun server untuk keluar).
+
 ## Build
 - Lokal: `./gradlew assembleRelease` (butuh JDK 17+ dan Android SDK 35).
 - GitHub: push repo ini, lalu buka tab **Actions** → unduh artifact `PengingatTelepon-apk`.

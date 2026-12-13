@@ -46,7 +46,12 @@ object Surfaces {
     private fun hm(t: Long) = Scheduler.fmt("HH.mm", t)
 
     private fun openMain(ctx: Context): PendingIntent = PendingIntent.getActivity(
-        ctx, 3, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        ctx, 3, Intent(ctx, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    private fun openSettings(ctx: Context): PendingIntent = PendingIntent.getActivity(
+        ctx, 5, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
@@ -245,7 +250,7 @@ object Surfaces {
         if (st.warn) {
             return RemoteViews(pkg, R.layout.widget_warn).apply {
                 setTextViewText(R.id.tv_body, Html.fromHtml(warnHtml(st), Html.FROM_HTML_MODE_LEGACY))
-                setOnClickPendingIntent(R.id.btn_fix, openMain(ctx))
+                setOnClickPendingIntent(R.id.btn_fix, openSettings(ctx))
                 setOnClickPendingIntent(R.id.w_root, openMain(ctx))
             }
         }
@@ -281,7 +286,7 @@ object Surfaces {
         }
         if (st.warn) return RemoteViews(pkg, R.layout.widget_s_warn).apply {
             setTextViewText(R.id.tv_body, warnShort(st))
-            setOnClickPendingIntent(R.id.btn_fix, openMain(ctx))
+            setOnClickPendingIntent(R.id.btn_fix, openSettings(ctx))
             setOnClickPendingIntent(R.id.w_root, openMain(ctx))
         }
         val next = st.next

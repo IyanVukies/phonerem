@@ -1,0 +1,223 @@
+package com.pengingat.jadwal
+
+import android.content.Context
+import android.os.Build
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.concurrent.Executors
+
+/**
+ * Koneksi ke server (api.tegariman.my.id) + salinan lokal datanya.
+ * Model "online dulu": setiap perubahan dikirim ke server, lalu disinkron balik.
+ * Salinan lokal dipakai untuk tampilan dan untuk menjadwalkan dering tanpa internet.
+ */
+object Cloud {
+    class ApiError(val code: Int, msg: String) : Exception(msg)
+
+    data class Project(val id: String, val name: String, val color: String, val position: Double)
+    data class Task(
+        val id: String, val projectId: String?, val title: String, val notes: String, val status: String,
+        val due: String?, val estimateMin: Int?, val position: Double, val createdAt: Long,
+    )
+    data class Block(
+        val id: String, val taskId: String?, val title: String?, val start: String, val end: String,
+        val startTs: Long, val endTs: Long, val ring: Boolean, val ringLeadMin: Int,
+    )
+
+    private val io = Executors.newSingleThreadExecutor()
+    private val lock = Any()
+
+    // ------------------------------------------------------------------ akun
+
+    fun loggedIn(ctx: Context) = Prefs(ctx).token.isNotBlank()
+
+    fun login(ctx: Context, server: String, username: String, password: String) {
+        val p = Prefs(ctx)
+        p.serverUrl = server.trim().trimEnd('/')
+        val device = "Android ${Build.MANUFACTURER} ${Build.MODEL}".take(60)
+        val res = request(ctx, "POST", "/v1/auth/login",
+            JSONObject().put("username", username.trim()).put("password", password).put("device", device), auth = false) as JSONObject
+        p.token = res.getString("token")
+        p.username = username.trim()
+        clearCache(ctx)
+    }
+
+    fun logout(ctx: Context) {
+        try { request(ctx, "POST", "/v1/auth/logout") } catch (_: Exception) { }
+        Prefs(ctx).token = ""
+        clearCache(ctx)
+    }
+
+    // ------------------------------------------------------------------ HTTP
+
+    /** Kirim permintaan; hasilnya JSONObject, JSONArray, atau null (204). */
+    fun request(ctx: Context, method: String, path: String, body: JSONObject? = null, auth: Boolean = true): Any? {
+        val p = Prefs(ctx)
+        val url = URL(p.serverUrl.trimEnd('/') + path)
+        val con = url.openConnection() as HttpURLConnection
+        try {
+            con.connectTimeout = 10_000
+            con.readTimeout = 15_000
+            // HttpURLConnection tidak mendukung PATCH: pakai POST + header override.
+            if (method == "PATCH" || method == "DELETE") {
+                con.requestMethod = "POST"
+                con.setRequestProperty("X-HTTP-Method-Override", method)
+            } else con.requestMethod = method
+            con.setRequestProperty("Accept", "application/json")
+            if (auth) con.setRequestProperty("Authorization", "Bearer ${p.token}")
+            if (body != null || con.requestMethod == "POST") {
+                con.doOutput = true
+                con.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                con.outputStream.use { it.write((body ?: JSONObject()).toString().toByteArray()) }
+            }
+            val code = con.responseCode
+            val text = (if (code >= 400) con.errorStream else con.inputStream)?.bufferedReader()?.use { it.readText() } ?: ""
+            if (code == 401 && auth) {
+                p.token = ""
+                throw ApiError(401, "Sesi berakhir, silakan masuk lagi")
+            }
+            if (code >= 400) {
+                val detail = try { JSONObject(text).opt("detail")?.toString() } catch (_: Exception) { null }
+                throw ApiError(code, detail ?: "Server menjawab $code")
+            }
+            if (text.isBlank()) return null
+            return if (text.trimStart().startsWith("[")) JSONArray(text) else JSONObject(text)
+        } finally {
+            con.disconnect()
+        }
+    }
+
+    /** Jalankan [work] di background, lalu [done] dengan pesan error (null kalau sukses). */
+    fun async(work: () -> Unit, done: (String?) -> Unit) {
+        io.execute {
+            val err = try { work(); null } catch (e: ApiError) { e.message } catch (e: Exception) {
+                "Tidak bisa menghubungi server (${e.javaClass.simpleName})"
+            }
+            done(err)
+        }
+    }
+
+    // ------------------------------------------------------------------ cache lokal
+
+    private fun file(ctx: Context) = File(ctx.filesDir, "cloud.json")
+
+    private fun load(ctx: Context): JSONObject = synchronized(lock) {
+        val f = file(ctx)
+        if (!f.exists()) return JSONObject().put("rev", 0).put("projects", JSONObject()).put("tasks", JSONObject()).put("blocks", JSONObject())
+        try { JSONObject(f.readText()) } catch (_: Exception) {
+            JSONObject().put("rev", 0).put("projects", JSONObject()).put("tasks", JSONObject()).put("blocks", JSONObject())
+        }
+    }
+
+    private fun save(ctx: Context, o: JSONObject) = synchronized(lock) {
+        val tmp = File(ctx.filesDir, "cloud.json.tmp")
+        tmp.writeText(o.toString())
+        tmp.renameTo(file(ctx))
+    }
+
+    fun clearCache(ctx: Context) = synchronized(lock) { file(ctx).delete() }
+
+    /** Ambil perubahan sejak rev terakhir lalu jadwalkan ulang dering. Panggil di background. */
+    fun sync(ctx: Context) {
+        if (!loggedIn(ctx)) return
+        val cache = load(ctx)
+        val res = request(ctx, "GET", "/v1/sync?since=${cache.optLong("rev", 0)}") as JSONObject
+        synchronized(lock) {
+            val cur = load(ctx)
+            for (table in listOf("projects", "tasks", "blocks")) {
+                val map = cur.getJSONObject(table)
+                val rows = res.optJSONArray(table) ?: JSONArray()
+                for (i in 0 until rows.length()) {
+                    val r = rows.getJSONObject(i)
+                    if (r.optBoolean("deleted")) map.remove(r.getString("id")) else map.put(r.getString("id"), r)
+                }
+            }
+            cur.put("rev", res.getLong("rev"))
+            cur.put("syncedAt", System.currentTimeMillis())
+            save(ctx, cur)
+        }
+        Scheduler.reschedule(ctx)
+    }
+
+    fun lastSync(ctx: Context): Long = load(ctx).optLong("syncedAt", 0)
+
+    // ------------------------------------------------------------------ baca
+
+    private fun JSONObject.str(k: String): String? = if (isNull(k)) null else optString(k)
+
+    fun projects(ctx: Context): List<Project> {
+        val m = load(ctx).getJSONObject("projects")
+        return m.keys().asSequence().map { m.getJSONObject(it) }.filter { !it.optBoolean("archived") }.map {
+            Project(it.getString("id"), it.getString("name"), it.optString("color", "#D97757"), it.optDouble("position", 0.0))
+        }.sortedWith(compareBy({ it.position }, { it.name })).toList()
+    }
+
+    fun tasks(ctx: Context): List<Task> {
+        val m = load(ctx).getJSONObject("tasks")
+        return m.keys().asSequence().map { m.getJSONObject(it) }.map {
+            Task(
+                it.getString("id"), it.str("project_id"), it.getString("title"), it.optString("notes"),
+                it.optString("status", "todo"), it.str("due"), if (it.isNull("estimate_min")) null else it.optInt("estimate_min"),
+                it.optDouble("position", 0.0), it.optLong("created_at"),
+            )
+        }.sortedWith(compareBy({ it.position }, { it.createdAt })).toList()
+    }
+
+    fun blocks(ctx: Context): List<Block> {
+        val m = load(ctx).getJSONObject("blocks")
+        return m.keys().asSequence().map { m.getJSONObject(it) }.map {
+            Block(
+                it.getString("id"), it.str("task_id"), it.str("title"), it.getString("start"), it.getString("end"),
+                it.getLong("start_ts"), it.getLong("end_ts"), it.optBoolean("ring", true), it.optInt("ring_lead_min", 10),
+            )
+        }.sortedBy { it.startTs }.toList()
+    }
+
+    // ------------------------------------------------------------------ tulis (lalu sinkron)
+
+    fun createProject(ctx: Context, name: String, color: String) {
+        request(ctx, "POST", "/v1/projects", JSONObject().put("name", name).put("color", color).put("position", System.currentTimeMillis() / 1000.0))
+        sync(ctx)
+    }
+
+    fun createTask(ctx: Context, title: String, projectId: String?) {
+        val body = JSONObject().put("title", title).put("position", System.currentTimeMillis() / 1000.0)
+        if (projectId != null) body.put("project_id", projectId)
+        request(ctx, "POST", "/v1/tasks", body)
+        sync(ctx)
+    }
+
+    fun updateTask(ctx: Context, id: String, changes: JSONObject) {
+        request(ctx, "PATCH", "/v1/tasks/$id", changes)
+        sync(ctx)
+    }
+
+    fun deleteTask(ctx: Context, id: String) {
+        request(ctx, "DELETE", "/v1/tasks/$id")
+        sync(ctx)
+    }
+
+    fun createBlock(ctx: Context, taskId: String, startMs: Long, durationMin: Int, leadMin: Int) {
+        val body = JSONObject().put("task_id", taskId).put("start", iso(startMs)).put("end", iso(startMs + durationMin * 60_000L))
+            .put("ring", true).put("ring_lead_min", leadMin)
+        request(ctx, "POST", "/v1/blocks", body)
+        sync(ctx)
+    }
+
+    fun deleteBlock(ctx: Context, id: String) {
+        request(ctx, "DELETE", "/v1/blocks/$id")
+        sync(ctx)
+    }
+
+    /** Waktu ISO 8601 dengan zona waktu HP, mis. 2026-12-14T13:00:00+07:00. */
+    fun iso(ms: Long): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).apply {
+        timeZone = TimeZone.getDefault()
+    }.format(Date(ms))
+}

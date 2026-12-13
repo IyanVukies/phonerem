@@ -34,7 +34,9 @@ object Scheduler {
         val p = Prefs(ctx)
         val out = mutableListOf<Reminder>()
         out += p.snoozes
-        if (!p.enabled || !CalendarRepo.hasPermission(ctx)) return out.sortedBy { it.triggerAt }
+        if (!p.enabled) return out.sortedBy { it.triggerAt }
+        out += try { blockReminders(ctx, now, p.fired) } catch (_: Exception) { emptyList() }
+        if (!CalendarRepo.hasPermission(ctx)) return out.sortedBy { it.triggerAt }
 
         val leads = p.leads
         val maxLead = leads.max()
@@ -65,6 +67,27 @@ object Scheduler {
             }
         }
         return out.sortedBy { it.triggerAt }
+    }
+
+    /** Blok waktu dari server (task yang dijadwalkan) -> pengingat telepon. */
+    private fun blockReminders(ctx: Context, now: Long, fired: Set<String>): List<Reminder> {
+        if (!Cloud.loggedIn(ctx)) return emptyList()
+        val tasks = Cloud.tasks(ctx).associateBy { it.id }
+        return Cloud.blocks(ctx).mapNotNull { b ->
+            if (!b.ring) return@mapNotNull null
+            val begin = b.startTs * 1000
+            if (begin < now - MIN || begin > now + 3 * DAY) return@mapNotNull null
+            val t = begin - b.ringLeadMin * MIN
+            // Format kunci "<id>|<mulai ms>|<lead>" supaya pembersihan kunci lama tetap bekerja.
+            val key = "blk:${b.id}|$begin|${b.ringLeadMin}"
+            if (t < now - GRACE || key in fired) return@mapNotNull null
+            val task = b.taskId?.let { tasks[it] }
+            if (task?.status == "done") return@mapNotNull null
+            Reminder(
+                key, t, "blk:${b.id}".hashCode().toLong(), begin,
+                task?.title ?: b.title ?: "Blok waktu", "", b.ringLeadMin, end = b.endTs * 1000,
+            )
+        }
     }
 
     /** Dipanggil saat alarm berbunyi: ambil yang sudah jatuh tempo & tandai sudah berbunyi. */
