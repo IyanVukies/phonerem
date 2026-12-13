@@ -1,24 +1,20 @@
-const fs=require('fs'); eval(fs.readFileSync(process.argv[2],'utf8')+';globalThis.Prio=Prio;globalThis.RULES=RULES;');
-const now=new Date(2026,11,13,10,0); const B=[]; const ok=(c,m)=>{if(!c){console.log('FAIL',m);process.exitCode=1}else console.log('ok  ',m)};
-const T=(o)=>Object.assign({id:Math.random()+'',status:'todo',priority:2,complexity:null,due:null,estimate_min:null},o);
-ok(Prio.eisQuadrant(T({due:'2026-12-11'}),B,now)==='do','lewat deadline → Kerjakan');
-ok(Prio.eisQuadrant(T({due:'2026-12-15',priority:1}),B,now)==='do','2 hari lagi → Kerjakan');
-ok(Prio.eisQuadrant(T({due:'2026-12-17',estimate_min:480}),B,now)==='do','4 hari, sisa 8 j → Kerjakan');
-ok(Prio.dueText(T({due:'2026-12-17',estimate_min:480}),B,now)==='4 hari · sisa 8 j','teks alasan 8 j');
-ok(Prio.eisQuadrant(T({due:'2026-12-18',estimate_min:90}),B,now)==='schedule','5 hari, 90 mnt → Jadwalkan');
-ok(Prio.eisQuadrant(T({due:'2026-12-14',priority:3}),B,now)==='minimize','Rendah + besok → Minimalkan');
-ok(Prio.eisQuadrant(T({due:'2026-12-30',priority:3}),B,now)==='review','Rendah + jauh → Tinjau ulang');
-ok(Prio.eisQuadrant(T({}),B,now)==='nodeadline','tanpa deadline → Belum ada deadline');
-ok(Prio.icQuadrant(T({complexity:1,priority:1}))==='quick','Tinggi+Ringan → Quick Wins');
-ok(Prio.icQuadrant(T({complexity:2}))==='major','Normal+Sedang → Major');
-ok(Prio.icQuadrant(T({complexity:1,priority:3}))==='fill','Rendah+Ringan → Fill-ins');
-ok(Prio.icQuadrant(T({complexity:3,priority:3}))==='low','Rendah+Berat → Low Value');
-ok(Prio.icQuadrant(T({priority:1}))==='unclassified','complexity kosong → Unclassified');
-ok(Prio.icQuadrant(T({priority:null,complexity:1}))==='quick','priority null dianggap Normal');
-// sisa durasi dari sesi
-const t=T({id:'x',due:'2026-12-17',estimate_min:60});
-const ts=(h)=>Math.floor(new Date(2026,11,14,h).getTime()/1000);
-const blocks=[{task_id:'x',start_ts:ts(9),end_ts:ts(13)},{task_id:'x',start_ts:ts(14),end_ts:ts(18)}];
-ok(Prio.remainingMin(t,blocks,now.getTime())===480,'sisa durasi = total sesi (8 j), bukan Durasi');
-ok(Prio.isUrgent(t,blocks,now)===true,'→ mendesak');
-ok(Prio.progress([T({status:'done'}),T({}),T({})]).pct===33,'progress 1/3 = 33%');
+// Jalankan: node desktop/tests/priority.test.js
+// Memakai kasus bersama shared/priority_cases.json (dipakai juga oleh tes server Python).
+const fs = require("fs"), path = require("path");
+const root = path.join(__dirname, "..", "..");
+eval(fs.readFileSync(path.join(root, "desktop/ui/priority.js"), "utf8") + ";globalThis.Prio=Prio;globalThis.RULES=RULES;");
+const C = JSON.parse(fs.readFileSync(path.join(root, "shared/priority_cases.json"), "utf8"));
+process.env.TZ = "Asia/Jakarta";
+const now = new Date(C.now_ms);
+let fail = 0;
+const ok = (c, m) => { if (!c) { fail++; console.log("FAIL", m); } else console.log("ok  ", m); };
+for (const k of C.cases) {
+  const t = k.task, e = k.expect;
+  if (e.eis) ok(Prio.eisQuadrant(t, k.blocks, now) === e.eis, `${k.name} [eis=${Prio.eisQuadrant(t, k.blocks, now)}]`);
+  if (e.ic) ok(Prio.icQuadrant(t) === e.ic, `${k.name} [ic=${Prio.icQuadrant(t)}]`);
+  if (e.dueText !== undefined) ok(Prio.dueText(t, k.blocks, now) === e.dueText, `${k.name} [teks="${Prio.dueText(t, k.blocks, now)}"]`);
+  if (e.remainingMin !== undefined) ok(Prio.remainingMin(t, k.blocks, C.now_ms) === e.remainingMin, `${k.name} [sisa=${Prio.remainingMin(t, k.blocks, C.now_ms)}]`);
+}
+const p = Prio.progress(C.progress.statuses.map((s) => ({ status: s })));
+ok(p.pct === C.progress.expect.pct && p.done === C.progress.expect.done, "progress per task");
+process.exitCode = fail ? 1 : 0;

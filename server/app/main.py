@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from . import auth, db
 
-app = FastAPI(title="Pengingat Telepon API", version="0.4.1")
+api = FastAPI(title="Pengingat Telepon API", version="0.5.0")
 
 
 class MethodOverride:
@@ -40,13 +40,13 @@ class MethodOverride:
         await self.app(scope, receive, send)
 
 
-app.add_middleware(MethodOverride)
+api.add_middleware(MethodOverride)
 
 # Aplikasi PC (Tauri) memanggil API dari origin webview-nya sendiri. Login memakai token Bearer,
 # bukan cookie, jadi mengizinkan origin ini tidak membuka celah CSRF.
 _ORIGINS = ["http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"]
 _ORIGINS += [o.strip() for o in os.environ.get("PHONEREM_CORS", "").split(",") if o.strip()]
-app.add_middleware(
+api.add_middleware(
     CORSMiddleware,
     allow_origins=_ORIGINS,
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
@@ -268,12 +268,12 @@ def _check_block_order(start_ts: int, end_ts: int) -> None:
 
 # ------------------------------------------------------------------ endpoint
 
-@app.get("/health")
+@api.get("/health")
 def health():
     return {"ok": True, "rev": db.current_rev()}
 
 
-@app.post("/v1/auth/login")
+@api.post("/v1/auth/login")
 def login(body: LoginIn):
     token = auth.login(body.username, body.password, body.device)
     if token is None:
@@ -281,42 +281,42 @@ def login(body: LoginIn):
     return {"token": token}
 
 
-@app.post("/v1/auth/logout", status_code=204)
+@api.post("/v1/auth/logout", status_code=204)
 def logout(user=Depends(auth.current_user)):
     auth.logout(user["token"])
     return Response(status_code=204)
 
 
-@app.get("/v1/me")
+@api.get("/v1/me")
 def me(user=Depends(auth.current_user)):
     return {"username": user["username"], "device": user["device"]}
 
 
 # --- project
-@app.get("/v1/projects")
+@api.get("/v1/projects")
 def list_projects(include_archived: bool = False, user=Depends(auth.current_user)):
     sql = "SELECT * FROM projects WHERE deleted = 0" + ("" if include_archived else " AND archived = 0")
     return [_row(r) for r in db.get_con().execute(sql + " ORDER BY position, created_at")]
 
 
-@app.post("/v1/projects", status_code=201)
+@api.post("/v1/projects", status_code=201)
 def create_project(body: ProjectIn, user=Depends(auth.current_user)):
     return _insert("projects", body.model_dump())
 
 
-@app.patch("/v1/projects/{id_}")
+@api.patch("/v1/projects/{id_}")
 def update_project(id_: str, body: ProjectPatch, user=Depends(auth.current_user)):
     return _update("projects", id_, body.model_dump(exclude_unset=True))
 
 
-@app.delete("/v1/projects/{id_}", status_code=204)
+@api.delete("/v1/projects/{id_}", status_code=204)
 def delete_project(id_: str, user=Depends(auth.current_user)):
     _soft_delete("projects", id_)
     return Response(status_code=204)
 
 
 # --- task
-@app.get("/v1/tasks")
+@api.get("/v1/tasks")
 def list_tasks(
     project_id: str | None = None,
     status: Status | None = None,
@@ -347,7 +347,7 @@ def _task_values(data: dict) -> dict:
     return data
 
 
-@app.post("/v1/tasks", status_code=201)
+@api.post("/v1/tasks", status_code=201)
 def create_task(body: TaskIn, user=Depends(auth.current_user)):
     return _insert("tasks", _task_values(body.model_dump()))
 
@@ -376,7 +376,7 @@ def _sync_estimate_to_block(block: dict) -> None:
         _update("tasks", block["task_id"], {"estimate_min": minutes})
 
 
-@app.patch("/v1/tasks/{id_}")
+@api.patch("/v1/tasks/{id_}")
 def update_task(id_: str, body: TaskPatch, user=Depends(auth.current_user)):
     changes = _task_values(body.model_dump(exclude_unset=True))
     res = _update("tasks", id_, changes)
@@ -385,14 +385,14 @@ def update_task(id_: str, body: TaskPatch, user=Depends(auth.current_user)):
     return res
 
 
-@app.delete("/v1/tasks/{id_}", status_code=204)
+@api.delete("/v1/tasks/{id_}", status_code=204)
 def delete_task(id_: str, user=Depends(auth.current_user)):
     _soft_delete("tasks", id_)
     return Response(status_code=204)
 
 
 # --- subtask (checklist di dalam task)
-@app.get("/v1/tasks/{task_id}/subtasks")
+@api.get("/v1/tasks/{task_id}/subtasks")
 def list_subtasks(task_id: str, user=Depends(auth.current_user)):
     _get("tasks", task_id)
     rows = db.get_con().execute(
@@ -400,24 +400,24 @@ def list_subtasks(task_id: str, user=Depends(auth.current_user)):
     return [_row(r) for r in rows]
 
 
-@app.post("/v1/tasks/{task_id}/subtasks", status_code=201)
+@api.post("/v1/tasks/{task_id}/subtasks", status_code=201)
 def create_subtask(task_id: str, body: SubtaskIn, user=Depends(auth.current_user)):
     return _insert("subtasks", {**body.model_dump(), "task_id": task_id})
 
 
-@app.patch("/v1/subtasks/{id_}")
+@api.patch("/v1/subtasks/{id_}")
 def update_subtask(id_: str, body: SubtaskPatch, user=Depends(auth.current_user)):
     return _update("subtasks", id_, body.model_dump(exclude_unset=True))
 
 
-@app.delete("/v1/subtasks/{id_}", status_code=204)
+@api.delete("/v1/subtasks/{id_}", status_code=204)
 def delete_subtask(id_: str, user=Depends(auth.current_user)):
     _soft_delete("subtasks", id_)
     return Response(status_code=204)
 
 
 # --- blok waktu
-@app.get("/v1/blocks")
+@api.get("/v1/blocks")
 def list_blocks(
     from_: str = Query(..., alias="from", description="ISO 8601 dengan zona waktu"),
     to: str = Query(..., description="ISO 8601 dengan zona waktu"),
@@ -433,7 +433,7 @@ def list_blocks(
     return [_row(r) for r in rows]
 
 
-@app.post("/v1/blocks", status_code=201)
+@api.post("/v1/blocks", status_code=201)
 def create_block(body: BlockIn, user=Depends(auth.current_user)):
     data = _block_values(body.model_dump())
     if not data.get("task_id") and not data.get("title"):
@@ -444,7 +444,7 @@ def create_block(body: BlockIn, user=Depends(auth.current_user)):
     return res
 
 
-@app.patch("/v1/blocks/{id_}")
+@api.patch("/v1/blocks/{id_}")
 def update_block(id_: str, body: BlockPatch, user=Depends(auth.current_user)):
     cur = _get("blocks", id_)
     data = _block_values(body.model_dump(exclude_unset=True))
@@ -455,7 +455,7 @@ def update_block(id_: str, body: BlockPatch, user=Depends(auth.current_user)):
     return res
 
 
-@app.delete("/v1/blocks/{id_}", status_code=204)
+@api.delete("/v1/blocks/{id_}", status_code=204)
 def delete_block(id_: str, user=Depends(auth.current_user)):
     _soft_delete("blocks", id_)
     return Response(status_code=204)
@@ -468,7 +468,7 @@ def _tz(offset: str) -> timezone:
     return timezone(sign * timedelta(hours=int(h), minutes=int(m)))
 
 
-@app.get("/v1/today")
+@api.get("/v1/today")
 def today(
     date: Date | None = None,
     tz: str = Query("+07:00", pattern=r"^[+-]\d{2}:\d{2}$"),
@@ -492,7 +492,7 @@ def today(
 
 
 # --- sinkronisasi
-@app.get("/v1/sync")
+@api.get("/v1/sync")
 def sync(since: int = Query(0, ge=0), user=Depends(auth.current_user)):
     """Semua perubahan (termasuk yang dihapus, deleted=true) sejak rev tertentu."""
     con = db.get_con()
@@ -500,3 +500,30 @@ def sync(since: int = Query(0, ge=0), user=Depends(auth.current_user)):
     for table in TABLES:
         out[table] = [_row(r) for r in con.execute(f"SELECT * FROM {table} WHERE rev > ? ORDER BY rev", (since,))]
     return out
+
+
+# ------------------------------------------------------------------ Tahap 3: MCP + OAuth
+from . import oauth  # noqa: E402
+from .mcp_server import build_app  # noqa: E402
+
+oauth.ensure_schema()
+_MCP_PREFIXES = ("/mcp", "/.well-known/", "/register", "/authorize", "/token", "/revoke", "/oauth/")
+
+
+class _Router:
+    """Satu proses, dua aplikasi: /mcp + OAuth ke server MCP, sisanya ke REST API (HP & PC)."""
+
+    def __init__(self):
+        self.mcp_app = build_app()
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "lifespan":
+            self.mcp_app = build_app()  # session manager MCP hanya bisa dijalankan sekali per instance
+            await self.mcp_app(scope, receive, send)
+            return
+        path = scope.get("path", "")
+        target = self.mcp_app if path.startswith(_MCP_PREFIXES) else api
+        await target(scope, receive, send)
+
+
+app = _Router()

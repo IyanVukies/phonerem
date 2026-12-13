@@ -45,6 +45,15 @@ def create_user(username: str, password: str) -> None:
         )
 
 
+def check_password(username: str, password: str) -> bool:
+    """Untuk halaman login OAuth (konektor Claude): cek saja, tanpa membuat token perangkat."""
+    row = db.get_con().execute("SELECT pw_hash FROM users WHERE username = ?", (username,)).fetchone()
+    if row is None or not verify_password(password, row["pw_hash"]):
+        time.sleep(1.0)  # perlambat tebak-tebakan password
+        return False
+    return True
+
+
 def login(username: str, password: str, device: str) -> str | None:
     row = db.get_con().execute("SELECT id, pw_hash FROM users WHERE username = ?", (username,)).fetchone()
     if row is None or not verify_password(password, row["pw_hash"]):

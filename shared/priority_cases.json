@@ -1,0 +1,263 @@
+{
+ "now": "2026-12-13T10:00:00+07:00",
+ "now_ms": 1797130800000,
+ "tz": "+07:00",
+ "cases": [
+  {
+   "name": "lewat deadline → Kerjakan",
+   "task": {
+    "id": "t",
+    "status": "todo",
+    "priority": 2,
+    "complexity": null,
+    "due": "2026-12-11",
+    "estimate_min": null
+   },
+   "blocks": [],
+   "expect": {
+    "eis": "do",
+    "dueText": "lewat 2 hari"
+   }
+  },
+  {
+   "name": "2 hari lagi, Tinggi → Kerjakan",
+   "task": {
+    "id": "t",
+    "status": "todo",
+    "priority": 1,
+    "complexity": null,
+    "due": "2026-12-15",
+    "estimate_min": null
+   },
+   "blocks": [],
+   "expect": {
+    "eis": "do",
+    "dueText": "2 hari"
+   }
+  },
+  {
+   "name": "4 hari, sisa 8 j → Kerjakan",
+   "task": {
+    "id": "t",
+    "status": "todo",
+    "priority": 2,
+    "complexity": null,
+    "due": "2026-12-17",
+    "estimate_min": 480
+   },
+   "blocks": [],
+   "expect": {
+    "eis": "do",
+    "dueText": "4 hari · sisa 8 j"
+   }
+  },
+  {
+   "name": "5 hari, 90 mnt → Jadwalkan",
+   "task": {
+    "id": "t",
+    "status": "todo",
+    "priority": 2,
+    "complexity": null,
+    "due": "2026-12-18",
+    "estimate_min": 90
+   },
+   "blocks": [],
+   "expect": {
+    "eis": "schedule",
+    "dueText": "5 hari"
+   }
+  },
+  {
+   "name": "Rendah + besok → Minimalkan",
+   "task": {
+    "id": "t",
+    "status": "todo",
+    "priority": 3,
+    "complexity": null,
+    "due": "2026-12-14",
+    "estimate_min": null
+   },
+   "blocks": [],
+   "expect": {
+    "eis": "minimize",
+    "dueText": "besok"
+   }
+  },
+  {
+   "name": "Rendah + jauh → Tinjau ulang",
+   "task": {
+    "id": "t",
+    "status": "todo",
+    "priority": 3,
+    "complexity": null,
+    "due": "2026-12-30",
+    "estimate_min": null
+   },
+   "blocks": [],
+   "expect": {
+    "eis": "review"
+   }
+  },
+  {
+   "name": "tanpa deadline",
+   "task": {
+    "id": "t",
+    "status": "todo",
+    "priority": 2,
+    "complexity": null,
+    "due": null,
+    "estimate_min": null
+   },
+   "blocks": [],
+   "expect": {
+    "eis": "nodeadline",
+    "dueText": ""
+   }
+  },
+  {
+   "name": "hari ini",
+   "task": {
+    "id": "t",
+    "status": "todo",
+    "priority": 2,
+    "complexity": null,
+    "due": "2026-12-13",
+    "estimate_min": null
+   },
+   "blocks": [],
+   "expect": {
+    "eis": "do",
+    "dueText": "hari ini"
+   }
+  },
+  {
+   "name": "Tinggi+Ringan → Quick Wins",
+   "task": {
+    "id": "t",
+    "status": "todo",
+    "priority": 1,
+    "complexity": 1,
+    "due": null,
+    "estimate_min": null
+   },
+   "blocks": [],
+   "expect": {
+    "ic": "quick"
+   }
+  },
+  {
+   "name": "Normal+Sedang → Major Work",
+   "task": {
+    "id": "t",
+    "status": "todo",
+    "priority": 2,
+    "complexity": 2,
+    "due": null,
+    "estimate_min": null
+   },
+   "blocks": [],
+   "expect": {
+    "ic": "major"
+   }
+  },
+  {
+   "name": "Rendah+Ringan → Fill-ins",
+   "task": {
+    "id": "t",
+    "status": "todo",
+    "priority": 3,
+    "complexity": 1,
+    "due": null,
+    "estimate_min": null
+   },
+   "blocks": [],
+   "expect": {
+    "ic": "fill"
+   }
+  },
+  {
+   "name": "Rendah+Berat → Low Value",
+   "task": {
+    "id": "t",
+    "status": "todo",
+    "priority": 3,
+    "complexity": 3,
+    "due": null,
+    "estimate_min": null
+   },
+   "blocks": [],
+   "expect": {
+    "ic": "low"
+   }
+  },
+  {
+   "name": "Complexity kosong → Unclassified",
+   "task": {
+    "id": "t",
+    "status": "todo",
+    "priority": 1,
+    "complexity": null,
+    "due": null,
+    "estimate_min": null
+   },
+   "blocks": [],
+   "expect": {
+    "ic": "unclassified"
+   }
+  },
+  {
+   "name": "priority kosong dianggap Normal",
+   "task": {
+    "id": "t",
+    "status": "todo",
+    "priority": null,
+    "complexity": 1,
+    "due": null,
+    "estimate_min": null
+   },
+   "blocks": [],
+   "expect": {
+    "ic": "quick"
+   }
+  },
+  {
+   "name": "sisa durasi = total sesi, bukan Durasi",
+   "task": {
+    "id": "x",
+    "status": "todo",
+    "priority": 2,
+    "complexity": null,
+    "due": "2026-12-17",
+    "estimate_min": 60
+   },
+   "blocks": [
+    {
+     "task_id": "x",
+     "start_ts": 1797213600,
+     "end_ts": 1797228000
+    },
+    {
+     "task_id": "x",
+     "start_ts": 1797231600,
+     "end_ts": 1797246000
+    }
+   ],
+   "expect": {
+    "remainingMin": 480,
+    "eis": "do"
+   }
+  }
+ ],
+ "progress": {
+  "statuses": [
+   "done",
+   "todo",
+   "todo"
+  ],
+  "expect": {
+   "done": 1,
+   "total": 3,
+   "pct": 33
+  }
+ }
+}

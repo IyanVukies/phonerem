@@ -50,6 +50,14 @@ CREATE INDEX IF NOT EXISTS idx_tasks_rev ON tasks(rev);
 CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
 CREATE INDEX IF NOT EXISTS idx_blocks_rev ON blocks(rev);
 CREATE INDEX IF NOT EXISTS idx_blocks_time ON blocks(start_ts, end_ts);
+-- OAuth untuk konektor MCP (Claude)
+CREATE TABLE IF NOT EXISTS oauth_clients (client_id TEXT PRIMARY KEY, info TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS oauth_pending (id TEXT PRIMARY KEY, client_id TEXT NOT NULL, params TEXT NOT NULL, expires_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS oauth_codes (code_hash TEXT PRIMARY KEY, data TEXT NOT NULL, expires_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS oauth_tokens (
+  token_hash TEXT PRIMARY KEY, kind TEXT NOT NULL, client_id TEXT NOT NULL, subject TEXT NOT NULL,
+  scopes TEXT NOT NULL, resource TEXT, pair_hash TEXT, expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL
+);
 """
 
 

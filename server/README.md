@@ -62,3 +62,12 @@ cd ~/phonerem/server && export PHONEREM_DB=/var/lib/phonerem/phonerem.db
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest -q
 ```
+
+## Konektor Claude (MCP) — Tahap 3
+- Endpoint: `https://api.tegariman.my.id/mcp` (Streamable HTTP), login OAuth 2.1 (DCR + PKCE) dengan akun Pengingat.
+- Tambah di Claude: **Customize → Connectors → Add custom connector** → isi URL di atas → login.
+- Tool baca: `hari_ini`, `daftar_project`, `daftar_task`, `detail_task`, `analisis_prioritas`, `rekap_minggu`.
+- Tool tulis: `buat_task`, `ubah_task`, `tambah_subtask`, `centang_subtask`, `jadwalkan`, `geser_jadwal`. **Tidak ada tool hapus.**
+- Prompt: `weekly_review`.
+- Aturan prioritas: `app/priority.py`, padanan `desktop/ui/priority.js`; kasus tes bersama di `shared/priority_cases.json`.
+- Cabut akses Claude: `sqlite3 data/phonerem.db "DELETE FROM oauth_tokens"`.
