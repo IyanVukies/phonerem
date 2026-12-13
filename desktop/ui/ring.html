@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Pengingat · Jadwal</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  html, body { height: 100%; overflow: hidden; background: #1F1E1D; color: #F5F4ED; user-select: none; }
+  .r { height: 100%; padding: 22px 24px; display: flex; flex-direction: column; gap: 8px; }
+  .r-h { display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 600; letter-spacing: .8px; color: #C9C6BA; }
+  .r-h .logo { width: 30px; height: 30px; border-radius: 9px; animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { transform: scale(1.1); } }
+  @media (prefers-reduced-motion: reduce) { .r-h .logo { animation: none; } }
+  .r-t { font-family: var(--serif); font-size: 26px; line-height: 1.2; margin-top: 6px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .r-s { color: #C9C6BA; font-size: 13px; }
+  .r-c { color: #F0A385; font-weight: 600; font-size: 15px; }
+  .r-b { margin-top: auto; display: flex; gap: 8px; }
+  .r-b button { flex: 1; height: 42px; border-radius: 12px; border: 1px solid #45433D; background: #2B2A27; color: #F5F4ED; font-weight: 600; }
+  .r-b button:hover { background: #36342F; }
+  .r-b .go { background: var(--accent); border-color: var(--accent); color: #1F1E1D; }
+</style>
+</head>
+<body>
+<div class="r" data-tauri-drag-region>
+  <div class="r-h" data-tauri-drag-region>
+    <div class="logo" id="logo"></div><span data-tauri-drag-region>PENGINGAT JADWAL</span>
+  </div>
+  <div class="r-t" id="title">—</div>
+  <div class="r-s" id="sub"></div>
+  <div class="r-c" id="count"></div>
+  <div class="r-b">
+    <button id="close">Tutup</button>
+    <button id="snooze">Tunda 5 menit</button>
+    <button id="open" class="go">Buka</button>
+  </div>
+</div>
+<script src="ring.js"></script>
+</body>
+</html>

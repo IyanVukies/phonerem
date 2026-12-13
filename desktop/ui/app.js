@@ -128,14 +128,28 @@ function sync() {
     try {
       const r = await api("GET", "/v1/sync?since=" + S.rev);
       for (const t of TABLES) for (const row of r[t] || []) { if (row.deleted) delete S[t][row.id]; else S[t][row.id] = row; }
-      S.rev = r.rev; UI.lastSync = new Date(); save();
+      S.rev = r.rev; UI.lastSync = new Date(); save(); pushAlarms();
     } catch (e) { toast(e.message); }
     render();
   });
   return syncChain;
 }
+/* Di aplikasi Windows: kirim jadwal yang berdering ke proses utama (Rust), yang membunyikan tepat waktu
+   walau jendela disembunyikan. Di browser biasa tidak melakukan apa-apa. */
+const TAURI = window.__TAURI__ && window.__TAURI__.core;
+function pushAlarms() {
+  if (!TAURI) return;
+  const now = Date.now(), until = now + 2 * 86400e3;
+  const alarms = S.token ? Object.values(S.blocks).filter((b) => b.ring && b.end_ts * 1000 > now && b.start_ts * 1000 < until).map((b) => {
+    const t = S.tasks[b.task_id], p = t && S.projects[t.project_id], bs = bStart(b), be = bEnd(b);
+    return { key: `blk:${b.id}|${b.start_ts}|${b.ring_lead_min}`, title: t ? t.title : b.title || "Blok waktu",
+      subtitle: `${p ? p.name + " · " : ""}${fmtWhen(bs)}–${hm(be)}`,
+      start_ms: b.start_ts * 1000, end_ms: b.end_ts * 1000, ring_at_ms: b.start_ts * 1000 - b.ring_lead_min * 60e3 };
+  }) : [];
+  TAURI.invoke("set_alarms", { alarms }).catch(() => {});
+}
 async function act(fn) { try { await fn(); } catch (e) { toast(e.message); } return sync(); }
-function logoutLocal() { S = Object.assign({}, EMPTY, { server: S.server, user: S.user }); save(); UI.open = null; render(true); }
+function logoutLocal() { S = Object.assign({}, EMPTY, { server: S.server, user: S.user }); save(); pushAlarms(); UI.open = null; render(true); }
 
 /* ------------------------------------------------------------------ data */
 const projects = () => Object.values(S.projects).filter((p) => !p.archived).sort((a, b) => a.position - b.position || a.name.localeCompare(b.name));
@@ -544,4 +558,5 @@ window.addEventListener("focus", () => sync());
 setInterval(() => sync(), 60_000);
 setInterval(() => { if (UI.view !== "projects") render(); }, 60_000); // garis "sekarang" ikut bergerak
 render(true);
+pushAlarms();
 if (S.token) sync();

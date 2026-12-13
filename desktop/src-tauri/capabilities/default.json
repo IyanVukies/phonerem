@@ -1,7 +1,15 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Izin dasar jendela utama",
-  "windows": ["main"],
-  "permissions": ["core:default"]
+  "description": "Izin jendela utama, widget, dan dering",
+  "windows": [
+    "main",
+    "widget",
+    "ring"
+  ],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-hide"
+  ]
 }

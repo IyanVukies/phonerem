@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Pengingat · Widget</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  html, body { background: transparent; height: 100%; overflow: hidden; }
+  .w { position: absolute; inset: 0; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; cursor: default; user-select: none; }
+  .w-h { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; letter-spacing: .6px; color: var(--muted); }
+  .w-h .logo { width: 20px; height: 20px; border-radius: 6px; }
+  .w-h .sp { flex: 1; height: 20px; }
+  .w-x { border: 0; background: transparent; color: var(--muted); width: 22px; height: 22px; border-radius: 6px; font-size: 12px; }
+  .w-x:hover { background: var(--soft); }
+  .w-t { font-family: var(--serif); font-size: 20px; line-height: 1.2; cursor: pointer; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .w-m { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; }
+  .w-c { align-self: flex-start; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 99px; background: var(--accent-soft); color: #8E3F22; }
+  .w-c.live { background: #E4EDDC; color: #3F6A28; }
+  .w-l { border-top: 1px solid var(--line); margin-top: auto; padding-top: 6px; display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+  .w-l div { display: flex; gap: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .w-l b { font-weight: 600; width: 36px; flex: none; }
+  .w-e { color: var(--muted); font-size: 13px; padding-top: 4px; }
+</style>
+</head>
+<body>
+<div class="w" id="w"></div>
+<script src="widget.js"></script>
+</body>
+</html>

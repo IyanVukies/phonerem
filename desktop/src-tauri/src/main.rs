@@ -1,8 +1,396 @@
-// Sembunyikan jendela konsol di Windows (release)
+// Pengingat untuk Windows: jendela utama, ikon tray, widget desktop, dan dering jadwal.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use serde::{Deserialize, Serialize};
+use std::{collections::HashSet, fs, path::PathBuf, sync::Mutex, thread, time::Duration};
+use tauri::{
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent, Wry,
+};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_window_state::StateFlags;
+
+const SNOOZE_MS: i64 = 5 * 60_000;
+const GRACE_MS: i64 = 2 * 60_000;
+const RING_SECONDS: u64 = 60;
+
+#[derive(Clone, Serialize, Deserialize, Debug)]
+struct Alarm {
+    key: String,
+    title: String,
+    subtitle: String,
+    start_ms: i64,
+    end_ms: i64,
+    ring_at_ms: i64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+struct Settings {
+    ring: bool,
+    widget: bool,
+    first_run_done: bool,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { ring: true, widget: true, first_run_done: false }
+    }
+}
+
+#[derive(Default)]
+struct AppState {
+    alarms: Mutex<Vec<Alarm>>,
+    snoozes: Mutex<Vec<Alarm>>,
+    fired: Mutex<HashSet<String>>,
+    current: Mutex<Option<Alarm>>,
+    settings: Mutex<Settings>,
+}
+
+struct TrayItems {
+    widget: CheckMenuItem<Wry>,
+    ring: CheckMenuItem<Wry>,
+    autostart: CheckMenuItem<Wry>,
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+// ------------------------------------------------------------------ pengaturan di disk
+fn settings_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_config_dir().ok().map(|d| d.join("settings.json"))
+}
+fn load_settings(app: &AppHandle) -> Settings {
+    settings_path(app).and_then(|p| fs::read_to_string(p).ok()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+fn save_settings(app: &AppHandle) {
+    let s = app.state::<AppState>().settings.lock().unwrap().clone();
+    if let Some(p) = settings_path(app) {
+        if let Some(dir) = p.parent() {
+            let _ = fs::create_dir_all(dir);
+        }
+        let _ = fs::write(p, serde_json::to_string_pretty(&s).unwrap_or_default());
+    }
+}
+
+// ------------------------------------------------------------------ suara dering (file bawaan Windows)
+#[cfg(windows)]
+mod sound {
+    #[link(name = "winmm")]
+    extern "system" {
+        fn PlaySoundW(psz: *const u16, hmod: *mut core::ffi::c_void, flags: u32) -> i32;
+    }
+    const SND_ASYNC: u32 = 0x0001;
+    const SND_NODEFAULT: u32 = 0x0002;
+    const SND_LOOP: u32 = 0x0008;
+    const SND_FILENAME: u32 = 0x0002_0000;
+    const SND_ALIAS: u32 = 0x0001_0000;
+
+    pub fn start() {
+        let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
+        let file = ["Ring05.wav", "Ring01.wav", "Alarm01.wav"]
+            .iter()
+            .map(|f| format!("{}\\Media\\{}", windir, f))
+            .find(|p| std::path::Path::new(p).exists());
+        unsafe {
+            match file {
+                Some(p) => {
+                    let w: Vec<u16> = p.encode_utf16().chain(Some(0)).collect();
+                    PlaySoundW(w.as_ptr(), std::ptr::null_mut(), SND_FILENAME | SND_ASYNC | SND_LOOP | SND_NODEFAULT);
+                }
+                None => {
+                    let w: Vec<u16> = "SystemExclamation".encode_utf16().chain(Some(0)).collect();
+                    PlaySoundW(w.as_ptr(), std::ptr::null_mut(), SND_ALIAS | SND_ASYNC | SND_LOOP);
+                }
+            }
+        }
+    }
+    pub fn stop() {
+        unsafe {
+            PlaySoundW(std::ptr::null(), std::ptr::null_mut(), 0);
+        }
+    }
+}
+#[cfg(not(windows))]
+mod sound {
+    pub fn start() {}
+    pub fn stop() {}
+}
+
+// ------------------------------------------------------------------ jendela
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+fn place_widget_default(app: &AppHandle, w: &tauri::WebviewWindow) {
+    if let Ok(Some(m)) = w.primary_monitor() {
+        let scale = m.scale_factor();
+        let size = m.size().to_logical::<f64>(scale);
+        let _ = w.set_position(tauri::LogicalPosition::new(size.width - 340.0, 80.0));
+    }
+    let _ = app;
+}
+
+fn set_widget(app: &AppHandle, on: bool) {
+    app.state::<AppState>().settings.lock().unwrap().widget = on;
+    save_settings(app);
+    if let Some(t) = app.try_state::<TrayItems>() {
+        let _ = t.widget.set_checked(on);
+    }
+    if let Some(w) = app.get_webview_window("widget") {
+        let _ = if on { w.show() } else { w.hide() };
+        return;
+    }
+    if on {
+        let fresh = !app
+            .path()
+            .app_config_dir()
+            .map(|d| d.join(".window-state.json").exists())
+            .unwrap_or(false);
+        if let Ok(w) = WebviewWindowBuilder::new(app, "widget", WebviewUrl::App("widget.html".into()))
+            .title("Pengingat · Widget")
+            .inner_size(300.0, 236.0)
+            .resizable(false)
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .skip_taskbar(true)
+            .always_on_top(true)
+            .focused(false)
+            .build()
+        {
+            if fresh {
+                place_widget_default(app, &w);
+            }
+        }
+    }
+}
+
+fn open_ring_window(app: &AppHandle, a: &Alarm) {
+    if let Some(w) = app.get_webview_window("ring") {
+        let _ = w.emit("ring", a);
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        return;
+    }
+    let _ = WebviewWindowBuilder::new(app, "ring", WebviewUrl::App("ring.html".into()))
+        .title("Pengingat · Jadwal")
+        .inner_size(440.0, 300.0)
+        .resizable(false)
+        .decorations(false)
+        .always_on_top(true)
+        .center()
+        .focused(true)
+        .build();
+}
+
+fn fire(app: &AppHandle, a: Alarm) {
+    let st = app.state::<AppState>();
+    *st.current.lock().unwrap() = Some(a.clone());
+    let _ = app.notification().builder().title(&a.title).body(&a.subtitle).show();
+    sound::start();
+    let handle = app.clone();
+    let a2 = a.clone();
+    let _ = app.run_on_main_thread(move || open_ring_window(&handle, &a2));
+    // berhenti bunyi sendiri setelah 60 detik bila belum ditanggapi
+    let handle = app.clone();
+    let key = a.key.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(RING_SECONDS));
+        let cur = handle.state::<AppState>().current.lock().unwrap().as_ref().map(|c| c.key.clone());
+        if cur.as_deref() == Some(key.as_str()) {
+            sound::stop();
+        }
+    });
+}
+
+fn alarm_loop(app: AppHandle) {
+    loop {
+        thread::sleep(Duration::from_secs(10));
+        let st = app.state::<AppState>();
+        if !st.settings.lock().unwrap().ring {
+            continue;
+        }
+        let now = now_ms();
+        let due = {
+            let fired = st.fired.lock().unwrap();
+            let alarms = st.alarms.lock().unwrap();
+            let snoozes = st.snoozes.lock().unwrap();
+            alarms
+                .iter()
+                .chain(snoozes.iter())
+                .filter(|a| !fired.contains(&a.key))
+                .filter(|a| a.ring_at_ms <= now && now < a.start_ms.max(a.ring_at_ms + GRACE_MS))
+                .min_by_key(|a| a.ring_at_ms)
+                .cloned()
+        };
+        if let Some(a) = due {
+            st.fired.lock().unwrap().insert(a.key.clone());
+            st.snoozes.lock().unwrap().retain(|s| s.key != a.key);
+            fire(&app, a);
+        }
+    }
+}
+
+// ------------------------------------------------------------------ perintah dari halaman web
+#[tauri::command]
+fn set_alarms(state: tauri::State<AppState>, alarms: Vec<Alarm>) {
+    *state.alarms.lock().unwrap() = alarms;
+}
+
+#[tauri::command]
+fn ring_info(state: tauri::State<AppState>) -> Option<Alarm> {
+    state.current.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn ring_action(app: AppHandle, action: String) {
+    sound::stop();
+    let st = app.state::<AppState>();
+    let cur = st.current.lock().unwrap().take();
+    if let (Some(a), "snooze") = (cur, action.as_str()) {
+        let at = now_ms() + SNOOZE_MS;
+        st.snoozes.lock().unwrap().push(Alarm {
+            key: format!("snooze:{}:{}", a.key, at),
+            ring_at_ms: at,
+            start_ms: a.start_ms.max(at),
+            ..a
+        });
+    }
+    if let Some(w) = app.get_webview_window("ring") {
+        let _ = w.hide();
+    }
+    if action == "open" {
+        show_main(&app);
+    }
+}
+
+#[tauri::command]
+fn open_main(app: AppHandle) {
+    show_main(&app);
+}
+
+#[tauri::command]
+fn hide_widget(app: AppHandle) {
+    set_widget(&app, false);
+}
+
+// ------------------------------------------------------------------ tray
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let s = app.state::<AppState>().settings.lock().unwrap().clone();
+    let auto_on = app.autolaunch().is_enabled().unwrap_or(false);
+    let open = MenuItem::with_id(app, "open", "Buka Pengingat", true, None::<&str>)?;
+    let widget = CheckMenuItem::with_id(app, "widget", "Widget desktop", true, s.widget, None::<&str>)?;
+    let ring = CheckMenuItem::with_id(app, "ring", "Dering di PC", true, s.ring, None::<&str>)?;
+    let autostart = CheckMenuItem::with_id(app, "autostart", "Jalan saat Windows mulai", true, auto_on, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Keluar", true, None::<&str>)?;
+    let sep = PredefinedMenuItem::separator(app)?;
+    let sep2 = PredefinedMenuItem::separator(app)?;
+    let menu = Menu::with_items(app, &[&open, &sep, &widget, &ring, &autostart, &sep2, &quit])?;
+    app.manage(TrayItems { widget: widget.clone(), ring: ring.clone(), autostart: autostart.clone() });
+
+    let mut tray = TrayIconBuilder::with_id("main")
+        .tooltip("Pengingat")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, ev| match ev.id().as_ref() {
+            "open" => show_main(app),
+            "widget" => {
+                let on = !app.state::<AppState>().settings.lock().unwrap().widget;
+                set_widget(app, on);
+            }
+            "ring" => {
+                let on = {
+                    let st = app.state::<AppState>();
+                    let mut s = st.settings.lock().unwrap();
+                    s.ring = !s.ring;
+                    s.ring
+                };
+                save_settings(app);
+                if let Some(t) = app.try_state::<TrayItems>() {
+                    let _ = t.ring.set_checked(on);
+                }
+            }
+            "autostart" => {
+                let al = app.autolaunch();
+                let on = !al.is_enabled().unwrap_or(false);
+                let _ = if on { al.enable() } else { al.disable() };
+                if let Some(t) = app.try_state::<TrayItems>() {
+                    let _ = t.autostart.set_checked(al.is_enabled().unwrap_or(on));
+                }
+            }
+            "quit" => {
+                sound::stop();
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, ev| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
+                show_main(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
+        .plugin(tauri_plugin_notification::init())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::POSITION | StateFlags::SIZE | StateFlags::MAXIMIZED)
+                .with_denylist(&["ring"])
+                .build(),
+        )
+        .manage(AppState::default())
+        .invoke_handler(tauri::generate_handler![set_alarms, ring_info, ring_action, open_main, hide_widget])
+        .on_window_event(|w, ev| {
+            if let WindowEvent::CloseRequested { api, .. } = ev {
+                // tombol X hanya menyembunyikan; aplikasi tetap jalan di tray supaya dering tetap bunyi
+                api.prevent_close();
+                if w.label() == "ring" {
+                    let _ = w.app_handle().clone();
+                    ring_action(w.app_handle().clone(), "dismiss".into());
+                } else {
+                    let _ = w.hide();
+                }
+            }
+        })
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let mut s = load_settings(&handle);
+            if !s.first_run_done {
+                let _ = handle.autolaunch().enable();
+                s.first_run_done = true;
+            }
+            let widget_on = s.widget;
+            *app.state::<AppState>().settings.lock().unwrap() = s;
+            save_settings(&handle);
+
+            build_tray(&handle)?;
+            if widget_on {
+                set_widget(&handle, true);
+            }
+            if !std::env::args().any(|a| a == "--minimized") {
+                show_main(&handle);
+            }
+            let h2 = handle.clone();
+            thread::spawn(move || alarm_loop(h2));
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("gagal menjalankan Pengingat");
 }
