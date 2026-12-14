@@ -122,6 +122,7 @@ class HomeActivity : Activity() {
         super.onResume()
         Scheduler.ensureJobs(this)
         Pomodoro.flush(this)
+        try { Surfaces.refresh(this) } catch (_: Exception) { }
         Daily.flush(this) { runOnUiThread { if (tab == Tab.DAILY) render() } }
         render()
         tickHandler.removeCallbacks(tick); tickHandler.post(tick)
@@ -237,13 +238,16 @@ class HomeActivity : Activity() {
             val pr = t?.projectId?.let { projects[it] }
             val ring = if (b.ring) "dering ${Scheduler.fmt("HH.mm", s - b.ringLeadMin * 60_000L)}" else "tanpa dering"
             // Bentrok = beririsan (selesai tepat saat yang lain mulai tidak dihitung); hanya penanda, tidak memblokir.
-            val clash = if (e <= now) null else allBlocks.filter { o -> o.id != b.id && o.startTs < b.endTs && b.startTs < o.endTs }
+            val doneTask = { id: String? -> id != null && tasks[id]?.status == "done" }
+            val clash = if (e <= now || doneTask(b.taskId)) null else allBlocks.filter { o -> o.id != b.id && !doneTask(o.taskId) && o.startTs < b.endTs && b.startTs < o.endTs }
                 .maxByOrNull { o -> minOf(o.endTs, b.endTs) - maxOf(o.startTs, b.startTs) }
             val clashText = clash?.let { o ->
                 val mins = (minOf(o.endTs, b.endTs) - maxOf(o.startTs, b.startTs)) / 60
                 "\n⚠ Bentrok dengan “${o.taskId?.let { id -> tasks[id]?.title } ?: o.title ?: "Blok waktu"}” · $mins mnt"
             } ?: ""
-            items += Item(s, e, t?.title ?: b.title ?: "Blok waktu", listOfNotNull(pr?.name, ring).joinToString(" · ") + clashText,
+            val isDone = t?.status == "done"
+            items += Item(s, e, t?.title ?: b.title ?: "Blok waktu",
+                if (isDone) listOfNotNull(pr?.name, "✓ selesai").joinToString(" · ") else listOfNotNull(pr?.name, ring).joinToString(" · ") + clashText,
                 pr?.let { parseColor(it.color) } ?: C.ORANGE, true, t?.id)
         }
         val chosen = Prefs(this).calendarIds
@@ -268,7 +272,7 @@ class HomeActivity : Activity() {
             var nowShown = false
             for (it in items) {
                 if (!nowShown && it.start > now) { card.addView(nowLine()); nowShown = true }
-                card.addView(timelineRow(it, past = it.end <= now))
+                card.addView(timelineRow(it, past = it.end <= now || it.sub.contains("✓ selesai")))
             }
             if (!nowShown) card.addView(nowLine())
         }

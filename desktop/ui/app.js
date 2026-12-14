@@ -173,7 +173,7 @@ const nextBlock = (id) => blocksOf(id).find((b) => b.end_ts * 1000 > Date.now())
 const blockName = (b) => { const t = S.tasks[b.task_id]; return t ? t.title : b.title || "Blok waktu"; };
 function clashes(startTs, endTs, exceptId) {
   return Object.values(S.blocks)
-    .filter((o) => o.id !== exceptId && o.start_ts < endTs && startTs < o.end_ts)
+    .filter((o) => o.id !== exceptId && !(S.tasks[o.task_id] && S.tasks[o.task_id].status === "done") && o.start_ts < endTs && startTs < o.end_ts)
     .map((o) => ({ b: o, min: Math.round((Math.min(endTs, o.end_ts) - Math.max(startTs, o.start_ts)) / 60) }))
     .sort((a, b) => b.min - a.min);
 }
