@@ -87,7 +87,9 @@ function render() {
   try { S = JSON.parse(localStorage.getItem("pengingat")) || {}; } catch { /* kosong */ }
   if (pomo && pomo.active && S.token) { renderPomo(S); return; }
   const now = new Date(), blocks = Object.values(S.blocks || {}).sort((a, b) => a.start_ts - b.start_ts);
-  const upcoming = blocks.filter((b) => b.end_ts * 1000 > now.getTime());
+  // sesi milik task yang sudah Selesai tidak ditampilkan lagi (sama seperti di HP)
+  const done = (b) => ((S.tasks || {})[b.task_id] || {}).status === "done";
+  const upcoming = blocks.filter((b) => b.end_ts * 1000 > now.getTime() && !done(b));
   const next = upcoming[0];
   const head = h("div", { class: "w-h" },
     h("img", { class: "logo", src: "logo.svg", alt: "" }),

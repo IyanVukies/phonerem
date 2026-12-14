@@ -483,7 +483,8 @@ object Surfaces {
         val loggedIn = Cloud.loggedIn(ctx)
         val tasks = if (loggedIn) Cloud.tasks(ctx) else emptyList()
         val blocks = if (loggedIn) Cloud.blocks(ctx) else emptyList()
-        val live = blocks.firstOrNull { it.startTs * 1000 <= now && it.endTs * 1000 > now }
+        val doneIds = tasks.filter { it.status == "done" }.map { it.id }.toSet()
+        val live = blocks.firstOrNull { it.startTs * 1000 <= now && it.endTs * 1000 > now && it.taskId !in doneIds }
         if (live != null) {
             val t = tasks.firstOrNull { it.id == live.taskId }
             val left = ((live.endTs * 1000 - now) / MIN).coerceAtLeast(1)

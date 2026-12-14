@@ -6,8 +6,8 @@ Satu sistem, tiga bagian yang saling sinkron:
 
 | Bagian | Versi terbaru | Isi |
 |---|---|---|
-| 🖥️ **PC (Windows)** | **0.8.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
-| 📱 **HP (Android)** | **2.7** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
+| 🖥️ **PC (Windows)** | **0.8.1** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
+| 📱 **HP (Android)** | **2.7.1** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
 | ☁️ **Server** | **0.7.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
 
 Urutan: terbaru di atas. Semua tanggal 2026.
@@ -15,6 +15,9 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## 🖥️ PC (Windows)
+
+### 0.8.1 — 14 Des
+- Perbaikan: sesi milik task yang sudah **Selesai** tidak lagi muncul di widget ("SEKARANG"/"BERIKUTNYA") maupun Toki, dan tidak berdering lagi.
 
 ### 0.8.0 — 14 Des · Hydration & Sleep (Patch 2)
 - **Hydration** di Daily Life, dicatat per teguk:
@@ -135,6 +138,9 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## 📱 HP (Android)
+
+### 2.7.1 — 14 Des
+- Perbaikan: Toki tidak lagi menampilkan "Sedang jalan" untuk sesi yang task-nya sudah Selesai. Dering untuk task Selesai memang sudah dilewati sejak sebelumnya.
 
 ### 2.7 — 14 Des · Daily Life (Patch 3)
 - **Tab Daily** berisi tiga baris aktivitas dengan tombol langsung:

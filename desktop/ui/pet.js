@@ -36,7 +36,8 @@ function compute() {
   const S = load(), now = new Date(), nowMs = now.getTime(), today = isoDate(now);
   const tasks = Object.values(S.tasks || {}), blocks = Object.values(S.blocks || {});
   const title = (b) => (S.tasks || {})[b.task_id]?.title || b.title || "Sesi kerja";
-  const upcoming = blocks.filter((b) => b.end_ts * 1000 > nowMs).sort((a, b) => a.start_ts - b.start_ts);
+  const doneTask = (b) => ((S.tasks || {})[b.task_id] || {}).status === "done";
+  const upcoming = blocks.filter((b) => b.end_ts * 1000 > nowMs && !doneTask(b)).sort((a, b) => a.start_ts - b.start_ts);
   const live = upcoming.find((b) => b.start_ts * 1000 <= nowMs);
   const next = upcoming.find((b) => b.start_ts * 1000 > nowMs);
   const minsTo = next ? Math.ceil((next.start_ts * 1000 - nowMs) / 60e3) : Infinity;

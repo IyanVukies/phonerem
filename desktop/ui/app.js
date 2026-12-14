@@ -149,7 +149,8 @@ const TAURI = window.__TAURI__ && window.__TAURI__.core;
 function pushAlarms() {
   if (!TAURI) return;
   const now = Date.now(), until = now + 2 * 86400e3;
-  const alarms = S.token ? Object.values(S.blocks).filter((b) => b.ring && b.end_ts * 1000 > now && b.start_ts * 1000 < until).map((b) => {
+  const taskDone = (b) => S.tasks[b.task_id] && S.tasks[b.task_id].status === "done"; // task Selesai: tidak berdering lagi
+  const alarms = S.token ? Object.values(S.blocks).filter((b) => b.ring && !taskDone(b) && b.end_ts * 1000 > now && b.start_ts * 1000 < until).map((b) => {
     const t = S.tasks[b.task_id], p = t && S.projects[t.project_id], bs = bStart(b), be = bEnd(b);
     return { key: `blk:${b.id}|${b.start_ts}|${b.ring_lead_min}`, task_id: b.task_id || null, title: t ? t.title : b.title || "Blok waktu",
       subtitle: `${p ? p.name + " · " : ""}${fmtWhen(bs)}–${hm(be)}`,
