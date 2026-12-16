@@ -255,19 +255,25 @@ def hachimaki(img, mask, cx, top, k):
 
 
 def notebook(img, k):
-    """Buku catatan di depan badan + pensil yang bergerak menulis."""
-    x0, x1, y0, y1 = 9, 30, 29, 34
-    for y in range(y0, y1 + 1):
-        put(img, [(x, y) for x in range(x0, x1 + 1)], PAPER)
-    put(img, [(x, y0) for x in range(x0, x1 + 1)] + [(x, y1) for x in range(x0, x1 + 1)] +
-        [(x0, y) for y in range(y0, y1 + 1)] + [(x1, y) for y in range(y0, y1 + 1)], OUT)
-    put(img, [(x, y0 + 2) for x in range(x0 + 2, x1 - 1)] + [(x, y0 + 4) for x in range(x0 + 2, x1 - 6)], LINE)
-    # coretan yang makin panjang
-    tx, ty = x0 + 13 + k * 2, y0 + 3
-    put(img, [(x, y0 + 4) for x in range(x0 + 2, tx)], LEAD)
-    # pensil miring di sisi kanan (tidak menutupi wajah), ujung menyentuh kertas
+    """Buku terbuka berbentuk V tajam (dua halaman + sampul) di depan badan, pensil menulis di halaman kanan."""
+    xl, xm, xr, depth = 10, 19, 29, 4
+    def top_y(x):                    # tepi atas halaman: turun tajam ke punggung buku
+        return 29 + round(depth * (x - xl) / (xm - xl)) if x <= xm else 29 + depth - round(depth * (x - xm) / (xr - xm))
+    for x in range(xl, xr + 1):
+        y0 = top_y(x)
+        put(img, [(x, y) for y in range(y0, y0 + 3)], PAPER)       # halaman
+        put(img, [(x, y0 + 3)], DEEP)                                # sampul
+        put(img, [(x, y0 - 1), (x, y0 + 4)], OUT)
+    put(img, [(xl - 1, y) for y in range(top_y(xl), top_y(xl) + 4)] + [(xr + 1, y) for y in range(top_y(xr), top_y(xr) + 4)], OUT)
+    put(img, [(xm, top_y(xm) + i) for i in range(0, 3)], LINE)      # punggung buku
+    for x in range(xl + 1, xm - 1):                                  # garis tulisan halaman kiri
+        put(img, [(x, top_y(x) + 1)], LINE)
+    tx = xm + 2 + k * 2                                              # coretan halaman kanan
+    for x in range(xm + 2, tx):
+        put(img, [(x, top_y(x) + 1)], LEAD)
+    ty = top_y(tx)
     pts = [(tx + i, ty - i) for i in range(1, 6)]
-    put(img, [(tx, ty)], LEAD)
+    put(img, [(tx, ty + 1)], LEAD)
     put(img, pts[:1], (236, 200, 160, 255))
     put(img, pts[1:4], WOOD)
     put(img, pts[4:], RED)
@@ -276,7 +282,7 @@ def notebook(img, k):
 
 def juken(k, with_bar=False):
     img = blank()
-    bottom = 32
+    bottom = 31
     mask, top = body_mask(bottom, 1 if k == 2 else 0, 19.5)
     xs = [x for x, _ in mask]
     cx = (min(xs) + max(xs)) / 2
