@@ -208,23 +208,39 @@ WOOD = (242, 193, 78, 255)        # badan pensil
 LEAD = (70, 62, 54, 255)
 
 
-def flames(img, cx, base_y, k):
-    """Tiga lidah api di belakang badan; tinggi & ujungnya bergoyang per frame."""
-    jig = [0, 2, 1, 3]
-    for i, (x0, h, hw) in enumerate(((cx - 12, 15, 4), (cx - 5, 20, 4), (cx + 4, 22, 5), (cx + 12, 15, 4))):
-        h = h + jig[(i + k) % 4] - 1
-        for j in range(h):
-            y = base_y - j
-            t = j / h
-            half = max(0, round(hw * (1 - t ** 1.6)))
-            sway = (1 if (k + i) % 2 else -1) if t > 0.55 else 0
-            xc = round(x0 + sway)
-            for x in range(xc - half, xc + half + 1):
-                r = abs(x - xc) / max(1, half)
-                c = FIRE_O if (r > 0.7 or t > 0.85) else FIRE_M if (r > 0.35 or t > 0.6) else FIRE_Y
-                put(img, [(x, y)], c)
-            if half == 0:
-                put(img, [(xc, y)], FIRE_O)
+def flames(img, cx, top, k):
+    """Aura api utuh di belakang badan: satu kobaran yang membungkus kepala & sisi badan,
+    ujung-ujungnya menjilat ke atas dan bergoyang per frame. Warna dari tepi: merah → oranye → kuning."""
+    import math
+    m = set()
+    # kobaran dasar (elips lebar di belakang badan)
+    ecx, ecy, rx, ry = cx, top + 9, 17.5, 13
+    for y in range(int(ecy - ry), int(ecy + ry) + 1):
+        for x in range(int(ecx - rx), int(ecx + rx) + 1):
+            if ((x - ecx) / rx) ** 2 + ((y - ecy) / ry) ** 2 <= 1 and y <= top + 16:
+                m.add((x, y))
+    # lidah api lebar yang saling menyatu
+    jig = [0, 3, 1, 4, 2]
+    for i, (dx, h, hw) in enumerate(((-14, 8, 4), (-8, 12, 5), (-1, 15, 6), (6, 13, 5), (13, 9, 4))):
+        h = h + jig[(i + k) % 5] - 4
+        x0, base = cx + dx, top + 2 - abs(dx) // 3
+        for j in range(h + 1):
+            t = j / max(1, h)
+            half = hw * (1 - t) ** 0.8
+            sway = round(math.sin((t * 3 + k + i) * 1.6) * 1.2 * t)
+            for x in range(int(x0 + sway - half), int(x0 + sway + half) + 1):
+                m.add((x, base - j))
+    m = {(x, y) for (x, y) in m if 0 <= x < W and 0 <= y < H}
+    # jarak ke tepi → warna
+    def depth(p):
+        x, y = p
+        for d in range(1, 6):
+            if any((x + ax, y + ay) not in m for ax in range(-d, d + 1) for ay in range(-d, d + 1) if max(abs(ax), abs(ay)) == d):
+                return d
+        return 6
+    for p in m:
+        d = depth(p)
+        put(img, [p], FIRE_O if d == 1 else FIRE_M if d <= 3 else FIRE_Y)
 
 
 def hachimaki(img, mask, cx, top, k):
@@ -286,7 +302,7 @@ def juken(k, with_bar=False):
     mask, top = body_mask(bottom, 1 if k == 2 else 0, 19.5)
     xs = [x for x, _ in mask]
     cx = (min(xs) + max(xs)) / 2
-    flames(img, cx, top + 10, k)
+    flames(img, cx, top, k)
     cx = paint_body(img, mask, top, bottom)
     hachimaki(img, mask, cx, top, k)
     ey = top + 7
