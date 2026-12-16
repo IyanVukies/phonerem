@@ -80,10 +80,12 @@ struct Settings {
     close_to_tray: bool,
     /// Ukuran Toki relatif terhadap 120 px: 0.75 / 1.0 / 1.5 (lokal per perangkat)
     toki_scale: f64,
+    /// Alarm (bunyi + jendela kecil) saat fokus atau istirahat Pomodoro selesai
+    pomo_alarm: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { ring: true, widget: true, pet: false, pomo: PomoConfig::default(), first_run_done: false, close_to_tray: true, toki_scale: 1.0 }
+        Settings { ring: true, widget: true, pet: false, pomo: PomoConfig::default(), first_run_done: false, close_to_tray: true, toki_scale: 1.0, pomo_alarm: true }
     }
 }
 
@@ -111,6 +113,17 @@ struct AppState {
     pomo: Mutex<PomoState>,
     pomo_logs: Mutex<Vec<FocusLog>>,
     settings: Mutex<Settings>,
+    /// Alarm Pomodoro yang sedang tampil (judul, isi, fase baru) + nomor urut untuk auto-diam
+    pomo_alert: Mutex<Option<PomoAlert>>,
+}
+
+#[derive(Clone, Serialize)]
+struct PomoAlert {
+    seq: u64,
+    title: String,
+    body: String,
+    /// fase yang baru dimulai: "break" | "long" | "focus"
+    phase: String,
 }
 
 struct TrayItems {
@@ -469,7 +482,7 @@ fn pomo_advance(app: &AppHandle, completed: bool) {
     let st = app.state::<AppState>();
     let cfg = st.settings.lock().unwrap().pomo.clone();
     let now = now_ms();
-    let (title, body) = {
+    let (title, body, new_phase) = {
         let mut p = st.pomo.lock().unwrap();
         if !p.active {
             return;
@@ -492,21 +505,89 @@ fn pomo_advance(app: &AppHandle, completed: bool) {
             p.phase = if long { "long".into() } else { "break".into() };
             p.started_ms = now;
             p.ends_ms = now + m as i64 * 60_000;
-            ("🍅 Fokus selesai".to_string(), format!("{} · istirahat {} menit", name, m))
+            ("🍅 Fokus selesai".to_string(), format!("{} · istirahat {} menit dimulai", name, m), p.phase.clone())
         } else {
             p.phase = "focus".into();
             p.started_ms = now;
             p.ends_ms = now + cfg.focus_min as i64 * 60_000;
-            ("Istirahat selesai".to_string(), format!("Lanjut fokus: {} ({} menit)", name, cfg.focus_min))
+            ("Istirahat selesai".to_string(), format!("Lanjut fokus: {} ({} menit)", name, cfg.focus_min), "focus".to_string())
         }
     };
     if completed {
-        if st.current.lock().unwrap().is_none() {
-            sound::chime(); // jangan memotong dering jadwal yang sedang bunyi
+        let ringing = st.current.lock().unwrap().is_some(); // jangan memotong dering jadwal yang sedang bunyi
+        let alarm = st.settings.lock().unwrap().pomo_alarm;
+        if alarm && !ringing {
+            pomo_alarm(app, title.clone(), body.clone(), new_phase);
+        } else {
+            if !ringing {
+                sound::chime();
+            }
+            let _ = app.notification().builder().title(&title).body(&body).show();
         }
-        let _ = app.notification().builder().title(&title).body(&body).show();
     }
     pomo_emit(app);
+}
+
+/// Alarm akhir fase: dering berulang (maks. 20 detik) + jendela kecil di atas semua jendela.
+fn pomo_alarm(app: &AppHandle, title: String, body: String, phase: String) {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let alert = PomoAlert { seq, title: title.clone(), body: body.clone(), phase };
+    *app.state::<AppState>().pomo_alert.lock().unwrap() = Some(alert.clone());
+    let _ = app.notification().builder().title(&title).body(&body).show();
+    sound::start();
+    let h = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(w) = h.get_webview_window("pomo-alert") {
+            let _ = w.emit("pomo-alert", &alert);
+            let _ = w.show();
+            let _ = w.set_focus();
+        } else {
+            let _ = WebviewWindowBuilder::new(&h, "pomo-alert", WebviewUrl::App("pomo_alert.html".into()))
+                .title("Timeloo · Pomodoro")
+                .inner_size(380.0, 200.0)
+                .resizable(false)
+                .decorations(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .center()
+                .focused(true)
+                .build();
+        }
+    });
+    // diam sendiri setelah 20 detik kalau belum ditutup (jendelanya tetap tampil)
+    let h = app.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(20));
+        let st = h.state::<AppState>();
+        let same = st.pomo_alert.lock().unwrap().as_ref().map(|a| a.seq) == Some(seq);
+        if same && st.current.lock().unwrap().is_none() {
+            sound::stop();
+        }
+    });
+}
+
+#[tauri::command]
+fn pomo_alert_info(app: AppHandle) -> Option<PomoAlert> {
+    app.state::<AppState>().pomo_alert.lock().unwrap().clone()
+}
+
+/// Tutup alarm Pomodoro: "ok" | "skip" (lewati fase yang baru mulai) | "stop" (hentikan Pomodoro)
+#[tauri::command]
+fn pomo_alert_close(app: AppHandle, action: String) {
+    let st = app.state::<AppState>();
+    *st.pomo_alert.lock().unwrap() = None;
+    if st.current.lock().unwrap().is_none() {
+        sound::stop();
+    }
+    if let Some(w) = app.get_webview_window("pomo-alert") {
+        let _ = w.hide();
+    }
+    match action.as_str() {
+        "skip" => pomo_advance(&app, false),
+        "stop" => pomo_stop(app.clone()),
+        _ => {}
+    }
 }
 
 fn pomo_begin(app: &AppHandle, task_id: Option<String>, title: String) {
@@ -675,6 +756,7 @@ struct SettingsView {
     close_to_tray: bool,
     toki_scale: f64,
     autostart: bool,
+    pomo_alarm: bool,
     pomo: PomoConfig,
 }
 
@@ -687,6 +769,7 @@ fn app_settings(app: AppHandle) -> SettingsView {
         pet: s.pet,
         close_to_tray: s.close_to_tray,
         toki_scale: toki_scale(&app),
+        pomo_alarm: s.pomo_alarm,
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         pomo: s.pomo,
     }
@@ -718,6 +801,10 @@ async fn set_setting(app: AppHandle, key: String, value: serde_json::Value) -> R
             if let Some(t) = app.try_state::<TrayItems>() {
                 let _ = t.autostart.set_checked(al.is_enabled().unwrap_or(on));
             }
+        }
+        "pomo_alarm" => {
+            app.state::<AppState>().settings.lock().unwrap().pomo_alarm = b()?;
+            save_settings(&app);
         }
         "toki_scale" => {
             let k = value.as_f64().ok_or("nilai harus angka")?;
@@ -814,7 +901,7 @@ fn main() {
         )
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![set_alarms, ring_info, ring_action, open_main, hide_widget, widget_to_pet, pet_to_widget,
-            pomo_state, pomo_start, pomo_stop, pomo_skip, pomo_pause, pomo_resume, pomo_config, pomo_take_logs, app_settings, set_setting, toki_size])
+            pomo_state, pomo_start, pomo_stop, pomo_skip, pomo_pause, pomo_resume, pomo_config, pomo_take_logs, app_settings, set_setting, toki_size, pomo_alert_info, pomo_alert_close])
         .on_window_event(|w, ev| {
             if let WindowEvent::CloseRequested { api, .. } = ev {
                 // tombol X hanya menyembunyikan; aplikasi tetap jalan di tray supaya dering tetap bunyi

@@ -1211,6 +1211,8 @@ function settingsView() {
     ]),
     sgroup("NOTIFICATIONS", [
       srow("Dering jadwal di PC", "Jendela dering + suara. Di HP diatur di aplikasi HP.", sw(st.ring, "Dering di PC", (v) => setSetting("ring", v), off)),
+      srow("Alarm Pomodoro", "Berdering dan muncul di atas layar saat fokus atau istirahat selesai. Kalau mati, cukup bunyi pendek + notifikasi.",
+        sw(st.pomo_alarm !== false, "Alarm Pomodoro", (v) => setSetting("pomo_alarm", v), off)),
       srow("Peringatan bentrok jadwal", "Muncul saat sesi baru atau yang digeser menabrak sesi lain. Penanda di Calendar tetap tampil.",
         sw(conflictWarnOn(), "Peringatan bentrok", (v) => { localStorage.setItem("conflictWarn", v ? "1" : "0"); render(true); })),
     ]),

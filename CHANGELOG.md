@@ -6,7 +6,7 @@ Satu sistem, tiga bagian yang saling sinkron:
 
 | Bagian | Versi terbaru | Isi |
 |---|---|---|
-| 🖥️ **PC (Windows)** | **0.8.2** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
+| 🖥️ **PC (Windows)** | **0.9.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
 | 📱 **HP (Android)** | **2.7.2** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
 | ☁️ **Server** | **0.7.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
 
@@ -15,6 +15,16 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## 🖥️ PC (Windows)
+
+### 0.9.0 — 16 Des · Pomodoro dari widget + alarm
+- **Mulai Pomodoro dari widget** dengan tombol **▶ Fokus 25**, tanpa membuka aplikasi.
+  - Kalau ada sesi yang sedang berlangsung, fokus langsung untuk task itu. Kalau tidak, fokus umum.
+- **Toki**: klik kanan › **Mulai fokus / Stop fokus**.
+- **Alarm saat fokus (25 mnt) dan istirahat (5 mnt) selesai**:
+  - Berdering, lalu diam sendiri setelah 20 detik.
+  - Jendela kecil muncul di atas semua jendela dengan tombol **OK** · **Lewati** · **Stop**.
+  - Alarm tidak memotong dering jadwal.
+  - Bisa dimatikan di Settings › Notifications › Alarm Pomodoro. Kalau dimatikan, kembali ke bunyi pendek + notifikasi.
 
 ### 0.8.2 — 14 Des
 - Sesi task yang sudah Selesai tidak lagi dihitung bentrok jadwal.

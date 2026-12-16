@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Timeloo · Pomodoro</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  html, body { height: 100%; overflow: hidden; background: #1F1E1D; color: #F5F4ED; user-select: none; }
+  .a { height: 100%; box-sizing: border-box; padding: 18px 20px; display: flex; flex-direction: column; gap: 6px; }
+  .a-h { display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 600; letter-spacing: .8px; color: #C9C6BA; }
+  .a-h .toki { width: 40px; height: 40px; background: url(toki.png) no-repeat; background-size: 320px 280px; image-rendering: pixelated; }
+  .a-t { font-family: var(--serif); font-size: 24px; line-height: 1.2; }
+  .a-s { color: #C9C6BA; font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .a-b { margin-top: auto; display: flex; gap: 8px; }
+  .a-b button { flex: 1; height: 40px; border-radius: 12px; border: 1px solid #45433D; background: #2B2A27; color: #F5F4ED; font-weight: 600; cursor: pointer; }
+  .a-b button:hover { background: #36342F; }
+  .a-b .go { background: var(--accent); border-color: var(--accent); color: #1F1E1D; flex: 1.3; }
+</style>
+</head>
+<body>
+<div class="a" data-tauri-drag-region>
+  <div class="a-h" data-tauri-drag-region><div class="toki" id="toki" aria-hidden="true"></div><span id="label" data-tauri-drag-region>POMODORO</span></div>
+  <div class="a-t" id="title" data-tauri-drag-region>—</div>
+  <div class="a-s" id="sub"></div>
+  <div class="a-b">
+    <button class="go" id="ok" autofocus>OK</button>
+    <button id="skip">Lewati</button>
+    <button id="stop">Stop</button>
+  </div>
+</div>
+<script src="pomo_alert.js"></script>
+</body>
+</html>

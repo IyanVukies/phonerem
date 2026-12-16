@@ -38,6 +38,13 @@ const openMain = () => T && T.invoke("open_main");
 
 let pomo = null;
 
+/** Mulai Pomodoro langsung dari widget (tanpa membuka jendela utama). */
+function focusBtn(taskId, title) {
+  const m = (pomo && pomo.config && pomo.config.focus_min) || 25;
+  return h("button", { class: "w-btn w-go", title: taskId ? `Fokus ${m} menit untuk “${title}”` : `Fokus umum ${m} menit`,
+    onclick: () => T && T.invoke("pomo_start", { taskId, title }) }, `▶ Fokus ${m}`);
+}
+
 /* Baris Daily Life di bawah widget: +1 teguk, urungkan, Sleep/Wake. Aksinya dijalankan jendela utama
    (lewat event), supaya hanya ada satu penulis data dan antrean offline tetap satu. */
 const daily = (kind) => window.__TAURI__ && window.__TAURI__.event.emit("daily-action", kind);
@@ -102,6 +109,7 @@ function render() {
     kids.push(h("div", { class: "w-e" }, "Buka aplikasi Timeloo dan masuk dulu."));
   } else if (!next) {
     kids.push(h("div", { class: "w-t", onclick: openMain }, "Tidak ada jadwal"), h("div", { class: "w-e" }, "Buka Calendar untuk menjadwalkan task."));
+    if (S.token) kids.push(h("div", { class: "w-cr" }, h("span", {}), focusBtn(null, "")));
   } else {
     const t = (S.tasks || {})[next.task_id], p = t && (S.projects || {})[t.project_id];
     const bs = new Date(next.start_ts * 1000), be = new Date(next.end_ts * 1000), live = bs <= now;
@@ -109,7 +117,10 @@ function render() {
       h("div", { class: "w-t", title: "Buka aplikasi", onclick: openMain }, t ? t.title : next.title || "Blok waktu"),
       h("div", { class: "w-m" }, p ? h("span", { class: "dot", style: { background: safeColor(p.color) } }) : null,
         [p && p.name, `${when(bs)} ${hm(bs)}–${hm(be)}`].filter(Boolean).join(" · ")),
-      h("div", { class: "w-c" + (live ? " live" : "") }, live ? `Berlangsung · sisa ${dur(be - now)}` : `Mulai dalam ${dur(bs - now)}`));
+      h("div", { class: "w-cr" },
+        h("div", { class: "w-c" + (live ? " live" : "") }, live ? `Berlangsung · sisa ${dur(be - now)}` : `Mulai dalam ${dur(bs - now)}`),
+        // sesi sedang berjalan → fokus untuk task itu; selain itu fokus umum
+        live && t ? focusBtn(t.id, t.title) : focusBtn(null, "")));
     const rest = upcoming.slice(1).filter((b) => sameDay(new Date(b.start_ts * 1000), now)).slice(0, 3);
     if (rest.length) kids.push(h("div", { class: "w-l" }, rest.map((b) => {
       const tt = (S.tasks || {})[b.task_id];

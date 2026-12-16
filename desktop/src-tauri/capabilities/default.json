@@ -6,7 +6,8 @@
     "main",
     "widget",
     "ring",
-    "pet"
+    "pet",
+    "pomo-alert"
   ],
   "permissions": [
     "core:default",

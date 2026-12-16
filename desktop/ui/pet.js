@@ -27,6 +27,7 @@ const isoDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getD
 const short = (s, n = 22) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
 let ringing = null, pomo = null;
+const pomoActive = () => !!(pomo && pomo.active);
 let state = "santai", info = { title: "", text: "" }, frac = 0;
 
 function load() { try { return JSON.parse(localStorage.getItem("pengingat")) || {}; } catch { return {}; } }
@@ -140,10 +141,15 @@ window.addEventListener("contextmenu", (e) => { e.preventDefault(); el.menu.clas
 window.addEventListener("mousedown", (e) => { if (!el.menu.contains(e.target)) el.menu.classList.remove("show"); }, true);
 window.addEventListener("blur", () => el.menu.classList.remove("show"));
 const daily = (kind) => T && T.event.emit("daily-action", kind);
+document.getElementById("m-focus").onclick = () => {
+  el.menu.classList.remove("show");
+  if (pomoActive()) invoke("pomo_stop"); else invoke("pomo_start", { taskId: null, title: "" });
+};
 document.getElementById("m-sip").onclick = () => { el.menu.classList.remove("show"); daily("sip"); };
 document.getElementById("m-sleep").onclick = () => { el.menu.classList.remove("show"); daily("sleep"); };
 window.addEventListener("contextmenu", () => {
   const asleep = Object.values(load().sleep || {}).some((r) => r.wake_ts == null);
+  document.getElementById("m-focus").textContent = pomoActive() ? "Stop fokus" : "Mulai fokus";
   document.getElementById("m-sleep").textContent = asleep ? "Wake (akhiri tidur)" : "Sleep (mulai tidur)";
 });
 document.getElementById("m-widget").onclick = () => { el.menu.classList.remove("show"); invoke("pet_to_widget"); };
