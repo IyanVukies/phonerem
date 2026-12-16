@@ -154,7 +154,7 @@ class FocusActivity : Activity() {
             idle -> R.drawable.toki_siap
             s.phase == Pomodoro.Phase.WORK && !s.paused -> R.drawable.toki_fokus
             s.paused -> R.drawable.toki_tidur
-            else -> R.drawable.toki_santai
+            else -> R.drawable.toki_istirahat
         })
         ofText.text = when {
             idle -> "${cfg.work} mnt fokus · ${cfg.short} mnt istirahat"

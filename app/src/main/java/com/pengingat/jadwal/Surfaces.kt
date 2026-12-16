@@ -476,9 +476,9 @@ object Surfaces {
         if (p.active) {
             val name = short(p.title.ifBlank { "Fokus umum" })
             val work = p.phase == Pomodoro.Phase.WORK
-            return if (p.paused) Mood(if (work) R.drawable.toki_fokus else R.drawable.toki_santai, "DIJEDA", name, "Sisa ${Pomodoro.mmss(p.pausedLeft)}")
+            return if (p.paused) Mood(if (work) R.drawable.toki_fokus else R.drawable.toki_istirahat, "DIJEDA", name, "Sisa ${Pomodoro.mmss(p.pausedLeft)}")
             else if (work) Mood(R.drawable.toki_fokus, "FOKUS 🍅 ${p.done + 1}", name, "", p.endAt, "Fokus ")
-            else Mood(R.drawable.toki_santai, Pomodoro.label(p.phase).uppercase(), "Istirahat dulu~", "lalu $name", p.endAt, "Istirahat ")
+            else Mood(R.drawable.toki_istirahat, Pomodoro.label(p.phase).uppercase(), "Istirahat dulu~", "lalu $name", p.endAt, "Istirahat ")
         }
         val loggedIn = Cloud.loggedIn(ctx)
         val tasks = if (loggedIn) Cloud.tasks(ctx) else emptyList()

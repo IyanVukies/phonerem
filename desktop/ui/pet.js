@@ -13,6 +13,7 @@ const ANIM = {
   poisoned:  { row: 4, frames: 4, ms: 200 },
   level_up:  { row: 5, frames: 5, ms: 120 },
   tidur:     { row: 6, frames: 4, ms: 420 },
+  istirahat: { row: 7, frames: 8, ms: 400 }, // ocha setelah fokus
 };
 let SCALE = 3, CELL = 40 * SCALE; // diubah lewat Settings › Ukuran Toki (0.75× / 1× / 1.5×)
 const SOON_MIN = 10;
@@ -60,7 +61,7 @@ function compute() {
     const mm = `${pad(Math.floor(Math.max(0, left) / 60000))}:${pad(Math.floor(Math.max(0, left) / 1000) % 60)}`;
     const name = short((S.tasks || {})[pomo.task_id]?.title || pomo.title || "Fokus umum");
     if (pomo.phase === "focus") { frac = Math.max(0, Math.min(1, left / total)); return ["fokus", { title: `🍅 ${name}`, text: `Fokus · ${mm}` }]; }
-    return ["santai", { title: "Istirahat dulu~", text: `${mm} · lalu ${name}` }];
+    return ["istirahat", { title: "Istirahat dulu~", text: `${mm} · lalu ${name}` }];
   }
   if (live) {
     const dur = live.end_ts - live.start_ts, left = live.end_ts * 1000 - nowMs;
@@ -81,7 +82,7 @@ function applyScale(k) {
   const f = [0.75, 1, 1.5].includes(Number(k)) ? Number(k) : 1;
   SCALE = 3 * f; CELL = 40 * SCALE;
   Object.assign(el.toki.style, { width: CELL + "px", height: CELL + "px", marginLeft: -CELL / 2 + "px",
-    backgroundSize: `${320 * SCALE}px ${280 * SCALE}px` });
+    backgroundSize: `${320 * SCALE}px ${320 * SCALE}px` });
 }
 
 let frame = 0, last = 0;

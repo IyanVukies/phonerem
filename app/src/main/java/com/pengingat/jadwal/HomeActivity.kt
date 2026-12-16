@@ -637,7 +637,7 @@ class HomeActivity : Activity() {
         val card = Ui.card(this)
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         row.addView(android.widget.ImageView(this).apply {
-            setImageResource(if (s.active && s.phase == Pomodoro.Phase.WORK) R.drawable.toki_fokus else R.drawable.toki_santai)
+            setImageResource(if (s.active && s.phase == Pomodoro.Phase.WORK) R.drawable.toki_fokus else if (s.active) R.drawable.toki_istirahat else R.drawable.toki_santai)
             contentDescription = null
         }, LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)))
         val col = LinearLayout(this).apply {

@@ -315,6 +315,45 @@ def juken(k, with_bar=False):
     return img
 
 
+# ------------------------------------------------------------------ mode "istirahat": ocha (teh hijau) setelah fokus
+STEAM = (226, 228, 222, 255)
+CUP = (142, 186, 140, 255); CUP_D = (98, 140, 96, 255); TEA = (176, 196, 96, 255)
+
+
+def blob(img, pts, fill, edge=OUT):
+    """Isi + garis tepi 1px."""
+    pts = set(pts)
+    ring = {(x + a, y + b) for x, y in pts for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1))} - pts
+    put(img, list(ring), edge)
+    put(img, list(pts), fill)
+
+
+def steam(img, x, y, k):
+    pts = [(x + [0, 1, 1, 0, -1, -1, 0][(j + k * 2) % 7], y - j) for j in range(7)]
+    blob(img, pts[: 4 + (k % 4)], STEAM)        # uap naik bertahap lalu ulang
+
+
+def cup(img, x, y):
+    """Yunomi 10x8 (x, y = pojok kiri atas)."""
+    w, h = 10, 8
+    put(img, [(x + i, y) for i in range(w)], OUT)
+    put(img, [(x + i, y + 1) for i in range(1, w - 1)], TEA)
+    for r in range(2, h):
+        put(img, [(x + i, y + r) for i in range(1, w - 1)], CUP_D if r in (3, 4) else CUP)
+    for r in range(1, h):
+        put(img, [(x, y + r), (x + w - 1, y + r)], OUT)
+    put(img, [(x + i, y + h) for i in range(1, w - 1)], OUT)
+    put(img, [(x + 1, y + 2), (x + 1, y + 5), (x + 1, y + 6)], SHINE)
+
+
+def ocha(k):
+    img, cx, top = slime(face=["happy", "happy", "blink", "happy"][k % 4], mouth_kind="smile", squash=1 if k % 4 == 2 else 0)
+    cup(img, 23, 26)
+    steam(img, 26, 23, k)
+    steam(img, 30, 22, k + 2)
+    return img
+
+
 PALE = {"base": (214, 160, 140, 255), "dark": (178, 126, 112, 255), "deep": (134, 96, 92, 255), "light": (232, 196, 180, 255)}
 
 
@@ -359,6 +398,7 @@ def states(with_bar=True):
             zzz(img, 33, 2, 4)
         f.append(img)
     s["tidur"] = f
+    s["istirahat"] = [ocha(k) for k in range(8)]
     return s
 
 
@@ -370,6 +410,7 @@ LABELS = {
     "poisoned": ("Lewat deadline", "Status poisoned"),
     "level_up": ("Semua beres", "Level up!"),
     "tidur": ("Malam / kosong", "Rest at inn · Zzz"),
+    "istirahat": ("Istirahat Pomodoro", "Nyeruput ocha"),
 }
 
 if __name__ == "__main__":

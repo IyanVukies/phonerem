@@ -6,8 +6,8 @@ Satu sistem, tiga bagian yang saling sinkron:
 
 | Bagian | Versi terbaru | Isi |
 |---|---|---|
-| 🖥️ **PC (Windows)** | **0.9.1** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
-| 📱 **HP (Android)** | **2.7.3** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
+| 🖥️ **PC (Windows)** | **0.9.2** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
+| 📱 **HP (Android)** | **2.7.4** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
 | ☁️ **Server** | **0.7.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
 
 Urutan: terbaru di atas. Semua tanggal 2026.
@@ -15,6 +15,11 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## 🖥️ PC (Windows)
+
+### 0.9.2 — 17 Des · Toki istirahat ocha
+- **Animasi baru saat istirahat Pomodoro**: Toki santai menyeruput ocha (teh hijau) dengan uap yang mengepul. Sebelumnya istirahat memakai animasi santai biasa.
+- Kartu alarm "Fokus selesai" juga memakai Toki ocha.
+- Api semangat di mode fokus dibuat lebih penuh, jadi tidak lagi terlihat seperti rambut.
 
 ### 0.9.1 — 17 Des · Toki mode juken
 - **Animasi fokus Toki diganti gaya "juken"**: hachimaki putih dengan bulatan merah dan simpul yang berkibar, mata penuh tekad, pensil menulis di buku, dan **api semangat** yang berkobar di belakang. Animasinya sedikit lebih cepat. Bar sisa waktu tetap ada.
@@ -154,6 +159,10 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## 📱 HP (Android)
+
+### 2.7.4 — 17 Des · Toki istirahat ocha
+- Saat istirahat Pomodoro, Toki di widget, kartu Fokus dan tab Hari ini menyeruput ocha.
+- Gambar Toki fokus ikut diperbarui (api lebih penuh).
 
 ### 2.7.3 — 17 Des
 - Gambar Toki fokus (widget, kartu Fokus, layar Fokus) memakai gaya "juken" yang baru.

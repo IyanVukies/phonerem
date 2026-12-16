@@ -9,8 +9,8 @@ function show(a) {
   $("label").textContent = breakStarted ? "FOKUS SELESAI" : "ISTIRAHAT SELESAI";
   $("title").textContent = breakStarted ? (a.phase === "long" ? "Istirahat panjang dulu~" : "Istirahat dulu~") : "Waktunya fokus lagi";
   $("sub").textContent = a.body;
-  // baris Toki di sprite: 0 = santai (istirahat), 3 = fokus
-  $("toki").style.backgroundPosition = `0 ${breakStarted ? 0 : -120}px`;
+  // baris Toki di sprite: 7 = istirahat (ocha), 3 = fokus
+  $("toki").style.backgroundPosition = `0 ${breakStarted ? -280 : -120}px`;
   $("skip").textContent = "Lewati";
   $("skip").title = breakStarted ? "Langsung fokus lagi" : "Langsung istirahat";
   $("ok").focus();
