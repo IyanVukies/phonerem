@@ -197,6 +197,102 @@ def zzz(img, x, y, size):
     put(img, pts, OUT)
 
 
+# ------------------------------------------------------------------ mode "juken": hachimaki + pensil + api semangat
+RED = (196, 58, 44, 255)          # bulatan di hachimaki
+FIRE_O = (172, 52, 34, 255)       # tepi api
+FIRE_M = (236, 112, 52, 255)      # api tengah
+FIRE_Y = (255, 196, 77, 255)      # inti api
+PAPER = (250, 251, 248, 255)
+LINE = (196, 190, 176, 255)
+WOOD = (242, 193, 78, 255)        # badan pensil
+LEAD = (70, 62, 54, 255)
+
+
+def flames(img, cx, base_y, k):
+    """Tiga lidah api di belakang badan; tinggi & ujungnya bergoyang per frame."""
+    jig = [0, 2, 1, 3]
+    for i, (x0, h, hw) in enumerate(((cx - 12, 15, 4), (cx - 5, 20, 4), (cx + 4, 22, 5), (cx + 12, 15, 4))):
+        h = h + jig[(i + k) % 4] - 1
+        for j in range(h):
+            y = base_y - j
+            t = j / h
+            half = max(0, round(hw * (1 - t ** 1.6)))
+            sway = (1 if (k + i) % 2 else -1) if t > 0.55 else 0
+            xc = round(x0 + sway)
+            for x in range(xc - half, xc + half + 1):
+                r = abs(x - xc) / max(1, half)
+                c = FIRE_O if (r > 0.7 or t > 0.85) else FIRE_M if (r > 0.35 or t > 0.6) else FIRE_Y
+                put(img, [(x, y)], c)
+            if half == 0:
+                put(img, [(xc, y)], FIRE_O)
+
+
+def hachimaki(img, mask, cx, top, k):
+    """Ikat kepala putih + bulatan merah di depan, simpul & ekor berkibar di kanan."""
+    band = [top + 4, top + 5]
+    for y in band:
+        xs = [x for (x, yy) in mask if yy == y]
+        if not xs:
+            continue
+        for x in range(min(xs) + 1, max(xs)):
+            put(img, [(x, y)], SHINE)
+    for y in (top + 3,):
+        xs = [x for (x, yy) in mask if yy == y]
+        if xs:
+            put(img, [(x, y) for x in range(min(xs) + 1, max(xs))], OUT)
+    put(img, [(int(cx) - 1, band[0]), (int(cx), band[0]), (int(cx) - 1, band[1]), (int(cx), band[1])], RED)
+    # simpul di sisi kanan + dua ekor kain yang berkibar
+    kx = max(x for (x, yy) in mask if yy == band[0])
+    up = k % 2
+    put(img, [(kx, band[0] - 1), (kx + 1, band[0] - 1), (kx + 1, band[0]), (kx + 1, band[1]), (kx, band[1] + 1), (kx + 1, band[1] + 1)], OUT)
+    put(img, [(kx, band[0]), (kx, band[1])], SHINE)
+    tail1 = [(kx + 2 + i, band[0] - 1 - (i // 2 if up else 0) + (0 if up else i // 3)) for i in range(5)]
+    tail2 = [(kx + 2 + i, band[1] + 1 + (i // 3 if up else i // 2)) for i in range(4)]
+    for tail in (tail1, tail2):
+        put(img, tail, SHINE)
+        put(img, [(x, y - 1) for x, y in tail] + [(x, y + 1) for x, y in tail], OUT)
+        put(img, tail, SHINE)
+
+
+def notebook(img, k):
+    """Buku catatan di depan badan + pensil yang bergerak menulis."""
+    x0, x1, y0, y1 = 9, 30, 29, 34
+    for y in range(y0, y1 + 1):
+        put(img, [(x, y) for x in range(x0, x1 + 1)], PAPER)
+    put(img, [(x, y0) for x in range(x0, x1 + 1)] + [(x, y1) for x in range(x0, x1 + 1)] +
+        [(x0, y) for y in range(y0, y1 + 1)] + [(x1, y) for y in range(y0, y1 + 1)], OUT)
+    put(img, [(x, y0 + 2) for x in range(x0 + 2, x1 - 1)] + [(x, y0 + 4) for x in range(x0 + 2, x1 - 6)], LINE)
+    # coretan yang makin panjang
+    tx, ty = x0 + 13 + k * 2, y0 + 3
+    put(img, [(x, y0 + 4) for x in range(x0 + 2, tx)], LEAD)
+    # pensil miring di sisi kanan (tidak menutupi wajah), ujung menyentuh kertas
+    pts = [(tx + i, ty - i) for i in range(1, 6)]
+    put(img, [(tx, ty)], LEAD)
+    put(img, pts[:1], (236, 200, 160, 255))
+    put(img, pts[1:4], WOOD)
+    put(img, pts[4:], RED)
+    put(img, [(x + 1, y) for x, y in pts] + [(x - 1, y) for x, y in pts[1:]], OUT)
+
+
+def juken(k, with_bar=False):
+    img = blank()
+    bottom = 32
+    mask, top = body_mask(bottom, 1 if k == 2 else 0, 19.5)
+    xs = [x for x, _ in mask]
+    cx = (min(xs) + max(xs)) / 2
+    flames(img, cx, top + 10, k)
+    cx = paint_body(img, mask, top, bottom)
+    hachimaki(img, mask, cx, top, k)
+    ey = top + 7
+    eyes(img, cx, ey, "focus")
+    blush(img, cx, ey + 4)
+    mouth(img, cx, ey + 4, "flat")
+    notebook(img, k)
+    if with_bar:
+        bar(img, 36, 0.6 - k * 0.02)
+    return img
+
+
 PALE = {"base": (214, 160, 140, 255), "dark": (178, 126, 112, 255), "deep": (134, 96, 92, 255), "light": (232, 196, 180, 255)}
 
 
@@ -217,13 +313,7 @@ def states(with_bar=True):
         waves(img, cx, top + 9)
         f.append(img)
     s["berdering"] = f
-    f = []
-    for i, frac in enumerate((0.62, 0.6, 0.58, 0.56)):
-        img, cx, top = slime(face="focus", mouth_kind="flat", bottom=32, shadow_y=32)
-        if with_bar:
-            bar(img, 35, frac)
-        f.append(img)
-    s["fokus"] = f
+    s["fokus"] = [juken(k, with_bar) for k in range(4)]
     f = []
     for sq in (0, 0, 1, 0):
         img, cx, top = slime(face="worried", mouth_kind="wobble", palette=PALE, squash=sq)
@@ -254,7 +344,7 @@ LABELS = {
     "santai": ("Santai", "Idle bounce + kedip"),
     "siap": ("10 menit lagi", 'Encounter alert "!"'),
     "berdering": ("Berdering", "Bergetar + gelombang"),
-    "fokus": ("Sesi berjalan", "Bar HP/XP waktu"),
+    "fokus": ("Fokus", "Hachimaki + api semangat"),
     "poisoned": ("Lewat deadline", "Status poisoned"),
     "level_up": ("Semua beres", "Level up!"),
     "tidur": ("Malam / kosong", "Rest at inn · Zzz"),

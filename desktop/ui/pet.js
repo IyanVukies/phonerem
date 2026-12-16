@@ -9,7 +9,7 @@ const ANIM = {
   santai:    { row: 0, frames: 8, ms: 160 },
   siap:      { row: 1, frames: 5, ms: 110 },
   berdering: { row: 2, frames: 4, ms: 90 },
-  fokus:     { row: 3, frames: 4, ms: 220 },
+  fokus:     { row: 3, frames: 4, ms: 160 }, // juken: hachimaki + pensil + api
   poisoned:  { row: 4, frames: 4, ms: 200 },
   level_up:  { row: 5, frames: 5, ms: 120 },
   tidur:     { row: 6, frames: 4, ms: 420 },
