@@ -516,11 +516,13 @@ fn surface_alive(app: AppHandle, window: tauri::WebviewWindow) {
 #[cfg(windows)]
 fn autostart_registered(app: &AppHandle) -> bool {
     let exe = std::env::current_exe().map(|p| p.display().to_string().to_lowercase()).unwrap_or_default();
-    windows_registry::CURRENT_USER
-        .open(r"Software\Microsoft\Windows\CurrentVersion\Run")
-        .and_then(|k| k.get_string(&app.package_info().name))
-        .map(|v| v.to_lowercase().contains(&exe))
-        .unwrap_or(false)
+    // dijalankan sebagai admin, plugin menulis ke HKLM; biasanya HKCU
+    [windows_registry::CURRENT_USER, windows_registry::LOCAL_MACHINE].iter().any(|root| {
+        root.open(r"Software\Microsoft\Windows\CurrentVersion\Run")
+            .and_then(|k| k.get_string(&app.package_info().name))
+            .map(|v| v.to_lowercase().contains(&exe))
+            .unwrap_or(false)
+    })
 }
 #[cfg(not(windows))]
 fn autostart_registered(app: &AppHandle) -> bool {

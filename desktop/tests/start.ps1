@@ -20,7 +20,7 @@ public static class Win {
     return found; }
 }
 "@
-$cfg = "$env:APPDATA\id.tegariman.pengingat"; $run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+$cfg = "$env:APPDATA\id.tegariman.pengingat"; $run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run", "HKLM:\Software\Microsoft\Windows\CurrentVersion\Run"
 $script:bad = 0
 function Check($name, $ok) { Write-Host ("{0}  {1}" -f $(if ($ok) { "OK   " } else { "GAGAL" }), $name); if (-not $ok) { $script:bad++ } }
 function Kill-App { Get-Process timeloo -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3 }
@@ -35,7 +35,7 @@ function Shown($title) {
   $r = New-Object Win+R; [void][Win]::GetWindowRect($h, [ref]$r); $cx = ($r.L + $r.Rr) / 2; $cy = ($r.T + $r.B) / 2
   Write-Host "       $title di ($($r.L), $($r.T)) $($r.Rr - $r.L)x$($r.B - $r.T)"
   return $cx -ge 0 -and $cy -ge 0 -and $cx -lt [Win]::GetSystemMetrics(0) -and $cy -lt [Win]::GetSystemMetrics(1) }
-function HasRun { $null -ne (Get-ItemProperty $run -ErrorAction SilentlyContinue).Timeloo }
+function HasRun { @($run | Where-Object { (Get-ItemProperty $_ -ErrorAction SilentlyContinue).Timeloo }).Count -gt 0 }
 
 # persis seperti di laptop pengguna: Toki pernah di-"Sembunyikan", autostart hilang karena uninstall versi lama
 $laptop = '{"ring":true,"widget":false,"pet":true,"first_run_done":true,"close_to_tray":true,"toki_scale":0.75,"pomo_alarm":true}'
@@ -44,6 +44,7 @@ if ($Baseline) { Check "0.9.2: bug terulang, Toki TIDAK tampil saat Windows mula
 
 Check "pengaturan lama: Toki tampil saat Windows mulai" (Shown "Toki")
 Check "autostart dipasang lagi" (HasRun)
+Get-Content "$cfg\start.log" | ForEach-Object { Write-Host "       $_" }
 Check "halaman Toki hidup" ((Get-Content "$cfg\start.log" -Raw) -match "halaman pet siap")
 [void][Win]::ShowWindow([Win]::Find($script:p.Id, "Toki"), 0); Start-Sleep 20
 Check "disembunyikan pihak lain: muncul lagi sendiri" (Shown "Toki")
