@@ -476,6 +476,8 @@ fn guard_tick(app: &AppHandle, n: u32, dt: u64) {
     }
     if !w.is_visible().unwrap_or(true) {
         log_start(app, &format!("{label} tidak tampil, ditampilkan lagi"));
+        // kalau disembunyikan pihak lain, tao masih mengira jendelanya tampil dan show() saja diabaikan
+        let _ = w.hide();
         let _ = w.show();
     }
     rescue_offscreen(app, &w);

@@ -6,15 +6,26 @@ Satu sistem, tiga bagian yang saling sinkron:
 
 | Bagian | Versi terbaru | Isi |
 |---|---|---|
-| 🖥️ **PC (Windows)** | **0.9.3** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
-| 📱 **HP (Android)** | **2.7.4** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
-| ☁️ **Server** | **0.7.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
+| 🖥️ **PC (Windows)** | **0.10.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
+| 📱 **HP (Android)** | **2.8** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
+| ☁️ **Server** | **0.8.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
 
 Urutan: terbaru di atas. Semua tanggal 2026.
 
 ---
 
 ## 🖥️ PC (Windows)
+
+### 0.10.0 — 23 Des · Pengingat vs Kerja, jadwal basi, kelola project
+- **Task punya jenis: 🔔 Pengingat atau 🎯 Kerja** (default Pengingat, termasuk semua task lama).
+  - Alarm: tombol utamanya sekarang **Oke**. Tombol **🍅 Mulai fokus** hanya muncul untuk Kerja.
+  - Selama acara Pengingat berlangsung, Toki santai (bukan mode juken) dan widget tidak menawarkan fokus.
+- **Jadwal basi**: kalau sesi sudah lewat tapi task belum selesai, Toki, widget, dan Today bertanya **"sudah?"**.
+  - **✓ Sudah** menandai selesai. **Geser** memindahkan jadwal, dengan tebakan awal hari deadline di jam yang sama. **Nanti** bertanya lagi 3 jam kemudian.
+  - Pengingat: sesinya dipindah, dan deadline yang terlewati ikut mundur. Kerja: dibuat sesi baru, sesi lama tetap jadi riwayat.
+- **Kelola project**: ganti nama dan warna, **Arsipkan** (bisa dikembalikan dari Arsip), atau **Hapus** dengan pilihan simpan atau hapus task-nya.
+- Perbaikan: widget yang disembunyikan program lain sekarang benar-benar dimunculkan lagi.
+- Perlu server 0.8.
 
 ### 0.9.3 — 23 Des · Widget selalu muncul saat start
 - Perbaikan: Toki/widget kadang tidak muncul saat Windows mulai atau aplikasi dibuka.
@@ -169,6 +180,12 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 
 ## 📱 HP (Android)
 
+### 2.8 — 23 Des · Pengingat vs Kerja, jadwal basi, kelola project
+- **Jenis Pengingat / Kerja** di detail task. Layar dering task Kerja punya tombol **🍅 Mulai fokus**; Pengingat cukup **Oke** atau Tunda.
+- **Jadwal basi**: begitu sesi selesai dan task belum ditandai, muncul notifikasi **"sudah?"** dengan tombol Sudah / Geser / Nanti, plus kartu di Hari ini.
+- **Kelola project** di tab Task: pilih project, lalu Kelola… untuk ganti nama, warna, arsipkan, atau hapus.
+- Perlu server 0.8.
+
 ### 2.7.4 — 17 Des · Toki istirahat ocha
 - Saat istirahat Pomodoro, Toki di widget, kartu Fokus dan tab Hari ini menyeruput ocha.
 - Gambar Toki fokus ikut diperbarui (api lebih penuh).
@@ -247,6 +264,11 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 
 ## ☁️ Server
 
+### 0.8.0 — 23 Des
+- Kolom **`kind`** di task (`reminder` / `work`). Database lama ditambah otomatis, semua task lama jadi `reminder`.
+- `DELETE /v1/projects/{id}?tasks=keep|delete`: simpan task-nya (default) atau ikut hapus.
+- Konektor Claude: `jenis` bisa dibaca, diisi, dan diubah. Project arsip tidak muncul di daftar, tapi namanya tetap terbaca di riwayat.
+
 ### 0.7.0 — 14 Des · Daily Life
 - **Tabel baru: `hydration`** (teguk + ml per catatan, supaya histori tidak berubah saat ml/teguk diganti).
   - `POST /v1/hydration` aman dikirim ulang, `DELETE` untuk urungkan.
@@ -293,6 +315,6 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## Rencana
-- **Weekly review** hasil uji pakai (13–20 Des) via Claude: belum dilakukan.
-- **Tahap 4**: Goals & Insights, isinya ditentukan dari hasil review.
-- **Android**: alarm saat fokus/istirahat Pomodoro selesai, seperti di PC (sekarang baru bunyi singkat + notifikasi).
+- **Manage Project** (fitur besar): termasuk cicil otomatis, yaitu usulan sesi dari deadline dan total jam di slot kosong.
+- **Insight**: ditunda. Goals tidak jadi dibuat.
+- Belum diputuskan: memilih task saat mulai "Fokus umum", dan alarm Pomodoro di Android seperti di PC.

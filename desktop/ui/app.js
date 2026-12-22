@@ -272,7 +272,7 @@ function shell() {
 function sidebar() {
   const nav = (v, label) => h("button", { class: "nav" + (UI.view === v ? " on" : ""), "aria-current": UI.view === v ? "page" : null,
     onclick: () => { UI.view = v; render(true); sync(); } }, icon(v), label);
-  const soon = (v, label) => h("button", { class: "nav", disabled: true, title: "Menyusul di tahap 4" }, icon(v), label, h("span", { class: "tag" }, "nanti"));
+  const soon = (v, label) => h("button", { class: "nav", disabled: true, title: "Menyusul" }, icon(v), label, h("span", { class: "tag" }, "nanti"));
   const open = (pid) => tasks().filter((t) => t.status !== "done" && !archived(t) && (!pid || t.project_id === pid)).length;
   const proj = (p) => h("button", { class: "proj" + (UI.project === (p ? p.id : null) ? " on" : ""),
     onclick: () => { UI.project = p ? p.id : null; if (UI.view === "today") UI.view = "projects"; render(true); } },
@@ -280,7 +280,7 @@ function sidebar() {
   return h("nav", { class: "side", "aria-label": "Navigasi" },
     h("div", { class: "brand" }, h("img", { class: "logo", src: "logo.svg", alt: "" }), h("img", { class: "wordmark", src: "wordmark.svg", alt: "Timeloo" })),
     nav("today", "Today"), nav("projects", "Projects"), nav("calendar", "Calendar"), nav("daily", "Daily Life"),
-    soon("goals", "Goals"), soon("insights", "Insights"),
+    soon("insights", "Insights"),
     h("div", { class: "side-h", title: "Angka = task aktif (Belum + Sedang jalan)" }, "PROJECT", h("span", { style: { float: "right", fontWeight: 400, letterSpacing: 0 } }, "task aktif")),
     proj(null), projects().map(proj),
     h("button", { class: "proj", style: { color: "var(--accent-dk)" }, onclick: () => projectModal(null) }, "+ Project baru"),

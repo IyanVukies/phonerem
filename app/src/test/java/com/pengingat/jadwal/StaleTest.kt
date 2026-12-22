@@ -75,7 +75,7 @@ class StaleTest {
         val root = a.window.decorView
         assertTrue(texts(root).toString(), texts(root).any { it.contains("SPBU Coco” sudah?") }); assertFalse(texts(root).any { it.contains("Task arsip” sudah?") })
         shot(root, "hp_hariini")
-        fun click(v: View, s: String): Boolean = when { v is ViewGroup -> (0 until v.childCount).any { click(v.getChildAt(it), s) }; v is TextView && v.text.toString() == s -> v.performClick(); else -> false }
+        fun click(v: View, s: String): Boolean = when { v is ViewGroup -> (0 until v.childCount).any { click(v.getChildAt(it), s) }; v is TextView && v.isClickable && v.text.toString().endsWith(s) -> v.performClick(); else -> false }
         assertTrue(click(root, "Task")); shadowOf(android.os.Looper.getMainLooper()).idle()
         assertTrue(texts(root).any { it == "Arsip (1)" }); assertFalse(texts(root).any { it == "Task arsip" }); assertTrue(texts(root).any { it.contains("🎯 Kerja") })
         shot(root, "hp_task")
