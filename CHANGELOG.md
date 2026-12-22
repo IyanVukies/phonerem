@@ -6,7 +6,7 @@ Satu sistem, tiga bagian yang saling sinkron:
 
 | Bagian | Versi terbaru | Isi |
 |---|---|---|
-| 🖥️ **PC (Windows)** | **0.9.2** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
+| 🖥️ **PC (Windows)** | **0.9.3** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
 | 📱 **HP (Android)** | **2.7.4** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
 | ☁️ **Server** | **0.7.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
 
@@ -15,6 +15,15 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## 🖥️ PC (Windows)
+
+### 0.9.3 — 23 Des · Widget selalu muncul saat start
+- Perbaikan: Toki/widget kadang tidak muncul saat Windows mulai atau aplikasi dibuka.
+  - **Sembunyikan** di Toki dulu tersimpan permanen, jadi start berikutnya ikut tersembunyi. Sekarang **Sembunyikan sementara**: muncul lagi saat Timeloo dibuka atau Windows mulai. Centang di tray juga sementara. Untuk mematikan permanen: Settings › Tampilkan di desktop.
+  - **Autostart** hilang kalau versi lama di-uninstall saat update. Sekarang dipasang lagi otomatis saat Timeloo dibuka, kecuali memang dimatikan.
+  - Widget dijaga terus selama aplikasi jalan: kalau hilang, gagal dimuat, atau berada di luar layar, dimunculkan lagi. Sebelumnya hanya dicoba 3 kali dalam 15 detik pertama.
+- Update ini sekali menyalakan kembali widget dan autostart.
+- Riwayat start dicatat di `%APPDATA%\id.tegariman.pengingat\start.log`.
+- Setiap build sekarang dites dengan menyalakan aplikasi di Windows sungguhan.
 
 ### 0.9.2 — 17 Des · Toki istirahat ocha
 - **Animasi baru saat istirahat Pomodoro**: Toki santai menyeruput ocha (teh hijau) dengan uap yang mengepul. Sebelumnya istirahat memakai animasi santai biasa.
@@ -284,6 +293,6 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## Rencana
-- **Uji pakai 1 minggu** (13–20 Des), lalu weekly review via Claude.
-- **Tahap 4**: Goals & Insights, berdasarkan hasil uji pakai.
-- **Android**: Pomodoro, Ringkasan, dan Toki menyusul.
+- **Weekly review** hasil uji pakai (13–20 Des) via Claude: belum dilakukan.
+- **Tahap 4**: Goals & Insights, isinya ditentukan dari hasil review.
+- **Android**: alarm saat fokus/istirahat Pomodoro selesai, seperti di PC (sekarang baru bunyi singkat + notifikasi).
