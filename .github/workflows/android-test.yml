@@ -1,0 +1,29 @@
+name: Tes Android
+
+on:
+  push:
+    branches: [main, patch-jenis]
+    paths: ["app/**", "shared/**", ".github/workflows/android-test.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - run: ./gradlew testReleaseUnitTest -Pandroid.useAndroidX=true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hasil-tes-android
+          path: |
+            app/build/shots
+            app/build/test-results

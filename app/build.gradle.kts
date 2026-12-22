@@ -4,6 +4,7 @@ plugins {
 }
 
 android {
+    testOptions { unitTests.isIncludeAndroidResources = true }
     namespace = "com.pengingat.jadwal"
     compileSdk = 36
 
@@ -11,8 +12,8 @@ android {
         applicationId = "com.pengingat.jadwal"
         minSdk = 27
         targetSdk = 35
-        versionCode = 20
-        versionName = "2.7.4"
+        versionCode = 21
+        versionName = "2.8"
     }
 
     // Keystore tetap supaya update APK berikutnya bisa langsung di-install di atas versi lama.
@@ -39,4 +40,9 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 }
