@@ -16,6 +16,7 @@ class AlarmActivity : Activity() {
 
     private lateinit var listBox: LinearLayout
     private var pulse: ObjectAnimator? = null
+    private lateinit var focusBtn: android.view.View
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,8 +57,15 @@ class AlarmActivity : Activity() {
 
         val snooze = Prefs(this).snoozeMinutes
         root.addView(Ui.button(this, "Ulangi suara", Ui.Style.GHOST, dark = true) { send(RingService.ACTION_REPEAT) })
+        // hanya untuk task Kerja: hentikan dering lalu mulai Pomodoro
+        focusBtn = Ui.button(this, "🍅 Mulai fokus", Ui.Style.OUTLINE, dark = true) {
+            val r = RingService.current.firstOrNull { it.workTaskId != null }
+            send(RingService.ACTION_DISMISS)
+            if (r != null) FocusActivity.startFor(this, r.workTaskId, r.title)
+        }
+        root.addView(focusBtn)
         root.addView(Ui.button(this, "Tunda $snooze menit", Ui.Style.OUTLINE, dark = true) { send(RingService.ACTION_SNOOZE) })
-        root.addView(Ui.button(this, "Oke, matikan", Ui.Style.PRIMARY, dark = true) { send(RingService.ACTION_DISMISS) })
+        root.addView(Ui.button(this, "Oke", Ui.Style.PRIMARY, dark = true) { send(RingService.ACTION_DISMISS) })
 
         setContentView(root)
         refresh()
@@ -71,6 +79,7 @@ class AlarmActivity : Activity() {
     fun refresh() {
         if (RingService.current.isEmpty()) { finish(); return }
         listBox.removeAllViews()
+        focusBtn.visibility = if (RingService.current.any { it.workTaskId != null }) android.view.View.VISIBLE else android.view.View.GONE
         for (r in RingService.current) {
             listBox.addView(Ui.text(this, r.title, 30f, C.DARK_INK, serif = true).apply { gravity = Gravity.CENTER })
             listBox.addView(Ui.text(this, RingService.describe(r), 17f, C.DARK_MUTED).apply { gravity = Gravity.CENTER })

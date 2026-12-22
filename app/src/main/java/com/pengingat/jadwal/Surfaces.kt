@@ -488,10 +488,16 @@ object Surfaces {
         if (live != null) {
             val t = tasks.firstOrNull { it.id == live.taskId }
             val left = ((live.endTs * 1000 - now) / MIN).coerceAtLeast(1)
+            // acara (Pengingat): Toki santai; hanya task Kerja yang memakai mode fokus
+            if (t?.isWork != true) return Mood(R.drawable.toki_santai, "BERLANGSUNG", short(t?.title ?: live.title ?: "Sesi"), "Sisa $left mnt · sampai ${hm(live.endTs * 1000)}")
             return Mood(R.drawable.toki_fokus, "SEDANG JALAN", short(t?.title ?: live.title ?: "Sesi"), "Sisa $left mnt · sampai ${hm(live.endTs * 1000)}")
         }
         val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(now))
-        val late = tasks.filter { it.status != "done" && it.due != null && it.due < today }
+        if (loggedIn) Stale.list(ctx, now).firstOrNull { !Stale.isLater(ctx, it.block, now) }?.let {
+            return Mood(R.drawable.toki_santai, "SUDAH?", short(it.task.title), "Ketuk untuk tandai selesai atau geser")
+        }
+        val hidden = if (loggedIn) Cloud.archivedIds(ctx) else emptySet()
+        val late = tasks.filter { it.status != "done" && it.due != null && it.due < today && it.projectId !in hidden }
         if (late.isNotEmpty()) return Mood(R.drawable.toki_poisoned, "LEWAT DEADLINE", "${late.size} task belum selesai", short(late.first().title))
         val todayIds = tasks.filter { it.due == today }.map { it.id }.toSet() +
             blocks.filter { sameDay(it.startTs * 1000, now) }.mapNotNull { it.taskId }

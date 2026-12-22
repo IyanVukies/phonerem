@@ -149,7 +149,20 @@ textarea.input { height: 90px; padding: 8px 10px; resize: vertical; }
 .list-sec { max-width: 760px; margin-top: 18px; }
 .list-sec h2 { font-size: 19px; margin-bottom: 8px; }
 
+/* ---------- jadwal basi: "sudah?" ---------- */
+.stales { max-width: 760px; display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.stale { display: flex; align-items: center; gap: 8px; background: var(--accent-soft); border-radius: 12px; padding: 12px 14px; cursor: pointer; }
+.stale .grow { min-width: 0; flex: 1; }
+.stale .btn { white-space: nowrap; }
+.drawer .stale { flex-wrap: wrap; cursor: default; }
+.drawer .stale .grow { flex: 1 1 100%; }
+
 /* ---------- modal kecil & toast ---------- */
+.modal-more { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.opts { display: flex; flex-direction: column; gap: 8px; }
+.opt { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: pointer; }
+.opt.on { border-color: var(--accent); background: var(--accent-soft); }
+.opt .muted { font-size: 12px; margin-top: 2px; }
 .modal { margin: auto; width: 360px; background: var(--bg); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
 .swatches { display: flex; gap: 8px; }
 .swatches button { width: 32px; height: 32px; border-radius: 99px; border: 3px solid transparent; }

@@ -86,6 +86,7 @@ object Scheduler {
             Reminder(
                 key, t, "blk:${b.id}".hashCode().toLong(), begin,
                 task?.title ?: b.title ?: "Blok waktu", "", b.ringLeadMin, end = b.endTs * 1000,
+                workTaskId = task?.takeIf { it.isWork }?.id,
             )
         }
     }
@@ -133,7 +134,10 @@ object Scheduler {
     }
 
     fun reschedule(ctx: Context) {
-        try { rescheduleAlarm(ctx) } finally { Surfaces.refresh(ctx) }
+        try { rescheduleAlarm(ctx) } finally {
+            try { Stale.check(ctx) } catch (_: Exception) { }
+            Surfaces.refresh(ctx)
+        }
     }
 
     private fun rescheduleAlarm(ctx: Context) {

@@ -29,6 +29,8 @@ IMP_IN = {"tinggi": 1, "high": 1, "normal": 2, "sedang": 2, "rendah": 3, "low": 
 CPX_IN = {"ringan": 1, "easy": 1, "low": 1, "sedang": 2, "medium": 2, "berat": 3, "hard": 3, "high": 3}
 STATUS_IN = {"belum": "todo", "todo": "todo", "jalan": "doing", "sedang jalan": "doing", "doing": "doing",
              "selesai": "done", "done": "done"}
+KIND_IN = {"pengingat": "reminder", "kerja": "work"}
+KIND_OUT = {"reminder": "Pengingat", "work": "Kerja"}
 STATUS_OUT = {"todo": "Belum", "doing": "Sedang jalan", "done": "Selesai"}
 
 mcp = MCPServer(
@@ -40,10 +42,11 @@ mcp = MCPServer(
         "Sesi kerja (jadwal) akan BERDERING seperti telepon di HP & PC sebelum mulai, jadi konfirmasikan "
         "tanggal & jam sebelum menjadwalkan bila permintaan pengguna ambigu. "
         "Kepentingan: Tinggi/Normal/Rendah (default Normal). Complexity = tingkat kesulitan (Ringan/Sedang/Berat), "
-        "bukan durasi. Durasi (menit) = panjang tiap sesi. Deadline berbeda dengan jadwal. "
+        "bukan durasi. Jenis task: Pengingat (default: acara, meeting, ujian, urusan) atau Kerja (duduk mengerjakan; "
+        "alarmnya punya tombol mulai fokus). Durasi (menit) = panjang tiap sesi. Deadline berbeda dengan jadwal. "
         "Tidak ada tool hapus; untuk menghapus, minta pengguna melakukannya di aplikasi."
     ),
-    version="0.5.0",
+    version="0.8.0",
     website_url=PUBLIC_URL,
     auth_server_provider=provider,
     auth=AuthSettings(
@@ -92,7 +95,8 @@ def _all_blocks() -> list[dict]:
 
 
 def _projects() -> dict[str, dict]:
-    return {p["id"]: p for p in _call(_api().list_projects)}
+    """Termasuk yang diarsipkan, supaya nama project di riwayat tetap terbaca."""
+    return {p["id"]: p for p in _call(_api().list_projects, include_archived=True)}
 
 
 def _project_id(name_or_id: str | None) -> str | None:
@@ -101,6 +105,7 @@ def _project_id(name_or_id: str | None) -> str | None:
     ps = _projects()
     if name_or_id in ps:
         return name_or_id
+    ps = {k: p for k, p in ps.items() if not p["archived"]}
     q = name_or_id.strip().lower()
     hits = [p for p in ps.values() if p["name"].lower() == q] or [p for p in ps.values() if q in p["name"].lower()]
     if len(hits) == 1:
@@ -139,6 +144,7 @@ def _task_view(t: dict, blocks: list[dict], projects: dict, now: datetime, focus
         "status": STATUS_OUT.get(t["status"], t["status"]),
         "kepentingan": P.IMPORTANCE[P.importance(t)],
         "complexity": P.COMPLEXITY.get(t.get("complexity")) if t.get("complexity") else None,
+        "jenis": KIND_OUT.get(t.get("kind"), "Pengingat"),
         "deadline": t.get("due"), "durasi_menit": t.get("estimate_min"),
     }
     if t.get("subtasks_total"):
@@ -199,7 +205,7 @@ def hari_ini(tanggal: Annotated[str | None, Field(description="YYYY-MM-DD; koson
 def daftar_project() -> list[dict]:
     tasks = _tasks_raw()
     return [{"id": p["id"], "nama": p["name"], "task_aktif": sum(1 for t in tasks if t.get("project_id") == p["id"])}
-            for p in _projects().values()]
+            for p in _projects().values() if not p["archived"]]
 
 
 @mcp.tool(annotations=READ, description="Daftar task, bisa difilter project, status, atau kata kunci. Default tanpa task Selesai.")
@@ -319,6 +325,7 @@ def buat_task(
     durasi_menit: Annotated[int | None, Field(ge=5, le=24 * 60)] = None,
     status: Literal["belum", "jalan"] | None = None,
     catatan: str | None = None,
+    jenis: Annotated[Literal["pengingat", "kerja"] | None, Field(description="kosong = pengingat")] = None,
 ) -> dict:
     api = _api()
     body: dict[str, Any] = {"title": judul, "position": _now().timestamp()}
@@ -330,6 +337,8 @@ def buat_task(
         body["estimate_min"] = durasi_menit
     if catatan:
         body["notes"] = catatan
+    if jenis:
+        body["kind"] = KIND_IN[jenis]
     body.update(_attrs(kepentingan, complexity, status))
     t = _call(api.create_task, api.TaskIn(**body))
     return _view_by_id(t["id"])
@@ -348,9 +357,12 @@ def ubah_task(
     durasi_menit: Annotated[int | None, Field(ge=5, le=24 * 60)] = None,
     project: Annotated[str | None, Field(description="nama/id project, atau '' untuk tanpa project")] = None,
     catatan: str | None = None,
+    jenis: Literal["pengingat", "kerja"] | None = None,
 ) -> dict:
     api = _api()
     ch = _attrs(kepentingan, complexity, status)
+    if jenis:
+        ch["kind"] = KIND_IN[jenis]
     if judul:
         ch["title"] = judul
     if deadline is not None:

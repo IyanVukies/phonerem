@@ -163,6 +163,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".StaleReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".PomodoroReceiver"
             android:exported="false" />
 

@@ -120,6 +120,8 @@ def _migrate(con: sqlite3.Connection) -> None:
         con.execute("ALTER TABLE tasks ADD COLUMN priority INTEGER")
     if "complexity" not in cols:
         con.execute("ALTER TABLE tasks ADD COLUMN complexity INTEGER")
+    if "kind" not in cols:  # reminder = acara/pengingat, work = kerja (alarmnya punya tombol fokus)
+        con.execute("ALTER TABLE tasks ADD COLUMN kind TEXT NOT NULL DEFAULT 'reminder'")
 
 
 def reset_for_tests(path: str) -> None:

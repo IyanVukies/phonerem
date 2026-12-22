@@ -27,6 +27,7 @@ object Cloud {
         val due: String?, val estimateMin: Int?, val position: Double, val createdAt: Long,
         val priority: Int?,      // Kepentingan: 1 Tinggi, 2 Normal, 3 Rendah (kosong = Normal)
         val complexity: Int?,    // Tingkat kesulitan: 1 Ringan, 2 Sedang, 3 Berat (kosong = belum diklasifikasi)
+        val isWork: Boolean = false, // jenis: true = Kerja (alarm menawarkan fokus), false = Pengingat/acara
     )
     data class Subtask(val id: String, val taskId: String, val title: String, val done: Boolean, val position: Double, val createdAt: Long)
     data class Focus(val id: String, val taskId: String?, val startTs: Long, val endTs: Long, val minutes: Int)
@@ -176,12 +177,14 @@ object Cloud {
 
     private fun JSONObject.str(k: String): String? = if (isNull(k)) null else optString(k)
 
-    fun projects(ctx: Context): List<Project> {
+    fun projects(ctx: Context, archived: Boolean = false): List<Project> {
         val m = load(ctx).getJSONObject("projects")
-        return m.keys().asSequence().map { m.getJSONObject(it) }.filter { !it.optBoolean("archived") }.map {
+        return m.keys().asSequence().map { m.getJSONObject(it) }.filter { it.optBoolean("archived") == archived }.map {
             Project(it.getString("id"), it.getString("name"), it.optString("color", "#D97757"), it.optDouble("position", 0.0))
         }.sortedWith(compareBy({ it.position }, { it.name })).toList()
     }
+
+    fun archivedIds(ctx: Context): Set<String> = projects(ctx, archived = true).map { it.id }.toSet()
 
     fun tasks(ctx: Context): List<Task> {
         val m = load(ctx).getJSONObject("tasks")
@@ -192,6 +195,7 @@ object Cloud {
                 it.optDouble("position", 0.0), it.optLong("created_at"),
                 if (it.isNull("priority")) null else it.optInt("priority").takeIf { p -> p in 1..3 },
                 if (it.isNull("complexity")) null else it.optInt("complexity").takeIf { c -> c in 1..3 },
+                it.optString("kind") == "work",
             )
         }.sortedWith(compareBy({ it.position }, { it.createdAt })).toList()
     }
@@ -247,6 +251,31 @@ object Cloud {
 
     fun createProject(ctx: Context, name: String, color: String) {
         request(ctx, "POST", "/v1/projects", JSONObject().put("name", name).put("color", color).put("position", System.currentTimeMillis() / 1000.0))
+        sync(ctx)
+    }
+
+    fun updateProject(ctx: Context, id: String, changes: JSONObject) {
+        request(ctx, "PATCH", "/v1/projects/$id", changes)
+        sync(ctx)
+    }
+
+    /** [withTasks] false: task pindah ke "Tanpa project"; true: task, jadwal, dan catatan fokusnya ikut terhapus. */
+    fun deleteProject(ctx: Context, id: String, withTasks: Boolean) {
+        request(ctx, "DELETE", "/v1/projects/$id?tasks=${if (withTasks) "delete" else "keep"}")
+        sync(ctx)
+    }
+
+    /** Geser sesi yang sudah lewat. Pengingat: sesinya dipindah (deadline ikut mundur). Kerja: sesi baru, yang lama jadi riwayat. */
+    fun moveStale(ctx: Context, t: Task, b: Block, startMs: Long) {
+        val end = startMs + (b.endTs - b.startTs) * 1000
+        val body = JSONObject().put("start", iso(startMs)).put("end", iso(end))
+        if (t.isWork) {
+            request(ctx, "POST", "/v1/blocks", body.put("task_id", t.id).put("ring", b.ring).put("ring_lead_min", b.ringLeadMin))
+        } else {
+            request(ctx, "PATCH", "/v1/blocks/${b.id}", body)
+            val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(startMs))
+            if (t.due != null && t.due < day) request(ctx, "PATCH", "/v1/tasks/${t.id}", JSONObject().put("due", day))
+        }
         sync(ctx)
     }
 

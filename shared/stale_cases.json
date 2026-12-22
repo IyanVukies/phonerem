@@ -1,0 +1,19 @@
+{
+  "now": 1000000,
+  "tasks": [
+    {"id": "lewat", "status": "todo"}, {"id": "jalan", "status": "doing"}, {"id": "selesai", "status": "done"},
+    {"id": "adalagi", "status": "todo"}, {"id": "berlangsung", "status": "todo"}, {"id": "lama", "status": "todo"}, {"id": "tanpa", "status": "todo"}
+  ],
+  "blocks": [
+    {"id": "b1", "task_id": "lewat", "start_ts": 980000, "end_ts": 990000},
+    {"id": "b1x", "task_id": "lewat", "start_ts": 900000, "end_ts": 905000},
+    {"id": "b2", "task_id": "jalan", "start_ts": 990000, "end_ts": 1000000},
+    {"id": "b3", "task_id": "selesai", "start_ts": 980000, "end_ts": 990000},
+    {"id": "b4", "task_id": "adalagi", "start_ts": 980000, "end_ts": 990000},
+    {"id": "b5", "task_id": "adalagi", "start_ts": 1100000, "end_ts": 1110000},
+    {"id": "b6", "task_id": "berlangsung", "start_ts": 999000, "end_ts": 1003000},
+    {"id": "b7", "task_id": "lama", "start_ts": -300000, "end_ts": -290000},
+    {"id": "b8", "task_id": null, "start_ts": 980000, "end_ts": 990000}
+  ],
+  "expect": ["b2", "b1"]
+}

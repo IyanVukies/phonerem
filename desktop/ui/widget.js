@@ -97,7 +97,7 @@ function render() {
   // sesi milik task yang sudah Selesai tidak ditampilkan lagi (sama seperti di HP)
   const done = (b) => ((S.tasks || {})[b.task_id] || {}).status === "done";
   const upcoming = blocks.filter((b) => b.end_ts * 1000 > now.getTime() && !done(b));
-  const next = upcoming[0];
+  const next = upcoming[0], ask = S.token ? Stale.ask(S, now.getTime()) : null;
   const head = h("div", { class: "w-h" },
     h("img", { class: "logo", src: "logo.svg", alt: "" }),
     h("span", { "data-tauri-drag-region": "" }, next && next.start_ts * 1000 <= now ? "SEKARANG" : "BERIKUTNYA"),
@@ -107,6 +107,18 @@ function render() {
   const kids = [head];
   if (!S.token) {
     kids.push(h("div", { class: "w-e" }, "Buka aplikasi Timeloo dan masuk dulu."));
+  } else if (ask && !(next && next.start_ts * 1000 <= now)) {
+    // sesi sudah lewat tapi belum ditandai selesai: tanya sekali di sini
+    const bs = new Date(ask.block.start_ts * 1000), be = new Date(ask.block.end_ts * 1000);
+    head.children[1].textContent = "SUDAH?";
+    kids.push(h("div", { class: "w-t", title: "Buka aplikasi", onclick: openMain }, ask.task.title),
+      h("div", { class: "w-m" }, `Jadwalnya ${when(bs)} ${hm(bs)}–${hm(be)}`),
+      h("div", { class: "w-cr" },
+        h("button", { class: "w-btn w-go", onclick: () => daily("done:" + ask.task.id) }, "✓ Sudah"),
+        h("button", { class: "w-btn", onclick: () => daily("move:" + ask.task.id) }, "Geser"),
+        h("button", { class: "w-btn", title: "Tanya lagi 3 jam lagi", onclick: () => { Stale.later(ask.block.id); render(); } }, "Nanti")));
+    if (next) kids.push(h("div", { class: "w-l" }, h("div", {}, h("b", {}, hm(new Date(next.start_ts * 1000))),
+      h("span", {}, `${when(new Date(next.start_ts * 1000))} · ${((S.tasks || {})[next.task_id] || {}).title || next.title || "Blok waktu"}`))));
   } else if (!next) {
     kids.push(h("div", { class: "w-t", onclick: openMain }, "Tidak ada jadwal"), h("div", { class: "w-e" }, "Buka Calendar untuk menjadwalkan task."));
     if (S.token) kids.push(h("div", { class: "w-cr" }, h("span", {}), focusBtn(null, "")));
@@ -119,8 +131,8 @@ function render() {
         [p && p.name, `${when(bs)} ${hm(bs)}–${hm(be)}`].filter(Boolean).join(" · ")),
       h("div", { class: "w-cr" },
         h("div", { class: "w-c" + (live ? " live" : "") }, live ? `Berlangsung · sisa ${dur(be - now)}` : `Mulai dalam ${dur(bs - now)}`),
-        // sesi sedang berjalan → fokus untuk task itu; selain itu fokus umum
-        live && t ? focusBtn(t.id, t.title) : focusBtn(null, "")));
+        // sesi Kerja sedang berjalan → fokus untuk task itu; acara (Pengingat) → tanpa tombol; selain itu fokus umum
+        live && t ? (Stale.isWork(t) ? focusBtn(t.id, t.title) : null) : focusBtn(null, "")));
     const rest = upcoming.slice(1).filter((b) => sameDay(new Date(b.start_ts * 1000), now)).slice(0, 3);
     if (rest.length) kids.push(h("div", { class: "w-l" }, rest.map((b) => {
       const tt = (S.tasks || {})[b.task_id];

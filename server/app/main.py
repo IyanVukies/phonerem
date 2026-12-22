@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from . import auth, db
 
-api = FastAPI(title="Timeloo API", version="0.7.0")
+api = FastAPI(title="Timeloo API", version="0.8.0")
 
 
 class MethodOverride:
@@ -66,6 +66,11 @@ class Status(str, Enum):
     done = "done"
 
 
+class Kind(str, Enum):
+    reminder = "reminder"  # acara / sekadar pengingat
+    work = "work"          # duduk mengerjakan: alarm & widget menawarkan fokus
+
+
 class LoginIn(BaseModel):
     username: str
     password: str
@@ -99,6 +104,7 @@ class TaskIn(BaseModel):
     priority: int | None = Field(2, ge=1, le=3, description="kepentingan: 1 tinggi, 2 normal, 3 rendah")
     # Tingkat kesulitan (bukan durasi): 1 ringan, 2 sedang, 3 berat. Kosong = belum diklasifikasi.
     complexity: int | None = Field(None, ge=1, le=3, description="1 ringan, 2 sedang, 3 berat")
+    kind: Kind = Kind.reminder
     position: float = 0
 
 
@@ -111,6 +117,7 @@ class TaskPatch(BaseModel):
     estimate_min: int | None = Field(None, ge=1, le=24 * 60)
     priority: int | None = Field(None, ge=1, le=3)
     complexity: int | None = Field(None, ge=1, le=3)
+    kind: Kind | None = None
     position: float | None = None
 
 
@@ -167,7 +174,7 @@ class BlockPatch(BaseModel):
 
 TABLES = {
     "projects": ["id", "name", "color", "position", "archived"],
-    "tasks": ["id", "project_id", "title", "notes", "status", "due", "estimate_min", "priority", "complexity", "position", "done_at"],
+    "tasks": ["id", "project_id", "title", "notes", "status", "due", "estimate_min", "priority", "complexity", "kind", "position", "done_at"],
     "subtasks": ["id", "task_id", "title", "done", "position"],
     "blocks": ["id", "task_id", "title", "start", "end", "start_ts", "end_ts", "ring", "ring_lead_min"],
     "focus": ["id", "task_id", "start_ts", "end_ts", "minutes"],
@@ -316,7 +323,12 @@ def update_project(id_: str, body: ProjectPatch, user=Depends(auth.current_user)
 
 
 @api.delete("/v1/projects/{id_}", status_code=204)
-def delete_project(id_: str, user=Depends(auth.current_user)):
+def delete_project(id_: str, tasks: Literal["keep", "delete"] = "keep", user=Depends(auth.current_user)):
+    """keep: task pindah ke "Tanpa project". delete: task beserta sesi, subtask, dan catatan fokusnya ikut terhapus."""
+    _get("projects", id_)
+    if tasks == "delete":
+        for r in db.get_con().execute("SELECT id FROM tasks WHERE project_id = ? AND deleted = 0", (id_,)).fetchall():
+            _soft_delete("tasks", r["id"])
     _soft_delete("projects", id_)
     return Response(status_code=204)
 
@@ -348,6 +360,11 @@ def _task_values(data: dict) -> dict:
         data["due"] = data["due"].isoformat()
     if isinstance(data.get("status"), Status):
         data["status"] = data["status"].value
+    if "kind" in data:
+        if data["kind"] is None:
+            data.pop("kind")
+        elif isinstance(data["kind"], Kind):
+            data["kind"] = data["kind"].value
     if "status" in data:
         data["done_at"] = db.now_ms() if data["status"] == "done" else None
     return data

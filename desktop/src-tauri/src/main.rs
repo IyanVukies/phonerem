@@ -26,6 +26,9 @@ struct Alarm {
     ring_at_ms: i64,
     #[serde(default)]
     task_id: Option<String>,
+    /// "reminder" (acara) | "work" (duduk mengerjakan; jendela dering menawarkan fokus)
+    #[serde(default)]
+    kind: String,
 }
 
 // ------------------------------------------------------------------ Pomodoro

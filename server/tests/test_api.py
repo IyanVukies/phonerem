@@ -173,3 +173,38 @@ def test_focus_log(c):
     assert c.post("/v1/focus", json={"start_ts": 3000, "end_ts": 2000, "minutes": 25}).status_code == 422
     s = c.get("/v1/sync", params={"since": 0}).json()
     assert len(s["focus"]) == 2
+
+
+def test_kind_default_and_patch(c):
+    t = c.post("/v1/tasks", json={"title": "Meeting"}).json()
+    assert t["kind"] == "reminder"
+    assert c.patch(f"/v1/tasks/{t['id']}", json={"kind": "work"}).json()["kind"] == "work"
+    assert c.patch(f"/v1/tasks/{t['id']}", json={"kind": None}).json()["kind"] == "work"
+    assert c.patch(f"/v1/tasks/{t['id']}", json={"kind": "lain"}).status_code == 422
+    assert c.get("/v1/sync").json()["tasks"][0]["kind"] == "work"
+
+
+def test_kind_migrates_old_db(tmp_path):
+    import sqlite3
+    path = str(tmp_path / "lama.db")
+    con = sqlite3.connect(path)
+    con.executescript(db.SCHEMA)
+    con.execute("INSERT INTO tasks(id, title, created_at, updated_at, rev) VALUES ('t', 'Lama', 1, 1, 1)")
+    con.commit(); con.close()
+    db.reset_for_tests(path)
+    assert db.get_con().execute("SELECT kind FROM tasks").fetchone()[0] == "reminder"
+
+
+def test_delete_project_keep_or_delete_tasks(c):
+    for mode in ("keep", "delete"):
+        p = c.post("/v1/projects", json={"name": mode}).json()["id"]
+        t = c.post("/v1/tasks", json={"title": mode, "project_id": p}).json()["id"]
+        c.post("/v1/blocks", json={"task_id": t, "start": "2099-01-01T09:00:00+07:00", "end": "2099-01-01T10:00:00+07:00"})
+        assert c.delete(f"/v1/projects/{p}" + ("?tasks=delete" if mode == "delete" else "")).status_code == 204
+        s = c.get("/v1/sync").json()
+        row = next(x for x in s["tasks"] if x["id"] == t)
+        blk = next(x for x in s["blocks"] if x["task_id"] == t)
+        assert row["deleted"] == blk["deleted"] == (mode == "delete")
+        if mode == "keep":
+            assert row["project_id"] is None
+    assert c.delete(f"/v1/projects/{p}").status_code == 404

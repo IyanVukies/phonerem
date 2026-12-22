@@ -5,6 +5,9 @@ function show(a) {
   cur = a;
   document.getElementById("title").textContent = a ? a.title : "—";
   document.getElementById("sub").textContent = a ? a.subtitle : "";
+  const work = !!a && a.kind === "work"; // hanya task Kerja yang ditawari fokus
+  document.getElementById("kind").textContent = work ? "WAKTUNYA KERJA" : "PENGINGAT";
+  document.getElementById("focus").hidden = !work;
   tick();
 }
 function tick() {

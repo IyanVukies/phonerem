@@ -43,7 +43,7 @@ function compute() {
   const live = upcoming.find((b) => b.start_ts * 1000 <= nowMs);
   const next = upcoming.find((b) => b.start_ts * 1000 > nowMs);
   const minsTo = next ? Math.ceil((next.start_ts * 1000 - nowMs) / 60e3) : Infinity;
-  const late = tasks.filter((t) => t.status !== "done" && t.due && t.due < today);
+  const late = tasks.filter((t) => t.status !== "done" && t.due && t.due < today && !((S.projects || {})[t.project_id] || {}).archived);
   const todayBlocks = blocks.filter((b) => isoDate(new Date(b.start_ts * 1000)) === today);
   const todayTaskIds = new Set([...tasks.filter((t) => t.due === today).map((t) => t.id), ...todayBlocks.map((b) => b.task_id).filter(Boolean)]);
   const todayTasks = tasks.filter((t) => todayTaskIds.has(t.id));
@@ -63,11 +63,17 @@ function compute() {
     if (pomo.phase === "focus") { frac = Math.max(0, Math.min(1, left / total)); return ["fokus", { title: `🍅 ${name}`, text: `Fokus · ${mm}` }]; }
     return ["istirahat", { title: "Istirahat dulu~", text: `${mm} · lalu ${name}` }];
   }
+  if (live && !Stale.isWork((S.tasks || {})[live.task_id])) { // acara: Toki santai, bukan mode juken
+    const left = live.end_ts * 1000 - nowMs;
+    return ["santai", { title: short(title(live)), text: `Berlangsung · sisa ${Math.max(1, Math.round(left / 60e3))} mnt` }];
+  }
   if (live) {
     const dur = live.end_ts - live.start_ts, left = live.end_ts * 1000 - nowMs;
     frac = Math.max(0, Math.min(1, left / (dur * 1000)));
     return ["fokus", { title: short(title(live)), text: `Fokus · sisa ${Math.max(1, Math.round(left / 60e3))} mnt` }];
   }
+  const ask = Stale.ask(S, nowMs);
+  if (ask) return ["santai", { title: `${short(ask.task.title, 16)} sudah?`, text: "", ask }];
   if (late.length) return ["poisoned", { title: "Lewat deadline!", text: `${late.length} task belum selesai` }];
   if (todayTasks.length && todayTasks.every((t) => t.status === "done") && !nextToday)
     return ["level_up", { title: "LEVEL UP!", text: "Semua task hari ini beres." }];
@@ -96,6 +102,15 @@ function tick(t) {
 
 let hover = false, bubbleTimer;
 function paintBubble() {
+  el.bubble.classList.toggle("ask", !!info.ask);
+  if (info.ask) {
+    const { task, block } = info.ask, q = document.createElement("div"); q.className = "q";
+    const btn = (label, fn) => { const b = document.createElement("button"); b.textContent = label; b.onclick = fn; q.append(b); };
+    btn("✓ Sudah", () => daily("done:" + task.id)); btn("Geser", () => daily("move:" + task.id));
+    btn("Nanti", () => { Stale.later(block.id); refresh(); });
+    el.bubble.replaceChildren(Object.assign(document.createElement("b"), { textContent: info.title, title: task.title }), q);
+    return;
+  }
   el.bubble.replaceChildren(Object.assign(document.createElement("b"), { textContent: info.title }), document.createTextNode(info.text));
 }
 function showBubble(ms) {
@@ -108,13 +123,15 @@ async function refresh() {
   ringing = await invoke("ring_info");
   pomo = await invoke("pomo_state");
   const [s, i] = compute();
-  const changed = s !== state;
+  const changed = s !== state, wasAsk = info.ask && info.ask.block.id, isAsk = i.ask && i.ask.block.id;
   state = s; info = i;
+  // pertanyaan "sudah?" tampil terus sampai dijawab; digambar ulang hanya kalau isinya berganti
+  if (isAsk !== wasAsk) { if (isAsk) { clearTimeout(bubbleTimer); paintBubble(); el.bubble.classList.add("show"); } else { paintBubble(); if (!hover) el.bubble.classList.remove("show"); } }
   if (changed) frame = 0;
   el.bar.style.display = state === "fokus" ? "block" : "none";
   el.fill.style.width = `${Math.round(frac * 100)}%`;
   el.toki.setAttribute("aria-label", `Toki: ${info.title}. ${info.text}`);
-  if (hover || el.bubble.classList.contains("show")) paintBubble();
+  if (!isAsk && (hover || el.bubble.classList.contains("show"))) paintBubble();
   invoke("surface_alive"); // tanda halaman hidup, dipantau penjaga di main.rs
   if (changed && (state === "siap" || state === "berdering" || state === "level_up")) showBubble(6000);
 }
@@ -138,8 +155,8 @@ window.addEventListener("mouseup", () => {
 });
 el.toki.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") invoke("pet_to_widget"); });
 el.toki.addEventListener("mouseenter", () => { hover = true; showBubble(); });
-el.toki.addEventListener("mouseleave", () => { hover = false; el.bubble.classList.remove("show"); });
-window.addEventListener("contextmenu", (e) => { e.preventDefault(); el.menu.classList.toggle("show"); el.bubble.classList.remove("show"); });
+el.toki.addEventListener("mouseleave", () => { hover = false; if (!info.ask) el.bubble.classList.remove("show"); });
+window.addEventListener("contextmenu", (e) => { e.preventDefault(); el.menu.classList.toggle("show"); if (!info.ask) el.bubble.classList.remove("show"); });
 window.addEventListener("mousedown", (e) => { if (!el.menu.contains(e.target)) el.menu.classList.remove("show"); }, true);
 window.addEventListener("blur", () => el.menu.classList.remove("show"));
 const daily = (kind) => T && T.event.emit("daily-action", kind);
