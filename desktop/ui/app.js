@@ -1204,7 +1204,7 @@ function settingsView() {
         onchange: (e) => { localStorage.setItem("wipLimit", String(Math.min(20, Math.max(1, Number(e.target.value) || RULES.WIP_LIMIT_DEFAULT)))); render(true); } })),
     ]),
     sgroup("TOKI & WIDGET", [
-      srow("Tampilkan di desktop", "", sw(st.widget, "Tampilkan widget", (v) => setSetting("widget", v), off)),
+      srow("Tampilkan di desktop", "Kalau mati di sini, tidak muncul lagi walau Windows dinyalakan ulang.", sw(st.widget, "Tampilkan widget", (v) => setSetting("widget", v), off)),
       srow("Bentuk", "Bisa juga lewat ▾ di widget atau klik Toki.", segc([[false, "Widget"], [true, "Toki"]], st.pet, (v) => setSetting("pet", v), off || !st.widget)),
       srow("Ukuran Toki", "Tetap tajam (pixel art), hanya di PC ini.", segc([[0.75, "Small"], [1, "Normal"], [1.5, "Large"]], st.toki_scale, (v) => setSetting("toki_scale", v), off)),
       srow("Posisi", "Kalau widget atau Toki hilang dari layar.", h("button", { class: "btn", disabled: off, onclick: () => setSetting("reset_position", true) }, "Kembalikan posisi")),

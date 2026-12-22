@@ -6,6 +6,10 @@ on:
     paths: ["desktop/**", ".github/workflows/desktop.yml"]
   workflow_dispatch:
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -24,6 +28,16 @@ jobs:
           key: timeloo-v1
       - run: npm install
       - run: npx tauri build
+      - name: Bukti bug di 0.9.2 (sementara)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49878011405 -n Timeloo-exe -D old
+          pwsh tests/start.ps1 -Exe (Resolve-Path old/timeloo.exe) -Baseline
+      - name: Tes start (widget selalu muncul)
+        shell: pwsh
+        run: pwsh tests/start.ps1 -Exe (Resolve-Path src-tauri/target/release/timeloo.exe)
       - uses: actions/upload-artifact@v4
         with:
           name: Timeloo-Windows-Installer

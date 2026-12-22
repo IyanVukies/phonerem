@@ -115,6 +115,7 @@ async function refresh() {
   el.fill.style.width = `${Math.round(frac * 100)}%`;
   el.toki.setAttribute("aria-label", `Toki: ${info.title}. ${info.text}`);
   if (hover || el.bubble.classList.contains("show")) paintBubble();
+  invoke("surface_alive"); // tanda halaman hidup, dipantau penjaga di main.rs
   if (changed && (state === "siap" || state === "berdering" || state === "level_up")) showBubble(6000);
 }
 

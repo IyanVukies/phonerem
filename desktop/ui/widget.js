@@ -136,5 +136,7 @@ if (T) {
   window.__TAURI__.event.listen("pomo", (e) => { pomo = e.payload; render(); });
   setInterval(() => { if (pomo && pomo.active) render(); }, 1000);
 }
-setInterval(render, 20_000);
+const alive = () => { if (T) T.invoke("surface_alive").catch(() => {}); }; // dipantau penjaga di main.rs
+setInterval(() => { render(); alive(); }, 20_000);
 render();
+alive();

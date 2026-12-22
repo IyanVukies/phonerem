@@ -3557,7 +3557,7 @@ dependencies = [
 
 [[package]]
 name = "timeloo"
-version = "0.6.0"
+version = "0.9.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -3567,6 +3567,7 @@ dependencies = [
  "tauri-plugin-notification",
  "tauri-plugin-single-instance",
  "tauri-plugin-window-state",
+ "windows-registry",
 ]
 
 [[package]]

@@ -2,7 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, fs, path::PathBuf, sync::Mutex, thread, time::Duration};
+use std::{collections::{HashMap, HashSet}, fs, path::PathBuf, sync::Mutex, thread, time::Duration};
 use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -82,10 +82,15 @@ struct Settings {
     toki_scale: f64,
     /// Alarm (bunyi + jendela kecil) saat fokus atau istirahat Pomodoro selesai
     pomo_alarm: bool,
+    /// Pengguna ingin Timeloo jalan saat Windows mulai. Disimpan sendiri karena installer menghapus
+    /// entri autostart di registry saat versi lama di-uninstall; dipulihkan di repair_autostart().
+    autostart: bool,
+    /// Versi arti pengaturan widget/autostart (lihat setup): <1 = "widget" pernah dimatikan oleh Sembunyikan
+    surface_v: u32,
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { ring: true, widget: true, pet: false, pomo: PomoConfig::default(), first_run_done: false, close_to_tray: true, toki_scale: 1.0, pomo_alarm: true }
+        Settings { ring: true, widget: true, pet: false, pomo: PomoConfig::default(), first_run_done: false, close_to_tray: true, toki_scale: 1.0, pomo_alarm: true, autostart: true, surface_v: 0 }
     }
 }
 
@@ -115,6 +120,18 @@ struct AppState {
     settings: Mutex<Settings>,
     /// Alarm Pomodoro yang sedang tampil (judul, isi, fase baru) + nomor urut untuk auto-diam
     pomo_alert: Mutex<Option<PomoAlert>>,
+    /// Disembunyikan sementara (menu Toki / tray): berlaku sampai aplikasi dibuka lagi, tidak disimpan ke disk
+    hidden: Mutex<bool>,
+    /// Denyut halaman widget/Toki, untuk mengenali jendela transparan yang gagal dimuat
+    pulse: Mutex<HashMap<String, Pulse>>,
+}
+
+#[derive(Default, Clone, Copy)]
+struct Pulse {
+    /// detik sejak denyut terakhir (dihitung dari putaran penjaga, jadi aman terhadap laptop sleep)
+    quiet: u64,
+    ever: bool,
+    rebuilt: u32,
 }
 
 #[derive(Clone, Serialize)]
@@ -150,6 +167,29 @@ fn save_settings(app: &AppHandle) {
             let _ = fs::create_dir_all(dir);
         }
         let _ = fs::write(p, serde_json::to_string_pretty(&s).unwrap_or_default());
+    }
+}
+
+/// Catatan start & pemulihan widget: %APPDATA%\id.tegariman.pengingat\start.log (waktu WIB).
+fn log_start(app: &AppHandle, msg: &str) {
+    use std::io::Write;
+    let Ok(dir) = app.path().app_config_dir() else { return };
+    let _ = fs::create_dir_all(&dir);
+    let p = dir.join("start.log");
+    if fs::metadata(&p).map(|m| m.len() > 64_000).unwrap_or(false) {
+        let _ = fs::rename(&p, dir.join("start.old.log"));
+    }
+    let t = now_ms() / 1000 + 7 * 3600;
+    let (z, sec) = (t.div_euclid(86400) + 719_468, t.rem_euclid(86400));
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(p) {
+        let _ = writeln!(f, "{y}-{m:02}-{d:02} {:02}:{:02}:{:02} {msg}", sec / 3600, sec / 60 % 60, sec % 60);
     }
 }
 
@@ -254,6 +294,7 @@ fn widget_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
         .focused(false)
         .visible(false)
         .build()
+        .map_err(|e| log_start(app, &format!("widget gagal dibuat: {e}")))
         .ok()?;
     // ukuran lama dari window-state (236 px) diganti: widget kini lebih tinggi
     let _ = w.set_size(tauri::LogicalSize::new(WIDGET_W, WIDGET_H));
@@ -280,29 +321,45 @@ fn pet_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
         .focused(false)
         .visible(false)
         .build()
+        .map_err(|e| log_start(app, &format!("Toki gagal dibuat: {e}")))
         .ok()
 }
 
-/// Tampilkan widget atau Toki sesuai mode; `on=false` menyembunyikan keduanya.
+/// Tampilkan / matikan widget secara permanen (Settings, atau menyalakan lagi dari tray).
 fn set_widget(app: &AppHandle, on: bool) {
-    let pet = {
-        let st = app.state::<AppState>();
-        let mut s = st.settings.lock().unwrap();
-        s.widget = on;
-        s.pet
-    };
+    app.state::<AppState>().settings.lock().unwrap().widget = on;
+    *app.state::<AppState>().hidden.lock().unwrap() = false;
     save_settings(app);
+    apply_surface(app);
+}
+
+/// Sembunyikan sementara: muncul lagi saat Timeloo dibuka atau Windows mulai berikutnya.
+fn hide_for_now(app: &AppHandle) {
+    *app.state::<AppState>().hidden.lock().unwrap() = true;
+    apply_surface(app);
+}
+
+/// (seharusnya tampil?, label jendelanya)
+fn wanted_surface(app: &AppHandle) -> (bool, &'static str) {
+    let st = app.state::<AppState>();
+    let hidden = *st.hidden.lock().unwrap();
+    let s = st.settings.lock().unwrap();
+    (s.widget && !hidden, if s.pet { "pet" } else { "widget" })
+}
+
+/// Samakan jendela widget/Toki dan centang tray dengan keadaan yang seharusnya.
+fn apply_surface(app: &AppHandle) {
+    let (on, show) = wanted_surface(app);
     if let Some(t) = app.try_state::<TrayItems>() {
         let _ = t.widget.set_checked(on);
     }
-    let (show, hide) = if pet { ("pet", "widget") } else { ("widget", "pet") };
-    if let Some(w) = app.get_webview_window(hide) {
+    if let Some(w) = app.get_webview_window(if show == "pet" { "widget" } else { "pet" }) {
         let _ = w.hide();
     }
     if on {
-        let w = if show == "pet" { pet_window(app) } else { widget_window(app) };
-        if let Some(w) = w {
+        if let Some(w) = if show == "pet" { pet_window(app) } else { widget_window(app) } {
             let _ = w.show();
+            rescue_offscreen(app, &w);
         }
     } else if let Some(w) = app.get_webview_window(show) {
         let _ = w.hide();
@@ -320,7 +377,7 @@ fn switch_pet(app: &AppHandle, to_pet: bool) {
     app.state::<AppState>().settings.lock().unwrap().pet = to_pet;
     let target = if to_pet { pet_window(app) } else { widget_window(app) };
     if let (Some(w), Some((x, y))) = (target.as_ref(), anchor) {
-        let _ = w.set_position(tauri::PhysicalPosition::new(x.max(0.0) as i32, y.max(0.0) as i32));
+        let _ = w.set_position(tauri::PhysicalPosition::new(x as i32, y as i32));
     }
     set_widget(app, true);
 }
@@ -371,28 +428,125 @@ fn apply_toki_scale(app: &AppHandle, scale: f64) {
     }
 }
 
-/// Saat Windows mulai (autostart), Toki langsung muncul — diulang beberapa kali karena desktop belum tentu siap.
-fn popup_toki_on_boot(app: AppHandle) {
+/// Kalau titik tengah jendela tidak berada di monitor mana pun (monitor dicabut, resolusi berubah), tarik kembali.
+fn rescue_offscreen(app: &AppHandle, w: &tauri::WebviewWindow) {
+    let (Ok(pos), Ok(size), Ok(mons)) = (w.outer_position(), w.outer_size(), w.available_monitors()) else { return };
+    let (cx, cy) = (pos.x + size.width as i32 / 2, pos.y + size.height as i32 / 2);
+    let seen = mons.iter().any(|m| {
+        let (p, s) = (m.position(), m.size());
+        cx >= p.x && cx < p.x + s.width as i32 && cy >= p.y && cy < p.y + s.height as i32
+    });
+    if mons.is_empty() || seen {
+        return;
+    }
+    log_start(app, &format!("{} di luar layar ({}, {}), ditarik kembali", w.label(), pos.x, pos.y));
+    keep_on_screen(w);
+}
+
+/// Penjaga widget/Toki: tiap 2 detik selama menit pertama, lalu tiap 15 detik. Menggantikan percobaan
+/// terbatas saat boot, supaya start yang lambat atau WebView yang gagal tetap berakhir dengan widget tampil.
+fn guard_surface(app: AppHandle) {
     thread::spawn(move || {
-        for wait in [1u64, 4, 10] {
-            thread::sleep(Duration::from_secs(wait));
+        let mut n: u32 = 0;
+        loop {
+            let dt = if n < 30 { 2 } else { 15 };
+            thread::sleep(Duration::from_secs(dt));
+            n = n.saturating_add(1);
             let h = app.clone();
-            let _ = app.run_on_main_thread(move || {
-                if !h.state::<AppState>().settings.lock().unwrap().widget {
-                    return;
-                }
-                h.state::<AppState>().settings.lock().unwrap().pet = true;
-                if let Some(w) = h.get_webview_window("widget") {
-                    let _ = w.hide();
-                }
-                if let Some(w) = pet_window(&h) {
-                    let _ = w.show();
-                    keep_on_screen(&w);
-                }
-                save_settings(&h);
-            });
+            let _ = app.run_on_main_thread(move || guard_tick(&h, n, dt));
         }
     });
+}
+
+fn guard_tick(app: &AppHandle, n: u32, dt: u64) {
+    let (on, label) = wanted_surface(app);
+    if !on {
+        return;
+    }
+    let Some(w) = app.get_webview_window(label) else {
+        log_start(app, &format!("{label} belum ada, dibuat lagi"));
+        apply_surface(app);
+        return;
+    };
+    if w.is_minimized().unwrap_or(false) {
+        let _ = w.unminimize();
+    }
+    if !w.is_visible().unwrap_or(true) {
+        log_start(app, &format!("{label} tidak tampil, ditampilkan lagi"));
+        let _ = w.show();
+    }
+    rescue_offscreen(app, &w);
+    if n == 5 || n == 20 {
+        // Explorer yang baru selesai dimuat bisa menaruh jendela lain di atas; pasang ulang "selalu di atas"
+        let _ = w.set_always_on_top(false);
+        let _ = w.set_always_on_top(true);
+        log_start(app, &format!("cek start: {label} tampil={}", w.is_visible().unwrap_or(false)));
+    }
+    // Jendela ada tapi halamannya tidak pernah hidup = transparan, tidak terlihat. Buat ulang.
+    let dead = {
+        let st = app.state::<AppState>();
+        let mut all = st.pulse.lock().unwrap();
+        let p = all.entry(label.to_string()).or_default();
+        p.quiet += dt;
+        let dead = p.quiet > if p.ever { 180 } else { 30 } && p.rebuilt < 5;
+        if dead {
+            *p = Pulse { quiet: 0, ever: false, rebuilt: p.rebuilt + 1 };
+        }
+        dead
+    };
+    if dead {
+        log_start(app, &format!("halaman {label} tidak merespons, dibuat ulang"));
+        let _ = w.destroy();
+    }
+}
+
+/// Dipanggil halaman widget/Toki secara berkala sebagai tanda halamannya hidup.
+#[tauri::command]
+fn surface_alive(app: AppHandle, window: tauri::WebviewWindow) {
+    let first = app.state::<AppState>().pulse.lock().unwrap()
+        .insert(window.label().to_string(), Pulse { quiet: 0, ever: true, rebuilt: 0 })
+        .map(|p| !p.ever)
+        .unwrap_or(true);
+    if first {
+        log_start(&app, &format!("halaman {} siap", window.label()));
+    }
+}
+
+/// Entri autostart di registry mengarah ke .exe ini?
+#[cfg(windows)]
+fn autostart_registered(app: &AppHandle) -> bool {
+    let exe = std::env::current_exe().map(|p| p.display().to_string().to_lowercase()).unwrap_or_default();
+    windows_registry::CURRENT_USER
+        .open(r"Software\Microsoft\Windows\CurrentVersion\Run")
+        .and_then(|k| k.get_string(&app.package_info().name))
+        .map(|v| v.to_lowercase().contains(&exe))
+        .unwrap_or(false)
+}
+#[cfg(not(windows))]
+fn autostart_registered(app: &AppHandle) -> bool {
+    app.autolaunch().is_enabled().unwrap_or(false)
+}
+
+/// Uninstall versi lama ikut menghapus autostart; pasang lagi kalau pengguna memang menginginkannya.
+/// Entri yang masih ada tapi dimatikan lewat Task Manager tidak disentuh.
+fn repair_autostart(app: &AppHandle) {
+    if !app.state::<AppState>().settings.lock().unwrap().autostart || autostart_registered(app) {
+        return;
+    }
+    match app.autolaunch().enable() {
+        Ok(_) => log_start(app, "autostart hilang, dipasang lagi"),
+        Err(e) => log_start(app, &format!("autostart gagal dipasang: {e}")),
+    }
+}
+
+fn set_autostart(app: &AppHandle, on: bool) {
+    let al = app.autolaunch();
+    let _ = if on { al.enable() } else { al.disable() };
+    app.state::<AppState>().settings.lock().unwrap().autostart = on;
+    save_settings(app);
+    if let Some(t) = app.try_state::<TrayItems>() {
+        let _ = t.autostart.set_checked(al.is_enabled().unwrap_or(on));
+    }
 }
 
 fn open_ring_window(app: &AppHandle, a: &Alarm) {
@@ -733,7 +887,7 @@ fn open_main(app: AppHandle) {
 
 #[tauri::command]
 fn hide_widget(app: AppHandle) {
-    set_widget(&app, false);
+    hide_for_now(&app);
 }
 
 // async: membuat jendela dari command sinkron bisa deadlock di Windows
@@ -765,7 +919,7 @@ fn app_settings(app: AppHandle) -> SettingsView {
     let s = app.state::<AppState>().settings.lock().unwrap().clone();
     SettingsView {
         ring: s.ring,
-        widget: s.widget,
+        widget: wanted_surface(&app).0,
         pet: s.pet,
         close_to_tray: s.close_to_tray,
         toki_scale: toki_scale(&app),
@@ -795,12 +949,7 @@ async fn set_setting(app: AppHandle, key: String, value: serde_json::Value) -> R
             save_settings(&app);
         }
         "autostart" => {
-            let on = b()?;
-            let al = app.autolaunch();
-            let _ = if on { al.enable() } else { al.disable() };
-            if let Some(t) = app.try_state::<TrayItems>() {
-                let _ = t.autostart.set_checked(al.is_enabled().unwrap_or(on));
-            }
+            set_autostart(&app, b()?);
         }
         "pomo_alarm" => {
             app.state::<AppState>().settings.lock().unwrap().pomo_alarm = b()?;
@@ -846,8 +995,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, ev| match ev.id().as_ref() {
             "open" => show_main(app),
             "widget" => {
-                let on = !app.state::<AppState>().settings.lock().unwrap().widget;
-                set_widget(app, on);
+                if wanted_surface(app).0 {
+                    hide_for_now(app);
+                } else {
+                    set_widget(app, true);
+                }
             }
             "ring" => {
                 let on = {
@@ -862,12 +1014,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 }
             }
             "autostart" => {
-                let al = app.autolaunch();
-                let on = !al.is_enabled().unwrap_or(false);
-                let _ = if on { al.enable() } else { al.disable() };
-                if let Some(t) = app.try_state::<TrayItems>() {
-                    let _ = t.autostart.set_checked(al.is_enabled().unwrap_or(on));
-                }
+                let on = !app.autolaunch().is_enabled().unwrap_or(false);
+                set_autostart(app, on);
             }
             "reset_widget" => reset_widget_position(app),
             "quit" => {
@@ -890,7 +1038,13 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 
 fn main() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            // ikon Timeloo diklik saat aplikasi sudah jalan: widget yang disembunyikan sementara ikut kembali
+            *app.state::<AppState>().hidden.lock().unwrap() = false;
+            let h = app.clone();
+            let _ = app.run_on_main_thread(move || apply_surface(&h));
+            show_main(app);
+        }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
         .plugin(tauri_plugin_notification::init())
         .plugin(
@@ -901,7 +1055,7 @@ fn main() {
         )
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![set_alarms, ring_info, ring_action, open_main, hide_widget, widget_to_pet, pet_to_widget,
-            pomo_state, pomo_start, pomo_stop, pomo_skip, pomo_pause, pomo_resume, pomo_config, pomo_take_logs, app_settings, set_setting, toki_size, pomo_alert_info, pomo_alert_close])
+            pomo_state, pomo_start, pomo_stop, pomo_skip, pomo_pause, pomo_resume, pomo_config, pomo_take_logs, app_settings, set_setting, toki_size, surface_alive, pomo_alert_info, pomo_alert_close])
         .on_window_event(|w, ev| {
             if let WindowEvent::CloseRequested { api, .. } = ev {
                 // tombol X hanya menyembunyikan; aplikasi tetap jalan di tray supaya dering tetap bunyi
@@ -913,6 +1067,8 @@ fn main() {
                     // pengguna memilih ✕ = keluar
                     sound::stop();
                     w.app_handle().exit(0);
+                } else if w.label() == "widget" || w.label() == "pet" {
+                    hide_for_now(w.app_handle());
                 } else {
                     let _ = w.hide();
                 }
@@ -921,21 +1077,26 @@ fn main() {
         .setup(|app| {
             let handle = app.handle().clone();
             let mut s = load_settings(&handle);
-            if !s.first_run_done {
-                let _ = handle.autolaunch().enable();
-                s.first_run_done = true;
+            s.first_run_done = true;
+            if s.surface_v < 1 {
+                // Sebelum 0.9.3 tombol Sembunyikan ikut mematikan widget untuk start berikutnya; mulai bersih sekali.
+                s.widget = true;
+                s.autostart = true;
+                s.surface_v = 1;
             }
-            let widget_on = s.widget;
+            let boot = std::env::args().any(|a| a == "--minimized");
+            if boot {
+                s.pet = true; // saat Windows mulai selalu tampil sebagai Toki
+            }
+            log_start(&handle, &format!("--- start v{} boot={boot} widget={} pet={} autostart={}", app.package_info().version, s.widget, s.pet, s.autostart));
             *app.state::<AppState>().settings.lock().unwrap() = s;
             save_settings(&handle);
+            repair_autostart(&handle);
 
             build_tray(&handle)?;
-            if widget_on {
-                set_widget(&handle, true);
-            }
-            if std::env::args().any(|a| a == "--minimized") {
-                popup_toki_on_boot(handle.clone());
-            } else {
+            apply_surface(&handle);
+            guard_surface(handle.clone());
+            if !boot {
                 show_main(&handle);
             }
             let h2 = handle.clone();
