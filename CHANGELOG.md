@@ -6,15 +6,29 @@ Satu sistem, tiga bagian yang saling sinkron:
 
 | Bagian | Versi terbaru | Isi |
 |---|---|---|
-| 🖥️ **PC (Windows)** | **0.10.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
-| 📱 **HP (Android)** | **2.8** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
-| ☁️ **Server** | **0.8.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
+| 🖥️ **PC (Windows)** | **0.11.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
+| 📱 **HP (Android)** | **2.9** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
+| ☁️ **Server** | **0.9.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
 
 Urutan: terbaru di atas. Semua tanggal 2026.
 
 ---
 
 ## 🖥️ PC (Windows)
+
+### 0.11.0 — 24 Des · Manage Project
+- **Loop**: pengelompokan di kiri (Lab, Tesis, OnG, Kuliah) sekarang bernama Loop. Isinya tidak berubah.
+- **Project** (baru): pekerjaan panjang dengan target, milestone, dan **langkah berikutnya**. Tiga tab: Rencana, Papan, Catatan.
+  - Selesai satu langkah, Timeloo bertanya **"Berikutnya apa?"** dan menawarkan jamnya.
+  - **Status dihitung sendiri**: Aman, Perlu dicek, Macet (7 hari tanpa langkah berikutnya), Menunggu. Klik untuk melihat alasannya.
+  - **Cicil**: bagi sisa jam milestone ke slot kosong. Kalau tidak muat, ada pilihan mulai lebih awal, sesi lebih panjang, atau mundurkan target.
+  - **Menunggu**: catat siapa, apa, dan kapan ditagih. Toki dan Today mengingatkan, pesannya tinggal disalin.
+  - **Tinjauan mingguan** hari Minggu, hanya untuk project yang butuh keputusan.
+  - Catatan, keputusan (dengan alasan), dan link per project.
+- **Offline**: semua perubahan tersimpan di laptop dulu dan dikirim saat tersambung. Yang belum terkirim diberi tanda.
+- **Urungkan** 10 detik setelah menghapus, lalu **Tempat sampah** 30 hari. Kalau HP dan PC mengubah hal yang sama, versi yang tertimpa tetap bisa dipakai lagi.
+- **Settings › Data dan cadangan**: status cadangan, uji pulih, cadangkan sekarang, unduh semua data.
+- Perlu server 0.9. Dengan server lama, fitur baru ditahan sampai server diperbarui.
 
 ### 0.10.0 — 23 Des · Pengingat vs Kerja, jadwal basi, kelola project
 - **Task punya jenis: 🔔 Pengingat atau 🎯 Kerja** (default Pengingat, termasuk semua task lama).
@@ -180,6 +194,14 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 
 ## 📱 HP (Android)
 
+### 2.9 — 24 Des · Manage Project
+- **Loop, Project, milestone, Berikutnya apa?, Menunggu, Cicil, Tinjauan mingguan, catatan**: sama dengan PC 0.11.0, di tab Task.
+- Notifikasi **tagih** pagi hari sekitar jam 09.00.
+- **Offline** penuh, **Urungkan** 10 detik, **Tempat sampah** 30 hari, dan versi lain kalau tabrakan dengan PC.
+- **Alarm tetap berbunyi** walau login server habis. Sebelumnya ikut berhenti.
+- Kabar di HP kalau server mati atau cadangan terlambat lebih dari 3 hari. Diperiksa sekitar tiap 15 menit.
+- Perlu server 0.9.
+
 ### 2.8 — 23 Des · Pengingat vs Kerja, jadwal basi, kelola project
 - **Jenis Pengingat / Kerja** di detail task. Layar dering task Kerja punya tombol **🍅 Mulai fokus**; Pengingat cukup **Oke** atau Tunda.
 - **Jadwal basi**: begitu sesi selesai dan task belum ditandai, muncul notifikasi **"sudah?"** dengan tombol Sudah / Geser / Nanti, plus kartu di Hari ini.
@@ -263,6 +285,13 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## ☁️ Server
+
+### 0.9.0 — 24 Des
+- **Perbaikan penting**: permintaan yang datang bersamaan bisa saling tertukar. Akibatnya HP atau PC kadang ter-logout sendiri atau gagal sinkron. Bug ini sudah ada sejak versi sebelumnya.
+- Data baru: Project, milestone, catatan, status menunggu, tempat sampah, versi tertimpa. Database lama ditambah otomatis.
+- **Cadangan harian** otomatis di VPS, **uji pulih** mingguan, dan salinan terenkripsi ke Google Drive (dipasang sekali dengan `setup-offsite.sh`).
+- `update.sh`: mencadangkan dulu, lalu kembali ke versi sebelumnya sendiri kalau update gagal.
+- Konektor Claude: membaca dan mengatur Loop, Project, milestone, menunggu, cicil, dan catatan. Tetap tidak ada alat hapus.
 
 ### 0.8.0 — 23 Des
 - Kolom **`kind`** di task (`reminder` / `work`). Database lama ditambah otomatis, semua task lama jadi `reminder`.

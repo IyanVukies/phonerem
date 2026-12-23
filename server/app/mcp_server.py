@@ -678,6 +678,33 @@ def buat_project(
     return detail_project(r["plan"]["id"])
 
 
+@_tool(annotations=WRITE, description="Ubah Project: nama, target, Loop, jeda sampai tanggal tertentu, atau tandai selesai. Milestone tidak ikut bergeser.")
+def ubah_project(
+    project: Annotated[str, Field(description="nama/id Project")],
+    nama: str | None = None,
+    target: Annotated[str | None, Field(description="YYYY-MM-DD, atau '' untuk menghapus")] = None,
+    loop: Annotated[str | None, Field(description="nama/id Loop tujuan")] = None,
+    jeda_sampai: Annotated[str | None, Field(description="YYYY-MM-DD, atau '' untuk melanjutkan sekarang")] = None,
+    selesai: bool | None = None,
+) -> dict:
+    api, ch = _api(), {}
+    if nama:
+        ch["name"] = nama
+    if target is not None:
+        ch["target"] = target or None
+    if loop:
+        ch["loop_id"] = _loop_id(loop)
+    if jeda_sampai is not None:
+        ch["paused_until"] = jeda_sampai or None
+    if selesai is not None:
+        ch["done"] = selesai
+    if not ch:
+        raise ValueError("Tidak ada yang diubah")
+    pid = _plan_id(project)
+    _call(api.update_plan, pid, api.PlanPatch(**ch))
+    return detail_project(pid)
+
+
 @_tool(annotations=WRITE, description="Tambah milestone di akhir sebuah Project.")
 def tambah_milestone(
     project: Annotated[str, Field(description="nama/id Project")],
