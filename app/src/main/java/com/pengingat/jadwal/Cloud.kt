@@ -359,6 +359,7 @@ object Cloud {
                         val s = st(ctx); s.q.removeAll { it === o || it.getString("oid") == o.getString("oid") }
                         s.notice = listOf(s.notice, "“${o.optString("label")}” ditolak server: ${e.message}").filter { it.isNotBlank() }.takeLast(4).joinToString("\n")
                         s.rebuild(); s.saveQueue()
+                        bg.execute { try { Scheduler.reschedule(ctx) } catch (_: Exception) { } } // jadwalnya kembali ke versi server
                     }
                 }
             }
