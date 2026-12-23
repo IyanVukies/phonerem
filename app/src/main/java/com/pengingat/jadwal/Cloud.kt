@@ -120,10 +120,10 @@ object Cloud {
                 if (p.token == token) p.token = ""
                 throw ApiError(401, "Sesi berakhir, silakan masuk lagi")
             }
-            if (code >= 400) {
-                val detail = try { JSONObject(text).opt("detail")?.let { d -> if (d is JSONArray) d.optJSONObject(0)?.optString("msg") else d.toString() } } catch (_: Exception) { null }
-                throw ApiError(code, detail ?: "Server menjawab $code")
-            }
+            val detail = if (code < 400) null else try { JSONObject(text).opt("detail")?.let { d -> if (d is JSONArray) d.optJSONObject(0)?.optString("msg") else d.toString() } } catch (_: Exception) { null }
+            // Bukan jawaban aplikasi server (mis. proxy yang salah atur): jangan dianggap terkirim atau ditolak, coba lagi nanti.
+            if (if (code < 400) text.isBlank() && code != 204 else code < 500 && detail == null) throw java.io.IOException("Server menjawab $code")
+            if (code >= 400) throw ApiError(code, detail ?: "Server menjawab $code")
             if (text.isBlank()) return null
             return if (text.trimStart().startsWith("[")) JSONArray(text) else JSONObject(text)
         } finally {
@@ -255,9 +255,9 @@ object Cloud {
     }
 
     /** Untuk receiver: tahan proses sampai alarm terpasang dan pengiriman selesai, paling lama 8 detik. */
-    fun finish(ctx: Context, p: BroadcastReceiver.PendingResult?) {
+    fun finish(ctx: Context, p: BroadcastReceiver.PendingResult?, last: () -> Unit = {}) {
         val once = AtomicBoolean()
-        fun end() { if (once.compareAndSet(false, true)) p?.finish() }
+        fun end() { if (once.compareAndSet(false, true)) try { last() } catch (_: Exception) { } finally { p?.finish() } }
         bg.execute { push(ctx) { end() } }
         bg.schedule({ end() }, 8, TimeUnit.SECONDS)
     }
@@ -359,6 +359,7 @@ object Cloud {
                         val s = st(ctx); s.q.removeAll { it === o || it.getString("oid") == o.getString("oid") }
                         s.notice = listOf(s.notice, "“${o.optString("label")}” ditolak server: ${e.message}").filter { it.isNotBlank() }.takeLast(4).joinToString("\n")
                         s.rebuild(); s.saveQueue()
+                        bg.execute { try { Scheduler.reschedule(ctx) } catch (_: Exception) { } } // jadwalnya kembali ke versi server
                     }
                 }
             }
