@@ -10,7 +10,7 @@ from contextlib import contextmanager
 
 DB_PATH = os.environ.get("PHONEREM_DB", os.path.join(os.path.dirname(__file__), "..", "data", "phonerem.db"))
 
-_lock = threading.Lock()
+_lock = threading.RLock()  # reentrant: di dalam tx()/read() masih boleh membaca lewat get_con()
 
 SYNC_TABLES = ("projects", "plans", "milestones", "tasks", "notes", "subtasks", "blocks", "focus", "hydration", "sleep", "prefs")
 
@@ -140,14 +140,51 @@ def connect() -> sqlite3.Connection:
 _con: sqlite3.Connection | None = None
 
 
-def get_con() -> sqlite3.Connection:
+class _Rows:
+    """Hasil yang sudah diambil semuanya, jadi tidak lagi memegang statement SQLite."""
+
+    def __init__(self, cur: sqlite3.Cursor):
+        self.rowcount, self._it = cur.rowcount, iter(cur.fetchall())
+
+    def __iter__(self):
+        return self._it
+
+    def fetchone(self):
+        return next(self._it, None)
+
+    def fetchall(self) -> list:
+        return list(self._it)
+
+
+class _Shared:
+    """Koneksi bersama untuk pemakaian di luar tx()/read(). Endpoint berjalan di banyak thread, sedangkan modul sqlite3 memakai ulang
+    statement untuk SQL yang sama: tanpa kunci, parameter dua permintaan tertukar (token sah dijawab 401, data yang ada dijawab 404)."""
+
+    def execute(self, sql: str, args=()) -> _Rows:
+        with _lock:
+            return _Rows(_raw().execute(sql, args))
+
+
+def get_con() -> _Shared:
+    _raw()
+    return _Shared()
+
+
+def _raw() -> sqlite3.Connection:
     global _con
     if _con is None:
-        _con = connect()
-        _con.executescript(SCHEMA)
-        _con.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('rev', '0')")
-        _con.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('epoch', ?)", (new_id(),))
-        _migrate(_con)
+        with _lock:
+            if _con is None:  # dipakai hanya kalau migrasi tuntas; kalau gagal, /health ikut gagal dan update.sh tahu
+                con = connect()
+                try:
+                    con.executescript(SCHEMA)
+                    con.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('rev', '0')")
+                    con.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('epoch', ?)", (new_id(),))
+                    _migrate(con)
+                except Exception:
+                    con.close()
+                    raise
+                _con = con
     return _con
 
 
@@ -182,7 +219,7 @@ def reset_for_tests(path: str) -> None:
 @contextmanager
 def tx():
     """Transaksi tulis; semua penulisan lewat satu kunci (SQLite + 1 proses)."""
-    con = get_con()
+    con = _raw()
     with _lock:
         con.execute("BEGIN IMMEDIATE")
         try:
@@ -196,7 +233,7 @@ def tx():
 @contextmanager
 def read():
     """Baca beberapa tabel sekaligus tanpa melihat transaksi tulis yang baru setengah jalan (koneksinya sama)."""
-    con = get_con()
+    con = _raw()
     with _lock:
         yield con
 

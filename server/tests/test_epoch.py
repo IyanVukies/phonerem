@@ -15,6 +15,6 @@ def test_epoch_tetap_lalu_berganti_setelah_pulih(tmp_path):
     db.reset_for_tests(a)
     assert db.epoch(db.get_con()) == first
     b = str(tmp_path / "b.db")
-    con = sqlite3.connect(b); db.get_con().backup(con); con.close()
+    con = sqlite3.connect(b); db._raw().backup(con); con.close()
     bu.bump_rev(b, a)
     assert sqlite3.connect(b).execute("SELECT value FROM meta WHERE key='epoch'").fetchone()[0] != first
