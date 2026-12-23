@@ -354,7 +354,7 @@ object Cloud {
                 when {
                     e.code == 401 || e.code == 408 || e.code == 429 || e.code >= 500 -> throw e
                     e.code == 404 && e.message == "Not Found" -> { skip += o.getString("oid"); held += ids(o, false) } // rute belum ada di server lama: simpan
-                    (e.code == 404 && m == "DELETE") || (e.code == 409 && m == "POST" && !o.getString("p").startsWith("/v1/trash")) -> ack(ctx, o, null) // sudah terkirim sebelumnya
+                    (e.code == 404 && m == "DELETE") || (e.code == 409 && m == "POST" && api(ctx) < 9) -> ack(ctx, o, null) // sudah terkirim sebelumnya
                     else -> synchronized(lock) {
                         val s = st(ctx); s.q.removeAll { it === o || it.getString("oid") == o.getString("oid") }
                         s.notice = listOf(s.notice, "“${o.optString("label")}” ditolak server: ${e.message}").filter { it.isNotBlank() }.takeLast(4).joinToString("\n")
@@ -396,9 +396,11 @@ object Cloud {
     /** Ambil perubahan sejak rev terakhir lalu jadwalkan ulang dering. Panggil di background. */
     fun sync(ctx: Context) {
         if (!loggedIn(ctx)) return
-        var since = synchronized(lock) { st(ctx).base.rev }
+        var (since, epoch) = synchronized(lock) { st(ctx).base.let { it.rev to it.epoch } }
         var res = request(ctx, "GET", "/v1/sync?since=$since") as JSONObject
-        if (res.getLong("rev") < since) { since = 0; res = request(ctx, "GET", "/v1/sync?since=0") as JSONObject } // server dipulihkan dari cadangan
+        // Server dipulihkan dari cadangan (epoch ganti / rev mundur): buang salinan lokal, ambil ulang. Antrean tidak disentuh.
+        val replaced = epoch.isNotEmpty() && res.s("epoch").let { it != null && it != epoch }
+        if (since > 0 && (replaced || res.getLong("rev") < since)) { since = 0; res = request(ctx, "GET", "/v1/sync?since=0") as JSONObject }
         synchronized(lock) { val s = st(ctx); s.base.merge(res, since == 0L, System.currentTimeMillis()); s.saveBase(); s.rebuild() }
         Scheduler.reschedule(ctx)
     }

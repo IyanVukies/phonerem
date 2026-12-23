@@ -33,6 +33,7 @@ class FakeServer(private val new: Boolean = true) {
     val log = java.util.Collections.synchronizedList(mutableListOf<Req>())
     val db = LocalDb()
     @Volatile var rev = 1L
+    @Volatile var epoch = "e1"
     /** Kembalikan kode HTTP + detail untuk menggagalkan; null = layani biasa. "putus" = data diterima tapi balasannya hilang. */
     @Volatile var fail: (Req) -> Pair<Int, String>? = { null }
     private val gone = LocalDb.TABLES.associateWith { LinkedHashMap<String, JSONObject>() }
@@ -65,7 +66,7 @@ class FakeServer(private val new: Boolean = true) {
         val path = r.path.substringBefore('?'); val seg = path.split("/")
         if (path == "/v1/auth/login") return 200 to """{"token":"baru"}"""
         if (path == "/v1/sync") {
-            val since = r.path.substringAfter("since=").toLong(); val o = JSONObject().put("rev", rev)
+            val since = r.path.substringAfter("since=").toLong(); val o = JSONObject().put("rev", rev).put("epoch", epoch)
             for (t in LocalDb.TABLES) if (new || t !in setOf("plans", "milestones", "notes"))
                 o.put(t, JSONArray((db.rows(t) + gone.getValue(t).values).filter { it.optLong("rev") > since }))
             return 200 to o.toString()
@@ -140,7 +141,7 @@ abstract class TestKit {
             val what = "${x.javaClass.simpleName} “${texts(x).joinToString(" ").take(40)}”"
             (x.parent as? ViewGroup)?.let { p -> if (!scroll && p.width > 0 && (x.left < 0 || x.right > p.width + 1)) out += "$what melebar: ${x.left}..${x.right} dari ${p.width}" }
             if (x is TextView && x !is EditText && x.text.isNotEmpty()) x.layout?.let { l ->
-                if (x.ellipsize == null && (0 until l.lineCount).any { l.getLineWidth(it) > x.width - x.compoundPaddingLeft - x.compoundPaddingRight + 2 }) out += "$what teksnya terpotong"
+                if (x.ellipsize == null && (0 until l.lineCount).any { l.getLineMax(it) > x.width - x.compoundPaddingLeft - x.compoundPaddingRight + 2 }) out += "$what teksnya terpotong"
                 if (x.maxLines in 1 until l.lineCount && x.ellipsize == null) out += "$what lebih dari ${x.maxLines} baris"
                 if (l.height > x.height + 2 && x.maxLines > l.lineCount) out += "$what terlalu tinggi"
             }

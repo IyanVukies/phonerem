@@ -110,7 +110,7 @@ private fun hari(days: Set<Int>) = HARI.filter { it.first in days }.map { it.sec
 
 /** Pasang sesi. Task: yang dipilih, atau satu task Kerja per milestone. */
 private fun Screen.install(m: Cloud.Milestone, taskId: String?, sessions: List<Plan.Session>, extra: List<JSONObject> = emptyList(), revert: List<JSONObject> = emptyList()) {
-    val own = taskId ?: Cloud.tasks(this).firstOrNull { it.milestoneId == m.id && it.isWork && it.status != "done" && !it.waiting && it.title == m.title }?.id
+    val own = taskId ?: Cloud.tasks(this).firstOrNull { it.milestoneId == m.id && it.isWork && it.status != "done" && !it.waiting && it.title == m.title }?.id // satu task senama milestone, sama dengan server
     act({ undoable(Cloud.installSessions(this, m, own, m.title, sessions.map { atMs(it.date, it.start) to it.len }, extra, revert)) })
 }
 
@@ -184,7 +184,10 @@ private fun Screen.saveOpts(a: Plan.Opts, b: Plan.Opts) {
 
 /** Kalender mini Senin–Minggu berisi sesi usulan. Panjang sekali: dipotong 6 minggu, sisanya disebut. */
 private fun Screen.grid(sess: List<Plan.Session>, from: String): View {
+    fun cell(t: String, c: Int, b: Boolean = false) = Ui.text(this, t, 11f, c, bold = b).apply { setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 11f); maxLines = 1; setPadding(0, 0, 0, 0) } // 7 kolom: ukuran tetap
+    fun range(s: Plan.Session) = (s.start + s.len).let { e -> if (s.start % 60 == 0 && e % 60 == 0) "%02d–%02d".format(s.start / 60, e / 60) else hm(s.start) }
     val box = column().apply { setPadding(0, dp(10), 0, 0) }
+    box.addView(LinearLayout(this).apply { for ((_, n) in HARI) addView(cell(n, C.MUTED), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) }) })
     val by = sess.associateBy { it.date }
     var d = Plan.addDays(from, -((Plan.dow(from) + 6) % 7)); val end = sess.last().date; var w = 0
     while (d <= end && w < 6) {
@@ -192,8 +195,8 @@ private fun Screen.grid(sess: List<Plan.Session>, from: String): View {
         for (k in 0..6) {
             val x = by[d]
             line.addView(column(
-                Ui.text(this, (if (w == 0 || d.endsWith("-01")) Scheduler.fmt(if (d.endsWith("-01")) "d MMM" else "EEE d", atMs(d, 720)) else d.takeLast(2).trimStart('0')), 11f, if (x != null) Color.parseColor("#7E3820") else C.MUTED).apply { maxLines = 1; setPadding(0, 0, 0, 0) },
-                Ui.text(this, x?.let { hm(it.start).removeSuffix(".00") + "–" + hm(it.start + it.len).removeSuffix(".00") } ?: "", 11f, Color.parseColor("#8F3A1D"), bold = true).apply { maxLines = 1; setPadding(0, 0, 0, 0) },
+                cell(if (d.endsWith("-01")) Scheduler.fmt("d MMM", atMs(d, 720)) else d.takeLast(2).trimStart('0'), if (x != null) Color.parseColor("#7E3820") else C.MUTED),
+                cell(x?.let { range(it) } ?: "", Color.parseColor("#8F3A1D"), true),
             ).apply { background = if (x != null) shape(C.ORANGE_SOFT, 8, C.ORANGE) else shape(C.CARD, 8, C.BORDER); setPadding(dp(3), dp(4), dp(2), dp(4)) },
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(1), dp(2), dp(1), dp(2)) })
             d = Plan.addDays(d, 1)

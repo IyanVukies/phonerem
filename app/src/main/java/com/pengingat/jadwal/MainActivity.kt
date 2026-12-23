@@ -66,6 +66,7 @@ class MainActivity : Activity() {
             addView(Ui.appIcon(this@MainActivity, 52))
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 setPadding(Ui.dp(this@MainActivity, 12), 0, 0, 0)
                 addView(android.widget.ImageView(this@MainActivity).apply {
                     setImageResource(R.drawable.timeloo_wordmark); contentDescription = "Timeloo"; adjustViewBounds = true
@@ -169,7 +170,8 @@ class MainActivity : Activity() {
                 at("last_local") == null -> "Belum ada cadangan yang tercatat."
                 else -> "Cadangan terakhir: ${at("last_local")} di VPS, " + if (!o.optBoolean("offsite_configured")) "luar VPS belum disiapkan." else at("last_offsite")?.let { "$it di luar VPS." } ?: "belum pernah di luar VPS."
             }
-            at("last_restore_test")?.let { test.visibility = android.view.View.VISIBLE; test.text = "Uji pulih terakhir: $it, " + if (o?.optBoolean("restore_ok") == true) "semua data terbaca." else "gagal." }
+            at("last_restore_test")?.let { test.visibility = android.view.View.VISIBLE; test.text = "Uji pulih berhasil terakhir: $it." }
+            if (o != null && !o.isNull("restore_ok") && !o.optBoolean("restore_ok")) { test.visibility = android.view.View.VISIBLE; test.setTextColor(C.BAD); test.text = listOf("Uji pulih terbaru gagal.", test.text).joinToString(" ").trim() }
         } }
         switch(this, "Kabari kalau server mati atau cadangan terlambat lebih dari 3 hari", Guard.enabled(this@MainActivity)).setOnCheckedChangeListener { _, on -> Guard.setEnabled(this@MainActivity, on) }
         addView(Ui.text(this@MainActivity, Guard.ABOUT, 13f, grey))
@@ -253,6 +255,7 @@ class MainActivity : Activity() {
         val t = Ui.text(this, (if (ok) "✓   " else "○   ") + label + if (ok) "" else "  ·  ketuk untuk atur", 15f,
             if (ok) C.OK else C.BAD, bold = !ok)
         t.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6))
+        if (!ok) { t.minHeight = Ui.dp(this, 48); t.gravity = android.view.Gravity.CENTER_VERTICAL }
         if (!ok) t.setOnClickListener {
             try { fix() } catch (e: Exception) { toast("Tidak bisa membuka pengaturan: ${e.message}") }
         }

@@ -53,6 +53,21 @@ class CloudTest : TestKit() {
         assertTrue("base_rev = versi yang dilihat HP", s.writes.last { it.method == "PATCH" }.path.contains("base_rev="))
     }
 
+    @Test fun epochBergantiAmbilUlangTanpaKehilanganAntrean() {
+        s.edit("POST", "/v1/tasks", j("id" to "hilang", "title" to "Dibuat setelah cadangan")); sync(); assertNotNull(title("hilang"))
+        offline(); val a = Cloud.createTask(ctx, "Belum terkirim", "lab"); settle()
+        // server dipulihkan ke cadangan lama: baris hilang tanpa penanda hapus, rev lebih besar, epoch baru
+        s.db.remove("tasks", "hilang"); s.epoch = "e2"; s.rev += 50; s.fail = { if (it.method == "GET") null else 503 to "" }
+        Thread { Cloud.sync(ctx) }.apply { start(); join() }
+        assertNull(title("hilang")); assertEquals("Belum terkirim", title(a)); assertEquals(1, Cloud.pending(ctx)); assertEquals("/v1/sync?since=0", s.log.last().path)
+        back(); assertNotNull(s.db.get("tasks", a)); assertFalse("epoch sama: cukup perubahan baru", s.log.last().path.endsWith("since=0"))
+    }
+
+    @Test fun pulihkanYangInduknyaMasihTerhapusMenampilkanPesan() {
+        s.fail = { if (it.path.endsWith("/restore")) 409 to "Pulihkan Project “Lab TPS” dulu" else null }; Cloud.restoreBatch(ctx, "b9", "Tag stiker"); settle()
+        assertEquals(0, Cloud.pending(ctx)); assertTrue(Cloud.notice(ctx), Cloud.notice(ctx).contains("Pulihkan Project “Lab TPS” dulu"))
+    }
+
     @Test fun balasanHilangTidakDobel() {
         var n = 0
         s.fail = { if (it.method == "POST" && n++ < 2) 0 to "putus" else null }

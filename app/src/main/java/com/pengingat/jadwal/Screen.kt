@@ -493,7 +493,7 @@ abstract class Screen : Activity() {
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) }
     }
     /** Dua tombol sama lebar di kaki kartu/lembar. */
-    fun buttons(vararg v: View) = row(*v).apply { v.forEachIndexed { i, b -> b.layoutParams = grow().apply { if (i > 0) marginStart = dp(8) } }; layoutParams = wide().apply { topMargin = dp(8) } }
+    fun buttons(vararg v: View) = row(*v).apply { v.forEachIndexed { i, b -> if (b is Button) { b.maxLines = 2; b.setPadding(dp(8), dp(6), dp(8), dp(6)) }; b.layoutParams = grow().apply { if (i > 0) marginStart = dp(8) } }; layoutParams = wide().apply { topMargin = dp(8) } }
     fun textLink(label: String, onClick: () -> Unit) = Ui.text(this, label, 15f, C.ORANGE_DARK).apply {
         minHeight = dp(48); gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), 0, dp(12), 0); setOnClickListener { onClick() }
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)

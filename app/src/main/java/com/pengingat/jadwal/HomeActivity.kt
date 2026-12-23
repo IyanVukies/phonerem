@@ -813,7 +813,7 @@ class HomeActivity : Screen() {
             typeface = Typeface.create(Typeface.SANS_SERIF, if (on) Typeface.BOLD else Typeface.NORMAL)
             if (on) background = GradientDrawable().apply { cornerRadius = Ui.dp(this@HomeActivity, 999).toFloat(); setColor(Color.WHITE) }
             setOnClickListener { click() }
-            layoutParams = LinearLayout.LayoutParams(0, Ui.dp(this@HomeActivity, 38), 1f)
+            layoutParams = LinearLayout.LayoutParams(0, Ui.dp(this@HomeActivity, 48), 1f)
         }
         seg.addView(segBtn("Eisenhower", summaryEis) { summaryEis = true; render() })
         seg.addView(segBtn("Impact–Complexity", !summaryEis) { summaryEis = false; render() })
@@ -844,7 +844,7 @@ class HomeActivity : Screen() {
                     minimumHeight = Ui.dp(this@HomeActivity, 84)
                     addView(Ui.text(this@HomeActivity, "$name · ${list.size}", 12f, C.INK, bold = true))
                     for (t in list.take(3)) addView(Ui.text(this@HomeActivity, t.title, 12f, C.INK).apply {
-                        maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                        maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; minHeight = dp(48); gravity = Gravity.CENTER_VERTICAL
                         setOnClickListener { openTask(t) }
                     })
                     if (list.size > 3) addView(Ui.text(this@HomeActivity, "+${list.size - 3} lainnya", 12f, C.MUTED))
@@ -859,7 +859,7 @@ class HomeActivity : Screen() {
                 setPadding(0, Ui.dp(this@HomeActivity, 10), 0, 0)
             })
             for (t in rest.take(5)) card.addView(Ui.text(this, "• ${t.title}", 13f, C.ORANGE_DARK).apply {
-                setOnClickListener { openTask(t) }; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                setOnClickListener { openTask(t) }; minHeight = dp(48); gravity = Gravity.CENTER_VERTICAL; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             })
             if (rest.size > 5) card.addView(Ui.text(this, "+${rest.size - 5} lainnya", 12f, C.MUTED))
         }
@@ -964,7 +964,8 @@ class HomeActivity : Screen() {
     private fun tabButton(label: String, onClick: () -> Unit) = Button(this).apply {
         text = label
         isAllCaps = false
-        textSize = 15f
+        textSize = 15f; maxLines = 1; setPadding(dp(4), 0, dp(4), 0)
+        setAutoSizeTextTypeUniformWithConfiguration(11, 20, 1, android.util.TypedValue.COMPLEX_UNIT_DIP)
         stateListAnimator = null
         setOnClickListener { onClick() }
         layoutParams = LinearLayout.LayoutParams(0, Ui.dp(this@HomeActivity, 48), 1f)

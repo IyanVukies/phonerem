@@ -9,7 +9,7 @@ import java.time.OffsetDateTime
  * Baris tidak pernah diubah di tempat (selalu diganti salinan baru), jadi aman dibaca thread lain.
  * [apply] harus deterministik dan boleh diulang: tampilan = data server terakhir + semua operasi yang belum terkirim.
  */
-class LocalDb(var rev: Long = 0, var syncedAt: Long = 0, var api: Int = 0) {
+class LocalDb(var rev: Long = 0, var syncedAt: Long = 0, var api: Int = 0, var epoch: String = "") {
     companion object {
         val TABLES = listOf("projects", "tasks", "subtasks", "blocks", "focus", "hydration", "sleep", "prefs", "plans", "milestones", "notes")
         private val NEW = setOf("plans", "milestones", "notes")
@@ -18,7 +18,7 @@ class LocalDb(var rev: Long = 0, var syncedAt: Long = 0, var api: Int = 0) {
 
         fun fromJson(o: JSONObject): LocalDb {
             // Cache dari versi lama belum punya tabel baru: pakai dulu isinya, tapi unduh ulang semuanya dari rev 0.
-            val db = LocalDb(if (TABLES.any { !o.has(it) }) 0 else o.optLong("rev"), o.optLong("syncedAt"), o.optInt("api"))
+            val db = LocalDb(if (TABLES.any { !o.has(it) }) 0 else o.optLong("rev"), o.optLong("syncedAt"), o.optInt("api"), o.optString("epoch"))
             for (t in TABLES) o.optJSONObject(t)?.let { m -> for (k in m.keys()) db.t.getValue(t)[k] = m.getJSONObject(k) }
             return db
         }
@@ -33,8 +33,8 @@ class LocalDb(var rev: Long = 0, var syncedAt: Long = 0, var api: Int = 0) {
     /** Kalau diisi: baris sebelum diubah, kunci "tabel/id" (null = belum ada). Dipakai untuk Urungkan. */
     var before: MutableMap<Pair<String, String>, JSONObject?>? = null
 
-    fun clone() = LocalDb(rev, syncedAt, api).also { n -> for ((k, m) in t) n.t.getValue(k).putAll(m) }
-    fun toJson() = JSONObject().put("rev", rev).put("syncedAt", syncedAt).put("api", api).also { o ->
+    fun clone() = LocalDb(rev, syncedAt, api, epoch).also { n -> for ((k, m) in t) n.t.getValue(k).putAll(m) }
+    fun toJson() = JSONObject().put("rev", rev).put("syncedAt", syncedAt).put("api", api).put("epoch", epoch).also { o ->
         for ((k, m) in t) o.put(k, JSONObject().also { j -> for ((id, r) in m) j.put(id, r) })
     }
 
@@ -63,7 +63,7 @@ class LocalDb(var rev: Long = 0, var syncedAt: Long = 0, var api: Int = 0) {
             if (full) t.getValue(table).clear()
             for (r in rows?.objs().orEmpty()) if (r.optBoolean("deleted")) t.getValue(table).remove(r.getString("id")) else t.getValue(table)[r.getString("id")] = r
         }
-        rev = res.getLong("rev"); syncedAt = now
+        rev = res.getLong("rev"); syncedAt = now; res.s("epoch")?.let { epoch = it }
         api = if (NEW.all { res.has(it) }) 9 else 8
     }
 

@@ -76,7 +76,7 @@ class ProjectActivity : Screen() {
         if (i.p.doneAt == null) content.addView(column(Ui.text(this, "Langkah berikutnya", 13f, brown)).apply {
             background = shape(C.ORANGE_SOFT, 16); setPadding(dp(16), dp(12), dp(16), dp(12)); layoutParams = wide().apply { topMargin = dp(12) }
             if (nx != null && t != null) {
-                addView(Ui.text(this@ProjectActivity, t.title, 18f, C.INK, bold = true).apply { setOnClickListener { openTask(t) } })
+                addView(Ui.text(this@ProjectActivity, t.title, 18f, C.INK, bold = true)); setOnClickListener { openTask(t) }
                 addView(Ui.text(this@ProjectActivity, "${relDay(nx.startTs * 1000)} ${Scheduler.fmt("HH.mm", nx.startTs * 1000)}–${Scheduler.fmt("HH.mm", nx.endTs * 1000)}" + if (t.id in unsent || nx.id in unsent) " · Belum terkirim" else "", 14.5f, brown))
                 addView(buttons(smallButton("Selesai", primary = true) { toggleDone(t) }, smallButton("Mulai fokus") { FocusActivity.startFor(this@ProjectActivity, t.id, t.title) }))
             } else {

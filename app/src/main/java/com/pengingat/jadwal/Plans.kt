@@ -73,9 +73,10 @@ object Plans {
                 val eff = Plan.effort(m.estimateMin, own.map { t(it) }, bl, now / 1000)
                 if (m.doneAt != null) { ms += Ms(m, own, eff, tomorrow, tomorrow, null, emptyList()); continue }
                 val pv = prev
-                val last = pv?.tasks?.filter { !it.waiting }?.flatMap { blocksOf(it.id) }?.maxOfOrNull { it.endTs }?.let { Cloud.day(it * 1000) }
+                // sama dengan server (overview.py): hanya sesi terjadwal milik task yang masih terbuka
+                val last = pv?.tasks?.filter { it.status != "done" && !it.waiting }?.flatMap { blocksOf(it.id) }?.filter { it.endTs * 1000 > now }?.maxOfOrNull { it.startTs }?.let { Cloud.day(it * 1000) }
                 fun after(d: String?) = if (d == null) tomorrow else maxOf(tomorrow, Plan.addDays(d, 1))
-                val from = if (pv == null) tomorrow else after(pv.m.target ?: listOfNotNull(last, pv.suggest?.sessions?.lastOrNull()?.date).maxOrNull())
+                val from = if (pv == null) tomorrow else after(pv.m.target ?: last)
                 val busyNow = if (m.estimateMin != null) busy + taken else emptyList()
                 val s = if (m.target != null && m.estimateMin != null) Plan.suggest(eff.unscheduledMin, from, m.target, opts, busyNow) else null
                 s?.sessions?.forEach { taken += Plan.Busy(it.date, it.start, it.start + it.len) }
