@@ -31,7 +31,7 @@ class ReviewTest : TestKit() {
 
     private fun soon(ms: Long) = (System.currentTimeMillis() + ms) / 1000 * 1000
     private fun alarms() = shadowOf(ctx.getSystemService(AlarmManager::class.java)).scheduledAlarms
-    private fun ringAt() = alarms().filter { it.alarmClockInfo != null }.map { it.triggerAtMs }
+    private fun ringAt() = alarms().filter { it.operation?.let { p -> shadowOf(p).savedIntent.component?.className } == AlarmReceiver::class.java.name }.map { it.triggerAtMs }
     private fun send(c: Class<*>, action: String? = null) { ctx.sendBroadcast(Intent(ctx, c).setAction(action)); shadowOf(Looper.getMainLooper()).idle() }
     private fun titles() = shadowOf(ctx.getSystemService(NotificationManager::class.java)).allNotifications.map { it.extras.getString("android.title") }
 
@@ -116,6 +116,12 @@ class ReviewTest : TestKit() {
         val l = jobs.map { f -> Thread { try { repeat(15) { f() } } catch (e: Throwable) { err.set(e) } }.apply { isDaemon = true; start() } }
         l.forEach { it.join(60_000); assertFalse("macet: ${it.stackTrace.take(5)}", it.isAlive) }; assertNull(err.get()?.stackTraceToString(), err.get())
         settle(); sync(); assertEquals(0, Cloud.pending(ctx)); assertEquals(15, s.db.rows("blocks").size); assertEquals(15, s.db.rows("hydration").size)
+    }
+
+    @Test fun balasanKosongBukanTandaTerkirim() {
+        sync(); s.fail = { if (it.method == "POST") 200 to "kosong" else null }
+        val a = Cloud.createTask(ctx, "Jangan hilang", null); settle(); assertEquals(1, Cloud.pending(ctx))
+        s.fail = { null }; sync(); assertEquals(0, Cloud.pending(ctx)); assertEquals("Jangan hilang", s.db.get("tasks", a)!!.getString("title"))
     }
 
     @Test fun berkasRusakTidakMembuatAplikasiMati() {

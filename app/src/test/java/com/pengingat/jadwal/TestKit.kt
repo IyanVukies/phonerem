@@ -34,7 +34,7 @@ class FakeServer(private val new: Boolean = true) {
     val db = LocalDb()
     @Volatile var rev = 1L
     @Volatile var epoch = "e1"
-    /** Kembalikan kode HTTP + detail untuk menggagalkan; null = layani biasa. "putus" = data diterima tapi balasannya hilang. */
+    /** Kembalikan kode HTTP + detail untuk menggagalkan; null = layani biasa. "putus" = data diterima tapi balasannya hilang, "kosong" = dijawab tanpa isi (proxy tanpa aplikasi di belakangnya). */
     @Volatile var fail: (Req) -> Pair<Int, String>? = { null }
     private val gone = LocalDb.TABLES.associateWith { LinkedHashMap<String, JSONObject>() }
     private val ss = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
@@ -51,7 +51,7 @@ class FakeServer(private val new: Boolean = true) {
             val (m, p) = lines[0].split(" ")
             val req = Req(h("X-HTTP-Method-Override") ?: m, p, String(buf).takeIf { it.isNotBlank() }?.let { JSONObject(it) })
             val f = fail(req); log += req
-            val (code, out) = if (f != null && f.second != "putus") f.first to JSONObject().put("detail", f.second).toString() else serve(req)
+            val (code, out) = if (f != null && f.second != "putus") f.first to if (f.second == "kosong") "" else JSONObject().put("detail", f.second).toString() else serve(req)
             if (f?.second == "putus") return@use // tutup tanpa menjawab
             val b = out.toByteArray()
             s.getOutputStream().apply { write("HTTP/1.1 $code X\r\nContent-Type: application/json\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n".toByteArray()); write(b); flush() }
