@@ -33,7 +33,7 @@ object Stale {
         return blocks.filter { it.taskId != null }.groupBy { it.taskId }.values
             .map { l -> l.maxBy { it.endTs } }
             .filter { it.endTs <= now && now - it.endTs <= 14 * 86400 }
-            .mapNotNull { b -> byId[b.taskId]?.takeIf { it.status != "done" }?.let { Ask(it, b) } }
+            .mapNotNull { b -> byId[b.taskId]?.takeIf { it.status != "done" && !it.waiting }?.let { Ask(it, b) } }
             .sortedByDescending { it.block.endTs }
     }
 
@@ -67,7 +67,6 @@ object Stale {
         val pi = PendingIntent.getBroadcast(ctx, 41, Intent(ctx, StaleReceiver::class.java).setAction(A_CHECK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        if (!Cloud.loggedIn(ctx)) { am.cancel(pi); return }
         val now = System.currentTimeMillis()
         val asks = list(ctx, now)
         val live = asks.associateBy { it.block.id.hashCode() }
@@ -83,7 +82,7 @@ object Stale {
             if (again || now - a.block.endTs * 1000 <= DAY) notify(ctx, a)
         }
 
-        val done = Cloud.tasks(ctx).filter { it.status == "done" }.map { it.id }.toSet()
+        val done = Cloud.tasks(ctx).filter { it.status == "done" || it.waiting }.map { it.id }.toSet()
         val nextEnd = Cloud.blocks(ctx).filter { it.taskId != null && it.taskId !in done && it.endTs * 1000 > now }.minOfOrNull { it.endTs * 1000 }
         val nextLater = asks.map { laterMap.optLong(key(it.block)) }.filter { it > now }.minOrNull()
         val at = listOfNotNull(nextEnd, nextLater).minOrNull()
@@ -124,7 +123,7 @@ class StaleReceiver : BroadcastReceiver() {
         val pending = goAsync()
         when (intent.action) {
             // ambil data terbaru dulu: mungkin sudah ditandai selesai dari PC
-            Stale.A_CHECK -> Cloud.async({ Cloud.sync(ctx) }) { finish(ctx, pending) }
+            Stale.A_CHECK -> Cloud.push(ctx) { finish(ctx, pending) }
             Stale.A_LATER -> {
                 Cloud.blocks(ctx).firstOrNull { it.id == blockId }?.let { Stale.later(ctx, it) }
                 if (blockId != null) Stale.cancel(ctx, blockId)
@@ -133,13 +132,10 @@ class StaleReceiver : BroadcastReceiver() {
             Stale.A_DONE -> {
                 val task = intent.getStringExtra(Stale.X_TASK)
                 if (task == null) { pending.finish(); return }
-                Cloud.async({ Cloud.updateTask(ctx, task, JSONObject().put("status", "done")) }) { err ->
-                    if (err == null && blockId != null) Stale.cancel(ctx, blockId)
-                    else if (err != null) android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        android.widget.Toast.makeText(ctx, err, android.widget.Toast.LENGTH_LONG).show()
-                    }
-                    finish(ctx, pending)
-                }
+                Cloud.updateTask(ctx, task, JSONObject().put("status", "done"))
+                Plans.askLater(ctx, task) // "Berikutnya apa?" ditanyakan saat aplikasi dibuka
+                if (blockId != null) Stale.cancel(ctx, blockId)
+                Cloud.finish(ctx, pending)
             }
             else -> pending.finish()
         }

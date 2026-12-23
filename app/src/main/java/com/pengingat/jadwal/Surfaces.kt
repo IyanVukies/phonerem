@@ -496,12 +496,15 @@ object Surfaces {
         if (loggedIn) Stale.list(ctx, now).firstOrNull { !Stale.isLater(ctx, it.block, now) }?.let {
             return Mood(R.drawable.toki_santai, "SUDAH?", short(it.task.title), "Ketuk untuk tandai selesai atau geser")
         }
+        if (loggedIn) Chase.due(ctx, today).firstOrNull { !Chase.isLater(ctx, it, now) }?.let {
+            return Mood(R.drawable.toki_santai, "TAGIH?", short(Chase.title(it)), Chase.since(it))
+        }
         val hidden = if (loggedIn) Cloud.archivedIds(ctx) else emptySet()
-        val late = tasks.filter { it.status != "done" && it.due != null && it.due < today && it.projectId !in hidden }
+        val late = tasks.filter { it.status != "done" && !it.waiting && it.due != null && it.due < today && it.projectId !in hidden }
         if (late.isNotEmpty()) return Mood(R.drawable.toki_poisoned, "LEWAT DEADLINE", "${late.size} task belum selesai", short(late.first().title))
         val todayIds = tasks.filter { it.due == today }.map { it.id }.toSet() +
             blocks.filter { sameDay(it.startTs * 1000, now) }.mapNotNull { it.taskId }
-        val todayTasks = tasks.filter { it.id in todayIds }
+        val todayTasks = tasks.filter { it.id in todayIds && !it.waiting }
         if (todayTasks.isNotEmpty() && todayTasks.all { it.status == "done" } && !st.nextToday)
             return Mood(R.drawable.toki_level_up, "LEVEL UP!", "Semua task hari ini beres", "Mantap 🎉")
         val h = Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.HOUR_OF_DAY)
