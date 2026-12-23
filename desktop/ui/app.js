@@ -178,6 +178,11 @@ function sync() {
       // server baru saja diperbarui (kolom baru), atau dipulihkan dari cadangan (rev mundur): unduh lengkap
       if (!full && (("plans" in r && S.v9 !== true) || r.rev < S.rev)) { acked = new Set(S.q.filter((o) => o.sent).map((o) => o.k)); full = true; r = await api("GET", "/v1/sync?since=0"); }
       if (S !== me) return;
+      if (r.epoch && S.epoch && r.epoch !== S.epoch) { // server dipulihkan dari cadangan: salinan lokal tidak berlaku lagi, antrean tetap
+        full = true; Store.newEpoch(S); acked = new Set(); r = await api("GET", "/v1/sync?since=0");
+        if (S !== me) return;
+      }
+      if (r.epoch) S.epoch = r.epoch;
       const v9 = "plans" in r; if (v9 && S.v9 !== true) for (const o of S.q) delete o.old;
       S.v9 = v9; Store.merge(S, r, acked, full);
       UI.net = null; UI.lastSync = new Date(); save(); pushAlarms();

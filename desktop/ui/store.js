@@ -125,6 +125,9 @@ const Store = (() => {
     });
   }
 
+  /** Server dipulihkan dari cadangan: yang sudah dijawab tapi belum ikut sync mungkin hilang, jadi dikirim ulang (idempoten). rev lama tidak berarti lagi. */
+  function newEpoch(S) { for (const o of S.q) { delete o.sent; delete o.rr; delete o.r; } }
+
   /* ---- antrean ---- */
   const made = (o) => o.m !== "POST" ? [] : [o.b && o.b.id, ...((o.b || {}).blocks || []).map((x) => x.id), ...((o.b || {}).milestones || []).map((x) => x.id)].filter(Boolean);
   const mentions = (o, ids) => { const s = o.p + JSON.stringify(o.b || ""); return ids.some((i) => s.includes(i)); };
@@ -265,6 +268,6 @@ const Store = (() => {
     }
     return out;
   }
-  return { TABLES, NO_WAIT, newId, isoOf, apply, rebase, merge, enqueue, undo, invert, url, ack, needsNew, parked, unsent, next, runner, migrate, pendingIds };
+  return { TABLES, NO_WAIT, newId, isoOf, apply, rebase, merge, newEpoch, enqueue, undo, invert, url, ack, needsNew, parked, unsent, next, runner, migrate, pendingIds };
 })();
 if (typeof module !== "undefined") module.exports = Store;

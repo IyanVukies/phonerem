@@ -93,10 +93,10 @@ function backupGroup() {
   const { st, err, trash } = UI.backup || {}, now = Date.now() / 1000, dt = (t) => fmtWhen(new Date(t * 1000)), chip = (ok) => h("span", { class: "hchip " + (ok ? "ok" : "warn") }, icon(ok ? "check" : "warn"), ok ? "Aman" : "Perlu dicek");
   const fresh = st && st.last_local && now - st.last_local < 36 * 3600, off = st && st.last_offsite && now - st.last_offsite < 36 * 3600;
   const where = !st ? "" : off ? "tersimpan di VPS dan di luar VPS" : st.offsite_configured ? "salinan di luar VPS belum terkirim" : "baru tersimpan di VPS, belum ada salinan di luar";
-  const wait = err || "Memuat…";
+  const wait = err || "Memuat…", tested = st && st.last_restore_test && fmtDate(isoDate(new Date(st.last_restore_test * 1000)));
   return sgroup("Data dan cadangan", [
-    srow("Cadangan terakhir", !st ? wait : st.error ? `Gagal: ${st.error}` : st.last_local ? `${dt(st.last_local)}, ${where}` : "Belum pernah dibuat", st ? chip(fresh && off && !st.error) : null),
-    srow("Uji pulih terakhir", !st ? wait : st.last_restore_test ? `${fmtDate(isoDate(new Date(st.last_restore_test * 1000)))}, ${st.restore_ok ? "semua data terbaca" : "gagal dibaca"}` : "Belum pernah diuji", st ? chip(st.restore_ok && now - st.last_restore_test < 10 * 86400) : null),
+    srow("Cadangan terakhir", !st ? wait : [st.last_local ? `${dt(st.last_local)}, ${where}` : "Belum pernah dibuat", st.error].filter(Boolean).join(". "), st ? chip(fresh && off && !st.error) : null),
+    srow("Uji pulih terakhir", !st ? wait : st.restore_ok === false ? `Uji terakhir gagal${tested ? `, terakhir berhasil ${tested}` : ""}` : tested ? `${tested}, semua data terbaca` : "Belum pernah diuji", st ? chip(st.restore_ok && now - st.last_restore_test < 10 * 86400) : null),
     srow("Pemantauan server", "Kabari di HP kalau server mati lebih dari 5 menit. Dijalankan dan diatur di aplikasi HP.", h("span", { class: "muted" }, "Di HP")),
     srow("Tempat sampah", trash == null ? "Disimpan 30 hari" : `${trash} item, disimpan 30 hari`, h("button", { class: "btn", onclick: () => { UI.view = "trash"; UI.trash = null; render(true); } }, "Buka")),
   ], h("div", { class: "row", style: { marginTop: "14px" } }, h("button", { class: "btn primary", onclick: backupNow }, "Cadangkan sekarang"), h("button", { class: "btn", onclick: exportAll }, "Unduh semua data")));

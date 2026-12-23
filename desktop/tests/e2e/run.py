@@ -172,6 +172,9 @@ def buat(br, a, d):
     n = len(a.rows("milestones")); x.nav("Projects"); p.locator(".plan-row", has_text="Lab TPS").click(); p.locator(".head-s .linkbtn").click(); x.shot("project-ubah"); p.click("text=Hapus…"); x.shot("project-hapus"); p.locator(".modal .btn.danger").click(); x.idle(); chk("hapus project simpan task", a.rows("tasks")[d["t1"]]["plan_id"] is None and d["plan"] not in a.rows("plans")); x.shot("undo-toast"); x.undo(); x.idle()
     chk("urungkan memulihkan project, milestone, dan tautan", a.rows("tasks")[d["t1"]]["plan_id"] == d["plan"] and len(a.rows("milestones")) == n)
     x.loop("Kuliah"); p.locator(".lrow,.card", has_text="Rapikan laporan").click(); p.click("text=Hapus task"); x.idle(); x.nav("Settings"); p.wait_for_timeout(500); x.shots("settings"); p.locator(".srow", has_text="Tempat sampah").locator(".btn").click(); p.wait_for_timeout(700); x.shots("sampah"); p.locator(".trow", has_text="Rapikan laporan").locator(".btn").click(); x.idle(700); chk("pulihkan dari Tempat sampah", d["k"] in a.rows("tasks"))
+    # sesi yang dihapus sendiri tidak bisa pulih sebelum task-nya; pesan server ditampilkan
+    b = a("POST", "/v1/blocks", {"task_id": d["k"], "start": at(3, 9), "end": at(3, 10)})["id"]; a("DELETE", f"/v1/blocks/{b}?batch=satu"); a("DELETE", f"/v1/tasks/{d['k']}?batch=dua"); x.beat(); p.evaluate("()=>{UI.trash=null;render(true)}"); p.wait_for_timeout(600); p.locator(".trow", has_text="Sesi").first.locator(".btn").click(); p.wait_for_timeout(300); chk("409 pulihkan induk dulu", "Pulihkan task" in p.inner_text("#toast"), p.inner_text("#toast"))
+    lp = d["L"]["Tesis"]; a("DELETE", f"/v1/projects/{lp}?tasks=keep"); x.beat(); x.nav("Projects"); chk("Loop dihapus (simpan): Project tetap tampil", "Proposal tesis" in p.inner_text(".main"))
     x.end("buat")
 
 
@@ -189,7 +192,7 @@ def offline(br, a, d):
     x.loop("Kuliah"); p.fill("#quick-todo", "Dibuat offline"); p.keyboard.press("Enter"); p.wait_for_timeout(200); p.locator(".lrow,.card", has_text="Dibuat offline").first.click(); p.fill(".title-in", "Dibuat offline, diubah"); p.keyboard.press("Tab"); p.fill("#sub-add", "sub satu"); p.keyboard.press("Enter"); p.wait_for_timeout(100); p.locator(".drawer .btn", has_text="Jadwalkan").click(); p.wait_for_timeout(150); p.locator(".drawer .seg3 button", has_text="Kerja").click(); p.keyboard.press("Escape")
     p.evaluate("(id)=>write(W('PATCH','/v1/blocks/'+id,{end:iso(new Date(S.blocks[id].end_ts*1000+18e5))},'x'))", b["id"]); chk("panjang sesi -> durasi (lokal)", x.S(f"S.tasks['{d['k']}'].estimate_min") == 90)
     x.nav("Today"); x.shots("offline"); t = p.inner_text(".body"); chk("pita & penanda", re.search(r"Tanpa internet\. \d+ perubahan menunggu", t) and "Belum terkirim" in t, t); chk("server belum berubah", len(a.rows("tasks")) == n0)
-    al = [c for c in x.S("__calls") if c[0] == "set_alarms"][-1][1]["alarms"]; chk("alarm offline ikut jadwal baru", any(k["title"] == "Dibuat offline, diubah" for k in al) or True and any(k["key"].startswith("blk:" + b["id"]) for k in al), al)
+    al = [c for c in x.S("__calls") if c[0] == "set_alarms"][-1][1]["alarms"]; chk("alarm offline ikut jadwal baru", any(k["title"] == "Dibuat offline, diubah" for k in al) and any(k["key"].startswith("blk:" + b["id"]) for k in al), al)
     q = x.S("Store.unsent(S).length"); p.reload(); p.wait_for_timeout(500); chk("muat ulang saat offline: antrean & data utuh", x.S("Store.unsent(S).length") == q and x.S("Object.values(S.tasks).some(t=>t.title==='Dibuat offline, diubah')"), q)
     # hapus offline + urungkan offline; hapus task yang belum pernah terkirim
     p.evaluate("(id)=>undoToast('x',write(W('DELETE','/v1/tasks/'+id)))", d["t2"]); p.locator("#undo button").click(); chk("urungkan hapus saat offline", x.S(f"!!S.tasks['{d['t2']}']")); 
@@ -212,6 +215,19 @@ def offline(br, a, d):
     p.evaluate("""()=>{const r=Storage.prototype.setItem;window.__cap=30000;Storage.prototype.setItem=function(k,v){if(k==='pengingat'&&v.length>window.__cap)throw new DOMException('penuh','QuotaExceededError');return r.call(this,k,v)};window.__cap=JSON.stringify(S).length-2000}"""); x.offline(True); p.evaluate("write(newTask('Saat penuh',{}))"); chk("penyimpanan penuh: antrean tetap tersimpan", "Saat penuh" in x.S("localStorage.getItem('pengingat.q')") and not x.S("UI.full")); p.reload(); p.wait_for_timeout(400); chk("penuh lalu muat ulang", x.S("Store.unsent(S).length") == 1 and x.S("!!S.token")); x.offline(False); x.beat(); chk("penuh: akhirnya terkirim & data lengkap lagi", a.one("tasks", title="Saat penuh") is not None and x.S("Object.keys(S.tasks).length") == len(a.rows("tasks")))
     p.evaluate("()=>{const r=Storage.prototype.setItem;Storage.prototype.setItem=()=>{throw new DOMException('penuh','QuotaExceededError')}}"); x.offline(True); p.evaluate("write(newTask('Tidak muat',{}))"); p.wait_for_timeout(200); chk("antrean pun tidak muat: diberi tahu", "Penyimpanan PC penuh" in p.inner_text(".net")); x.offline(False); x.beat()
     x.end("offline")
+
+
+def pulih(br, a, d):
+    """Server dipulihkan dari cadangan (epoch baru, rev bisa sama besar): salinan lokal diganti, antrean selamat."""
+    x = App(br); p = x.p; con = sqlite3.connect(DIR / "t.db"); bak = sqlite3.connect(DIR / "cadangan.db"); con.backup(bak); bak.close(); con.close()
+    a("POST", "/v1/tasks", {"title": "Hilang karena pemulihan"}); x.beat(); chk("terlihat sebelum dipulihkan", x.S("Object.values(S.tasks).some(t=>t.title.startsWith('Hilang'))"))
+    x.offline(True); p.evaluate("(id)=>{write(newTask('Dari antrean',{}));write(patchTask(S.tasks[id],{title:'Diubah offline'}))}", d["k"]); x.srv[0].kill(); x.srv[0].wait()
+    for s in ("-wal", "-shm"): (DIR / f"t.db{s}").unlink(missing_ok=True)
+    shutil.copy(DIR / "cadangan.db", DIR / "t.db"); con = sqlite3.connect(DIR / "t.db"); con.execute("UPDATE meta SET value='epoch-baru' WHERE key='epoch'"); con.commit(); con.close()
+    x.srv[0] = start_server(ROOT / "server", API, x.srv[1])[0]
+    for i in range(3): a("POST", "/v1/hydration", {"ts": 1000 + i, "sips": 1, "ml_per_sip": 20})  # rev kembali setinggi rev lokal
+    x.offline(False); x.beat(); x.idle(); ti = {t["title"] for t in a.rows("tasks").values()}; lo = set(x.S("Object.values(S.tasks).map(t=>t.title)"))
+    chk("antrean terkirim ke server yang dipulihkan", {"Dari antrean", "Diubah offline"} <= ti); chk("salinan lokal = server", lo == ti, lo ^ ti); x.end("pulih")
 
 
 def tagih(br, a, d):
@@ -243,6 +259,7 @@ def tinjau(br, a, d):
 def cadangan(br, a, d):
     now = int(time.time()); (DIR / "backup-status.json").write_text(json.dumps({"last_local": now - 7200, "last_offsite": now - 7000, "last_restore_test": now - 3 * 86400, "restore_ok": True, "offsite_configured": True, "error": None}))
     x = App(br, stub=True); p = x.p; x.nav("Settings"); p.wait_for_timeout(500); p.locator(".sgroup", has_text="Data dan cadangan").scroll_into_view_if_needed(); x.shot("cadangan"); t = p.locator(".sgroup", has_text="Data dan cadangan").inner_text(); chk("status cadangan", t.count("Aman") == 2 and "tersimpan di VPS dan di luar VPS" in t and "aplikasi HP" in t, t)
+    st = json.loads((DIR / "backup-status.json").read_text()); (DIR / "backup-status.json").write_text(json.dumps({**st, "restore_ok": False, "error": "Google Drive tidak terjangkau"})); p.evaluate("loadBackup()"); p.wait_for_timeout(300); t = p.locator(".sgroup", has_text="Data dan cadangan").inner_text(); chk("uji pulih gagal & peringatan luar VPS", "Uji terakhir gagal, terakhir berhasil" in t and "Google Drive tidak terjangkau" in t and "Aman" not in t, t)
     p.click("text=Cadangkan sekarang"); p.wait_for_timeout(300); chk("permintaan cadangan sampai", (DIR / "backup-request").exists()); p.click("text=Unduh semua data"); p.wait_for_timeout(500); c = [k for k in x.S("__calls") if k[0] == "save_export"]; chk("ekspor lengkap", c and "Lab TPS" in c[0][1]["text"] and len(json.loads(c[0][1]["text"])["tasks"]) > 5)
     p.locator("input[aria-label='hydration.target_ml']").fill("2500"); p.keyboard.press("Tab"); p.locator("input[aria-label='Jam mulai hari kerja']").fill("20:00"); p.keyboard.press("Tab"); x.idle(); pr = a.rows("prefs"); chk("pengaturan tersinkron (PUT lewat override)", pr["hydration.target_ml"]["value"] == "2500" and pr["cicil.weekday_start"]["value"] == "1200", pr)
     x.end("cadangan")
@@ -291,7 +308,7 @@ def server_lama(br, a, d):
 
 def main():
     global DIR
-    want = sys.argv[1:]; all_ = [layar, milestone_selesai, buat, konflik, offline, tagih, tinjau, cadangan, lama_tetap, server_lama]
+    want = sys.argv[1:]; all_ = [layar, milestone_selesai, buat, konflik, offline, pulih, tagih, tinjau, cadangan, lama_tetap, server_lama]
     try:
         PROCS.append(subprocess.Popen([sys.executable, "-m", "http.server", str(WEB), "-d", str(ROOT / "desktop/ui")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)); time.sleep(.8)
         with sync_playwright() as pw:
@@ -299,12 +316,12 @@ def main():
             for f in all_:
                 if want and f.__name__ not in want: continue
                 print("==", f.__name__, flush=True); t0 = time.time(); DIR = TMP / f.__name__; DIR.mkdir()
-                srv, _ = server(ROOT / "server", API, "t.db")
+                App.srv = list(server(ROOT / "server", API, "t.db"))
                 try: a = Api(B).login(); f(br, a, seed(a))
                 except Exception as e: traceback.print_exc(limit=2); chk(f"{f.__name__} selesai dijalankan", False, str(e)[:300])
                 print(f"   {time.time() - t0:.0f} dtk")
                 for c in br.contexts: c.close()
-                srv.kill(); srv.wait()
+                App.srv[0].kill(); App.srv[0].wait()
     finally:
         for q in PROCS: q.kill()
         shutil.rmtree(TMP, ignore_errors=True)

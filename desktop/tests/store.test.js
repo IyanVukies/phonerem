@@ -78,6 +78,12 @@ const tests = {
     const S = fresh(), sent = []; St.enqueue(S, [{ m: "POST", p: "/v1/sleep/start", b: { id: "loc", ts: 10 } }, { m: "POST", p: "/v1/sleep/loc/wake", b: { ts: 99 } }]);
     await run(S, async (m, p) => { sent.push(p); return { id: "hp", rev: 4 }; }).flush(); assert.equal(sent[1], "/v1/sleep/hp/wake"); assert.equal(S.sleep.hp.wake_ts, 99); assert(!S.sleep.loc);
   },
+  "epoch baru: salinan lokal diganti, antrean dikirim ulang"() {
+    const S = fresh({ rev: 90, tasks: { a: row("a", { title: "A", rev: 80 }), z: row("z", {}) } });
+    St.enqueue(S, [{ m: "PATCH", p: "/v1/tasks/a", b: { title: "A2" } }, { m: "POST", p: "/v1/tasks", b: { id: "n", title: "N" } }]); S.q[1].sent = true;
+    St.newEpoch(S); St.merge(S, { rev: 5, tasks: [row("a", { title: "A", rev: 2 })] }, new Set(), true);
+    assert.deepEqual(Object.keys(S.tasks).sort(), ["a", "n"]); assert.equal(S.tasks.a.title, "A2"); assert.equal(St.unsent(S).length, 2); assert.equal(St.url(S.q[0]), "/v1/tasks/a"); assert.equal(S.rev, 5);
+  },
   "pindahan antrean 0.10"() {
     const S = fresh({ hydration: { h1: { id: "h1" } }, dlQueue: [{ op: "hyd_add", body: { id: "h1", ts: 1, sips: 1, ml_per_sip: 20 } }, { op: "pref", key: "hydration.target_ml", value: 1500 }], focusQueue: [{ id: "f1", task_id: null, start_ts: 1, end_ts: 2, minutes: 25 }] });
     St.migrate(S); St.rebase(S); assert.deepEqual(S.q.map((o) => o.p), ["/v1/hydration", "/v1/prefs/hydration.target_ml", "/v1/focus"]); assert(S.hydration.h1 && S.focus.f1); assert.equal(S.prefs["hydration.target_ml"].value, "1500"); assert.equal(S.base.hydration.h1, null);
