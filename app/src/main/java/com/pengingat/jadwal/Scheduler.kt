@@ -34,7 +34,8 @@ object Scheduler {
     fun candidates(ctx: Context, now: Long = System.currentTimeMillis()): List<Reminder> {
         val p = Prefs(ctx)
         val out = mutableListOf<Reminder>()
-        out += p.snoozes
+        val ghosts = ghosts(ctx, p.snoozes)
+        out += p.snoozes.filter { it !in ghosts }
         if (!p.enabled) return out.sortedBy { it.triggerAt }
         out += try { blockReminders(ctx, now, p.fired) } catch (_: Exception) { emptyList() }
         if (!CalendarRepo.hasPermission(ctx)) return out.sortedBy { it.triggerAt }
@@ -68,6 +69,14 @@ object Scheduler {
             }
         }
         return out.sortedBy { it.triggerAt }
+    }
+
+    /** Tundaan untuk sesi yang sudah dihapus atau task-nya sudah selesai: tidak berdering, tapi kembali kalau diurungkan. */
+    private fun ghosts(ctx: Context, l: List<Reminder>): Set<Reminder> {
+        val mine = l.filter { "blk:" in it.key }.ifEmpty { return emptySet() }
+        val done = Cloud.tasks(ctx).filter { it.status == "done" }.map { it.id }.toSet()
+        val live = Cloud.blocks(ctx).filter { it.taskId !in done }.map { it.id }.toSet()
+        return mine.filter { it.key.substringAfter("blk:").substringBefore("|") !in live }.toSet()
     }
 
     /** Blok waktu (task yang dijadwalkan) -> pengingat telepon. Dari salinan lokal: tetap berdering walau offline atau sesi login berakhir. */
@@ -146,6 +155,8 @@ object Scheduler {
         val now = System.currentTimeMillis()
         val am = ctx.getSystemService(AlarmManager::class.java)
         val pi = alarmPendingIntent(ctx)
+        // Yang waktunya sudah lewat dibuang, supaya tidak mendadak berdering kalau task-nya dibuka lagi.
+        try { ghosts(ctx, p.snoozes).filter { it.triggerAt < now }.let { if (it.isNotEmpty()) p.snoozes = p.snoozes - it.toSet() } } catch (_: Exception) { }
         val list = try { candidates(ctx, now) } catch (e: Exception) { emptyList() }
 
         if (list.isEmpty()) {

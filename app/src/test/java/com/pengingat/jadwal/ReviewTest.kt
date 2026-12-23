@@ -44,6 +44,8 @@ class ReviewTest : TestKit() {
         val u = Cloud.deleteTask(ctx, a); settle(); assertEquals("task sudah dihapus", emptyList<Long>(), ringAt())
         assertTrue(u.run(ctx)); settle(); assertEquals("diurungkan: tundaannya kembali", listOf(at), ringAt())
         Cloud.updateTask(ctx, a, j("status" to "done")); settle(); assertEquals("task sudah selesai", emptyList<Long>(), ringAt())
+        Prefs(ctx).snoozes = Prefs(ctx).snoozes.map { it.copy(triggerAt = System.currentTimeMillis() - minute) }; Scheduler.reschedule(ctx)
+        Cloud.updateTask(ctx, a, j("status" to "todo")); settle(); assertEquals("dibuka lagi setelah lewat: tidak mendadak berdering", emptyList<Long>(), ringAt())
     }
 
     @Test fun geserJadwalDitolakServerAlarmLamaDipasangLagi() {
@@ -121,6 +123,7 @@ class ReviewTest : TestKit() {
     @Test fun balasanKosongBukanTandaTerkirim() {
         sync(); s.fail = { if (it.method == "POST") 200 to "kosong" else null }
         val a = Cloud.createTask(ctx, "Jangan hilang", null); settle(); assertEquals(1, Cloud.pending(ctx))
+        s.fail = { if (it.method == "POST") 404 to "kosong" else null }; sync(); assertEquals("404 tanpa isi bukan penolakan", 1, Cloud.pending(ctx)); assertEquals("", Cloud.notice(ctx))
         s.fail = { null }; sync(); assertEquals(0, Cloud.pending(ctx)); assertEquals("Jangan hilang", s.db.get("tasks", a)!!.getString("title"))
     }
 
