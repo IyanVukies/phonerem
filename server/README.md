@@ -62,8 +62,42 @@ Dokumentasi interaktif: `https://api.tegariman.my.id/docs`.
 4. Buat akun: `cd ~/phonerem/server && PHONEREM_DB=/var/lib/phonerem/phonerem.db .venv/bin/python -m app.cli set-user tegar`
 5. Tes: `curl https://api.tegariman.my.id/health`
 
-Update berikutnya: `bash ~/phonerem/server/deploy/update.sh`.
-Backup otomatis tiap 03.00 ke `/var/lib/phonerem/backups` (14 hari).
+Update berikutnya:
+```bash
+cd ~/phonerem && git pull && bash server/deploy/update.sh
+```
+`update.sh` membuat cadangan lokal dulu, memperbarui jadwal cadangan, lalu me-restart API. Kalau API tidak menjawab,
+satu perintah untuk kembali ke versi sebelumnya ditampilkan di layar.
+
+## Cadangan
+| Apa | Kapan | Disimpan |
+|---|---|---|
+| Lokal, `/var/lib/phonerem/backups` | tiap 03.00 WIB, sebelum update, dan saat diminta dari aplikasi | 14 harian + 8 mingguan |
+| Google Drive, terenkripsi, folder `Timeloo-Cadangan` | setelah cadangan 03.00 dan saat diminta dari aplikasi | 30 harian + 12 bulanan |
+| Tes pulih (unduh, buka, bandingkan) | Minggu 04.00 WIB | hasilnya di status aplikasi |
+
+10 cadangan terakhir selalu disimpan, walaupun dibuat di hari yang sama.
+
+**Sambungkan Google Drive (sekali saja, ±15 menit):** `bash ~/phonerem/server/deploy/setup-offsite.sh`, lalu ikuti
+petunjuknya. Simpan di password manager: kunci cadangan (hanya tampil sekali), Client ID, dan Client secret.
+Tanpa kunci itu, cadangan di Drive tidak bisa dibuka kalau VPS hilang.
+
+**Pulihkan:** `bash ~/phonerem/server/deploy/restore.sh`, pilih nomor, ketik `PULIHKAN`. Database yang sedang dipakai
+disimpan di `/var/lib/phonerem/sebelum-pulih-*`, tidak dihapus.
+
+**VPS hilang:** pasang server baru, jalankan `setup-offsite.sh`, jawab `y` saat ditanya kunci lama, lalu `restore.sh`.
+Kalau daftar Drive kosong (Client ID-nya berbeda), unduh berkas `.age` terbaru dari drive.google.com, kirim ke server,
+lalu `restore.sh BERKAS.age`. Membuka di laptop tanpa server: `age -d -i kunci.txt BERKAS.age | gunzip > phonerem.db`.
+
+**Periksa / jalankan sendiri:**
+```bash
+systemctl list-timers 'phonerem-*'
+cat /var/lib/phonerem/backup-status.json
+sudo systemctl start phonerem-backup          # cadangkan sekarang
+sudo systemctl start phonerem-restore-test    # tes pulih sekarang
+sudo journalctl -u phonerem-backup -n 50      # catatan proses
+```
+Kunci dan login Drive ada di `~/.config/phonerem` (hanya bisa dibaca user pemasang), di luar repo dan di luar database.
 
 ## Admin
 ```bash
