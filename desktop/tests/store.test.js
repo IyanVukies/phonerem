@@ -78,6 +78,20 @@ const tests = {
     const S = fresh(), sent = []; St.enqueue(S, [{ m: "POST", p: "/v1/sleep/start", b: { id: "loc", ts: 10 } }, { m: "POST", p: "/v1/sleep/loc/wake", b: { ts: 99 } }]);
     await run(S, async (m, p) => { sent.push(p); return { id: "hp", rev: 4 }; }).flush(); assert.equal(sent[1], "/v1/sleep/hp/wake"); assert.equal(S.sleep.hp.wake_ts, 99); assert(!S.sleep.loc);
   },
+  async "urungkan setelah balasan hilang: tetap dibalik karena mungkin sudah sampai"() {
+    const S = fresh({ tasks: { a: row("a", { title: "A" }) } }), sent = [], h = St.enqueue(S, [{ m: "DELETE", p: "/v1/tasks/a" }]);
+    let mode = "hilang"; const r = run(S, async (m, p) => { sent.push(m + " " + p); if (mode === "hilang") throw err(0); return null; }); await r.flush();
+    St.undo(S, h); assert(S.tasks.a); assert.equal(S.q.length, 1); mode = "ok"; await r.flush(); assert.equal(sent[1], `POST /v1/trash/${h.g}/restore`);
+    const n = St.enqueue(S, [{ m: "POST", p: "/v1/tasks", b: { id: "n", title: "N" } }]); mode = "hilang"; await r.flush(); St.undo(S, n); assert(!S.tasks.n); mode = "ok"; await r.flush(); assert(sent[3].startsWith("DELETE /v1/tasks/n?"));
+  },
+  async "Loop dihapus di perangkat lain: task baru tetap tersimpan, tautannya saja yang lepas"() {
+    const S = fresh({ projects: { L: row("L1", { name: "L" }) } }), moved = []; St.enqueue(S, [{ m: "POST", p: "/v1/tasks", b: { id: "a", title: "A", project_id: "L1" }, l: "A" }]);
+    await run(S, async (m, p, b) => { if (b.project_id) throw err(422, "Loop L1 tidak ada"); return { id: "a", rev: 3 }; }, { moved: (o) => moved.push(o.l), dropped: () => assert.fail("dibuang") }).flush();
+    assert.deepEqual(moved, ["A"]); assert.equal(S.tasks.a.project_id, null); assert.equal(St.unsent(S).length, 0);
+  },
+  "emoji terpotong diganti, emoji utuh tetap"() {
+    const S = fresh(); St.enqueue(S, [{ m: "POST", p: "/v1/tasks", b: { id: "a", title: "x \ud83d y \udc4d \ud83d\udc4d" } }]); assert.equal(S.q[0].b.title, "x \ufffd y \ufffd \ud83d\udc4d");
+  },
   "epoch baru: salinan lokal diganti, antrean dikirim ulang"() {
     const S = fresh({ rev: 90, tasks: { a: row("a", { title: "A", rev: 80 }), z: row("z", {}) } });
     St.enqueue(S, [{ m: "PATCH", p: "/v1/tasks/a", b: { title: "A2" } }, { m: "POST", p: "/v1/tasks", b: { id: "n", title: "N" } }]); S.q[1].sent = true;

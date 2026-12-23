@@ -143,10 +143,13 @@ const Store = (() => {
   }
   const next = (S) => { const p = parked(S); return unsent(S).find((o) => !p.has(o)) || null; };
 
+  /** Emoji yang terpotong (separuh surrogate) membuat server gagal 500 terus dan antrean macet: ganti dengan tanda �. */
+  const clean = (b) => b && JSON.parse(JSON.stringify(b), (_, v) => (typeof v === "string" ? v.replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "\ufffd") : v));
+
   function enqueue(S, list, now = Date.now()) {
     const g = newId("b");
     const ops = list.map((o) => {
-      const op = { k: newId("q"), g, t: now, ...o }, { seg } = split(op.p);
+      const op = { k: newId("q"), g, t: now, ...o, b: clean(o.b) }, { seg } = split(op.p);
       if (op.m === "PATCH" && S[seg[0]] && S[seg[0]][seg[1]] && S[seg[0]][seg[1]].rev) op.r = S[seg[0]][seg[1]].rev;
       if (op.m === "DELETE" && S.v9 !== true) op.h = now + 10e3; // server lama tidak bisa memulihkan: tahan selama tombol Urungkan tampil
       S.q.push(op);
@@ -175,7 +178,9 @@ const Store = (() => {
     const back = [], cut = new Set();
     h.ops.forEach((op, i) => {
       if (op.drop) return;
-      if (S.q.includes(op) && !op.sent && op.k !== inflight) cut.add(op); else back.unshift(...invert(op, h.log[i]));
+      const free = S.q.includes(op) && !op.sent && op.k !== inflight; if (free) cut.add(op);
+      // pernah dicoba kirim tapi jawabannya hilang: mungkin sudah sampai, jadi tetap dibalik (aman kalau ternyata belum)
+      if (!free || (op.tried && (op.m !== "DELETE" || S.v9 === true))) back.unshift(...invert(op, h.log[i]));
     });
     const ids = [...cut].flatMap(made);
     if (cut.size) rebase(S, () => { S.q = S.q.filter((o) => !cut.has(o) && !(ids.length && !o.sent && o.k !== inflight && mentions(o, ids))); });
@@ -201,7 +206,14 @@ const Store = (() => {
     }
     rebase(S);
   }
-  /** Pengirim. cb: { send(m, path, body) → balasan atau throw { status }, changed(), dropped(op, err), offline(bool, status), idle(sent) } */
+  /** Loop/Project/milestone tujuannya sudah dihapus di perangkat lain: lepas tautannya supaya isinya tidak ikut hilang. */
+  function unlink(op, err) {
+    if (op.m !== "POST" || !["/v1/tasks", "/v1/plans"].includes(op.p)) return false;
+    const gone = ["milestone_id", "plan_id", "project_id", "loop_id"].filter((k) => op.b[k] && String(err.message).includes(op.b[k]));
+    for (const k of gone) op.b[k] = null;
+    return gone.length > 0;
+  }
+  /** Pengirim. cb: { send(m, path, body) → balasan atau throw { status }, changed(), dropped(op, err), moved(op), offline(bool, status), idle(sent) } */
   function runner(getS, cb) {
     let busy = false, timer = null;
     const self = {
@@ -214,7 +226,7 @@ const Store = (() => {
             const S = getS(), op = next(S);
             if (!op || !S.token) break;
             if (op.h && op.h > Date.now()) { clearTimeout(timer); timer = setTimeout(self.flush, op.h - Date.now() + 50); break; }
-            self.inflight = op.k;
+            self.inflight = op.k; op.tried = true;
             let res = null, err = null;
             try { res = await cb.send(op.m, url(op), op.b); } catch (e) { err = e; }
             self.inflight = null;
@@ -227,6 +239,7 @@ const Store = (() => {
               if (st === 409 && op.m === "POST" && !op.p.startsWith("/v1/trash") || st === 404 && op.m === "DELETE" && err.message !== "Not Found") err = null; // sudah pernah sampai
               else if ((st === 404 && err.message === "Not Found") || st === 405) { op.old = true; if (needsNew(op)) S.v9 = false; cb.changed(); continue; } // server lama: simpan dulu
               else if (st === 422 && op.b && op.b.task_id && op.p === "/v1/focus") { op.b.task_id = null; continue; } // task-nya sudah dihapus: tetap dicatat
+              else if (st === 422 && unlink(op, err)) { rebase(S); cb.changed(); if (cb.moved) cb.moved(op); continue; }
               else {
                 op.drop = true; rebase(S, () => { S.q = S.q.filter((o) => o !== op); });
                 sent++; cb.changed(); cb.dropped(op, err); continue;
