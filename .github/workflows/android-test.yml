@@ -2,7 +2,7 @@ name: Tes Android
 
 on:
   push:
-    branches: [main, mp-android]
+    branches: [main]
     paths: ["app/**", "shared/**", "server/**", ".github/workflows/android-test.yml"]
   workflow_dispatch:
 
