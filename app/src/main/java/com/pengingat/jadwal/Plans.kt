@@ -113,7 +113,7 @@ object Plans {
         i.health.state == "tunggu" -> i.waiting.first().let { "Menunggu ${it.waitingFor?.ifBlank { null } ?: it.waitingWhat ?: it.title}, tagih ${prettyDay(it.chase!!)}" }
         else -> "Belum ada langkah berikutnya"
     }
-    private fun String.lowercase0() = if (this == "Besok" || this == "Hari ini") lowercase() else this
+    fun String.lowercase0() = if (this == "Besok" || this == "Hari ini") lowercase() else this
 
     /** Judul + penjelasan satu alasan. */
     fun reason(i: Info, r: Plan.Reason): Pair<String, String> {

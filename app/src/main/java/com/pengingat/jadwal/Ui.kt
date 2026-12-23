@@ -154,6 +154,7 @@ object Ui {
     /** Android 15+ memaksa tampilan edge-to-edge: beri padding sesuai status/nav bar. */
     @Suppress("DEPRECATION")
     fun applyInsets(view: View, basePad: Int, top: Boolean = true) {
+        view.setPadding(basePad, basePad, basePad, basePad)
         view.setOnApplyWindowInsetsListener { v, insets ->
             if (Build.VERSION.SDK_INT >= 30) {
                 val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())

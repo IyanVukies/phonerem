@@ -638,7 +638,7 @@ class Sheet(private val s: Screen, title: String) : Dialog(s, android.R.style.Th
         val r = s.dp(24).toFloat()
         panel.background = GradientDrawable().apply { setColor(C.BG); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) }
         Ui.applyInsets(panel, s.dp(18), top = false)
-        panel.setPadding(s.dp(18), s.dp(18), s.dp(18), s.dp(18))
+        panel.isFocusableInTouchMode = true; panel.requestFocus() // jangan langsung membuka keyboard atau mencuri pilihan
         setContentView(panel, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         window!!.apply {
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))

@@ -270,7 +270,7 @@ fun Screen.healthSheet(i: Plans.Info) {
         })
     }
     val ok = mutableListOf<String>()
-    i.next?.let { ok += "Ada langkah berikutnya, ${relDay(it.startTs * 1000)} ${Scheduler.fmt("HH.mm", it.startTs * 1000)}" }
+    i.next?.let { ok += "Ada langkah berikutnya, ${with(Plans) { relDay(it.startTs * 1000).lowercase0() }} ${Scheduler.fmt("HH.mm", it.startTs * 1000)}" }
     for (m in i.ms) if (m.m.doneAt == null && m.suggest?.fits == true && i.health.reasons.none { it.milestoneId == m.m.id }) ok += "${m.m.title} muat sebelum ${shortDay(m.m.target!!)}"
     if (i.waiting.none { it.chase!! <= Cloud.day() }) ok += "Tidak ada tagihan yang terlewat"
     if (ok.isNotEmpty()) {
