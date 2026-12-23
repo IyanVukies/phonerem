@@ -95,9 +95,9 @@ function render() {
   if (pomo && pomo.active && S.token) { renderPomo(S); return; }
   const now = new Date(), blocks = Object.values(S.blocks || {}).sort((a, b) => a.start_ts - b.start_ts);
   // sesi milik task yang sudah Selesai tidak ditampilkan lagi (sama seperti di HP)
-  const done = (b) => ((S.tasks || {})[b.task_id] || {}).status === "done";
+  const done = (b) => { const t = (S.tasks || {})[b.task_id]; return !!t && (t.status === "done" || Stale.isWaiting(t)); };
   const upcoming = blocks.filter((b) => b.end_ts * 1000 > now.getTime() && !done(b));
-  const next = upcoming[0], ask = S.token ? Stale.ask(S, now.getTime()) : null;
+  const next = upcoming[0], ask = S.token ? Stale.ask(S, now.getTime()) : null, chase = S.token && !ask ? Stale.chases(S, now.getTime())[0] : null;
   const head = h("div", { class: "w-h" },
     h("img", { class: "logo", src: "logo.svg", alt: "" }),
     h("span", { "data-tauri-drag-region": "" }, next && next.start_ts * 1000 <= now ? "SEKARANG" : "BERIKUTNYA"),
@@ -119,6 +119,14 @@ function render() {
         h("button", { class: "w-btn", title: "Tanya lagi 3 jam lagi", onclick: () => { Stale.later(ask.block.id); render(); } }, "Nanti")));
     if (next) kids.push(h("div", { class: "w-l" }, h("div", {}, h("b", {}, hm(new Date(next.start_ts * 1000))),
       h("span", {}, `${when(new Date(next.start_ts * 1000))} · ${((S.tasks || {})[next.task_id] || {}).title || next.title || "Blok waktu"}`))));
+  } else if (chase && !(next && next.start_ts * 1000 <= now)) {
+    head.children[1].textContent = "TAGIH";
+    kids.push(h("div", { class: "w-t", title: "Buka aplikasi", onclick: () => daily("chase:" + chase.id) }, Stale.chaseTitle(chase)),
+      h("div", { class: "w-m" }, `Menunggu ${chase.waiting_for || "balasan"}`),
+      h("div", { class: "w-cr" },
+        h("button", { class: "w-btn w-go", onclick: () => daily("got:" + chase.id) }, "Sudah"),
+        h("button", { class: "w-btn", onclick: () => daily("chase:" + chase.id) }, "Tagih"),
+        h("button", { class: "w-btn", title: "Tanya lagi 3 jam lagi", onclick: () => { Stale.later("chase:" + chase.id); render(); } }, "Nanti")));
   } else if (!next) {
     kids.push(h("div", { class: "w-t", onclick: openMain }, "Tidak ada jadwal"), h("div", { class: "w-e" }, "Buka Calendar untuk menjadwalkan task."));
     if (S.token) kids.push(h("div", { class: "w-cr" }, h("span", {}), focusBtn(null, "")));

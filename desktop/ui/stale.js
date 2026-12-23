@@ -5,6 +5,8 @@ const Stale = {
   MAX_AGE_S: 14 * 86400,   // lebih lama dari ini tidak ditanyakan lagi
   LATER_MS: 3 * 3600e3,    // "Nanti" = tanya lagi 3 jam kemudian
   isWork: (t) => !!t && t.kind === "work",
+  /** Menunggu orang lain: keluar dari daftar kerja, tidak berdering, tidak dihitung telat. */
+  isWaiting: (t) => !!t && !!t.chase && t.status !== "done",
   /** [{ task, block }] dari yang paling baru lewat. */
   list(tasks, blocks, nowMs) {
     const last = new Map(), now = nowMs / 1000;
@@ -14,7 +16,7 @@ const Stale = {
       if (!c || b.end_ts > c.end_ts) last.set(b.task_id, b);
     }
     return [...last.values()]
-      .filter((b) => b.end_ts <= now && now - b.end_ts <= Stale.MAX_AGE_S && tasks[b.task_id] && tasks[b.task_id].status !== "done")
+      .filter((b) => b.end_ts <= now && now - b.end_ts <= Stale.MAX_AGE_S && tasks[b.task_id] && tasks[b.task_id].status !== "done" && !Stale.isWaiting(tasks[b.task_id]))
       .sort((a, b) => b.end_ts - a.end_ts)
       .map((b) => ({ task: tasks[b.task_id], block: b }));
   },
@@ -25,6 +27,14 @@ const Stale = {
     m[blockId] = now + Stale.LATER_MS;
     localStorage.setItem("staleLater", JSON.stringify(m));
   },
+  unlater(k) { const m = Stale._later(); delete m[k]; localStorage.setItem("staleLater", JSON.stringify(m)); },
+  /** Task Menunggu yang hari tagihnya sudah tiba, dari yang paling lama ("Nanti" dilewati 3 jam). */
+  chases(S, nowMs) {
+    const m = Stale._later(), d = new Date(nowMs), p = (n) => String(n).padStart(2, "0"), today = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+    return Object.values(S.tasks || {}).filter((t) => Stale.isWaiting(t) && t.chase <= today && !(m["chase:" + t.id] > nowMs) && !((S.projects || {})[t.project_id] || {}).archived)
+      .sort((a, b) => (a.chase < b.chase ? -1 : 1));
+  },
+  chaseTitle: (t) => `${t.waiting_what || t.title} sudah ada?`,
   /** Yang perlu ditanyakan sekarang oleh Toki/widget (yang ditunda dilewati). */
   ask(S, nowMs) {
     const m = Stale._later();

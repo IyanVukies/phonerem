@@ -38,15 +38,15 @@ function compute() {
   const S = load(), now = new Date(), nowMs = now.getTime(), today = isoDate(now);
   const tasks = Object.values(S.tasks || {}), blocks = Object.values(S.blocks || {});
   const title = (b) => (S.tasks || {})[b.task_id]?.title || b.title || "Sesi kerja";
-  const doneTask = (b) => ((S.tasks || {})[b.task_id] || {}).status === "done";
+  const doneTask = (b) => { const t = (S.tasks || {})[b.task_id]; return !!t && (t.status === "done" || Stale.isWaiting(t)); };
   const upcoming = blocks.filter((b) => b.end_ts * 1000 > nowMs && !doneTask(b)).sort((a, b) => a.start_ts - b.start_ts);
   const live = upcoming.find((b) => b.start_ts * 1000 <= nowMs);
   const next = upcoming.find((b) => b.start_ts * 1000 > nowMs);
   const minsTo = next ? Math.ceil((next.start_ts * 1000 - nowMs) / 60e3) : Infinity;
-  const late = tasks.filter((t) => t.status !== "done" && t.due && t.due < today && !((S.projects || {})[t.project_id] || {}).archived);
+  const late = tasks.filter((t) => t.status !== "done" && !Stale.isWaiting(t) && t.due && t.due < today && !((S.projects || {})[t.project_id] || {}).archived);
   const todayBlocks = blocks.filter((b) => isoDate(new Date(b.start_ts * 1000)) === today);
   const todayTaskIds = new Set([...tasks.filter((t) => t.due === today).map((t) => t.id), ...todayBlocks.map((b) => b.task_id).filter(Boolean)]);
-  const todayTasks = tasks.filter((t) => todayTaskIds.has(t.id));
+  const todayTasks = tasks.filter((t) => todayTaskIds.has(t.id) && !Stale.isWaiting(t));
   const nextToday = next && isoDate(new Date(next.start_ts * 1000)) === today;
   const h = now.getHours();
 
@@ -73,7 +73,9 @@ function compute() {
     return ["fokus", { title: short(title(live)), text: `Fokus · sisa ${Math.max(1, Math.round(left / 60e3))} mnt` }];
   }
   const ask = Stale.ask(S, nowMs);
-  if (ask) return ["santai", { title: `${short(ask.task.title, 16)} sudah?`, text: "", ask }];
+  if (ask) return ["santai", { title: `${short(ask.task.title, 16)} sudah?`, text: "", ask, key: "s" + ask.block.id }];
+  const chase = Stale.chases(S, nowMs)[0];
+  if (chase) return ["santai", { title: Stale.chaseTitle(chase), text: "", chase, key: "c" + chase.id }];
   if (late.length) return ["poisoned", { title: "Lewat deadline!", text: `${late.length} task belum selesai` }];
   if (todayTasks.length && todayTasks.every((t) => t.status === "done") && !nextToday)
     return ["level_up", { title: "LEVEL UP!", text: "Semua task hari ini beres." }];
@@ -102,13 +104,20 @@ function tick(t) {
 
 let hover = false, bubbleTimer;
 function paintBubble() {
-  el.bubble.classList.toggle("ask", !!info.ask);
-  if (info.ask) {
-    const { task, block } = info.ask, q = document.createElement("div"); q.className = "q";
+  el.bubble.classList.toggle("ask", !!info.key);
+  if (info.key) {
+    const q = document.createElement("div"); q.className = "q";
     const btn = (label, fn) => { const b = document.createElement("button"); b.textContent = label; b.onclick = fn; q.append(b); };
-    btn("✓ Sudah", () => daily("done:" + task.id)); btn("Geser", () => daily("move:" + task.id));
-    btn("Nanti", () => { Stale.later(block.id); refresh(); });
-    el.bubble.replaceChildren(Object.assign(document.createElement("b"), { textContent: info.title, title: task.title }), q);
+    if (info.chase) {
+      const id = info.chase.id;
+      btn("Sudah", () => daily("got:" + id)); btn("Tagih", () => daily("chase:" + id));
+      btn("Nanti", () => { Stale.later("chase:" + id); refresh(); });
+    } else {
+      const { task, block } = info.ask;
+      btn("✓ Sudah", () => daily("done:" + task.id)); btn("Geser", () => daily("move:" + task.id));
+      btn("Nanti", () => { Stale.later(block.id); refresh(); });
+    }
+    el.bubble.replaceChildren(Object.assign(document.createElement("b"), { textContent: short(info.title, 40), title: info.title }), q);
     return;
   }
   el.bubble.replaceChildren(Object.assign(document.createElement("b"), { textContent: info.title }), document.createTextNode(info.text));
@@ -123,7 +132,7 @@ async function refresh() {
   ringing = await invoke("ring_info");
   pomo = await invoke("pomo_state");
   const [s, i] = compute();
-  const changed = s !== state, wasAsk = info.ask && info.ask.block.id, isAsk = i.ask && i.ask.block.id;
+  const changed = s !== state, wasAsk = info.key, isAsk = i.key;
   state = s; info = i;
   // pertanyaan "sudah?" tampil terus sampai dijawab; digambar ulang hanya kalau isinya berganti
   if (isAsk !== wasAsk) { if (isAsk) { clearTimeout(bubbleTimer); paintBubble(); el.bubble.classList.add("show"); } else { paintBubble(); if (!hover) el.bubble.classList.remove("show"); } }
@@ -155,8 +164,8 @@ window.addEventListener("mouseup", () => {
 });
 el.toki.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") invoke("pet_to_widget"); });
 el.toki.addEventListener("mouseenter", () => { hover = true; showBubble(); });
-el.toki.addEventListener("mouseleave", () => { hover = false; if (!info.ask) el.bubble.classList.remove("show"); });
-window.addEventListener("contextmenu", (e) => { e.preventDefault(); el.menu.classList.toggle("show"); if (!info.ask) el.bubble.classList.remove("show"); });
+el.toki.addEventListener("mouseleave", () => { hover = false; if (!info.key) el.bubble.classList.remove("show"); });
+window.addEventListener("contextmenu", (e) => { e.preventDefault(); el.menu.classList.toggle("show"); if (!info.key) el.bubble.classList.remove("show"); });
 window.addEventListener("mousedown", (e) => { if (!el.menu.contains(e.target)) el.menu.classList.remove("show"); }, true);
 window.addEventListener("blur", () => el.menu.classList.remove("show"));
 const daily = (kind) => T && T.event.emit("daily-action", kind);
