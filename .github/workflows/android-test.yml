@@ -2,8 +2,8 @@ name: Tes Android
 
 on:
   push:
-    branches: [main]
-    paths: ["app/**", "shared/**", ".github/workflows/android-test.yml"]
+    branches: [main, mp-android]
+    paths: ["app/**", "shared/**", "server/**", ".github/workflows/android-test.yml"]
   workflow_dispatch:
 
 permissions:
@@ -19,6 +19,17 @@ jobs:
           distribution: temurin
           java-version: 17
           cache: gradle
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Server asli untuk RealServerTest
+        run: |
+          python -m venv /tmp/venv && /tmp/venv/bin/pip install -q -r server/requirements.txt
+          cd server && export PHONEREM_DB=/tmp/tes.db
+          /tmp/venv/bin/python -c "from app import auth; auth.create_user('tegar', 'rahasia-tes-123')"
+          nohup /tmp/venv/bin/uvicorn app.main:app --port 8099 > /tmp/server.log 2>&1 &
+          for i in $(seq 20); do curl -sf http://127.0.0.1:8099/health && break; sleep 1; done
+          echo "TIMELOO_REAL=http://127.0.0.1:8099" >> "$GITHUB_ENV"
       - run: ./gradlew testReleaseUnitTest -Pandroid.useAndroidX=true
       - if: always()
         uses: actions/upload-artifact@v4

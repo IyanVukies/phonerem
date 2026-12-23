@@ -211,7 +211,7 @@ object Cloud {
     fun newId(): String = UUID.randomUUID().toString()
     fun op(m: String, p: String, b: JSONObject? = null): JSONObject = JSONObject().put("oid", newId()).put("t", System.currentTimeMillis()).put("m", m).put("p", p).also { if (b != null) it.put("b", b) }
 
-    private val NEW_PATH = Regex("^/v1/(plans|milestones|notes|trash|blocks/bulk|prefs/cicil)\\b.*")
+    private val NEW_PATH = Regex("^/v1/(plans|milestones|notes|trash|conflicts|blocks/bulk|prefs/cicil)\\b.*")
     private val NEW_COLS = listOf("plan_id", "milestone_id", "waiting_for", "waiting_what", "waiting_since", "chase", "chase_count")
     /** Operasi yang butuh server 0.9: server lama akan menjawab 404 atau diam-diam membuang kolomnya. */
     private fun needNew(o: JSONObject) = NEW_PATH.matches(o.getString("p")) || o.optJSONObject("b")?.let { b -> NEW_COLS.any { b.has(it) } } == true
@@ -413,6 +413,8 @@ object Cloud {
     fun pending(ctx: Context): Int = synchronized(lock) { st(ctx).q.size }
     /** Id baris yang masih menunggu dikirim. */
     fun unsent(ctx: Context): Set<String> = synchronized(lock) { st(ctx).q.flatMap { ids(it, false) }.toSet() }
+    /** Ada operasi yang tertahan karena servernya belum 0.9. */
+    fun unsentNew(ctx: Context): Boolean = synchronized(lock) { st(ctx).let { s -> s.base.api < 9 && s.q.any { needNew(it) } } }
     fun notice(ctx: Context): String = synchronized(lock) { st(ctx).notice }
     fun clearNotice(ctx: Context) = synchronized(lock) { st(ctx).let { it.notice = ""; it.saveQueue() } }
     fun lastSync(ctx: Context): Long = synchronized(lock) { st(ctx).base.syncedAt }
@@ -536,8 +538,11 @@ object Cloud {
     fun updateMilestone(ctx: Context, id: String, changes: JSONObject) = write(ctx, name(ctx, "milestones", id), op("PATCH", "/v1/milestones/$id", changes))
     fun deleteMilestone(ctx: Context, id: String): Undo = name(ctx, "milestones", id).let { delete(ctx, "Milestone “$it” dihapus", it, "/v1/milestones/$id") }
 
-    fun createNote(ctx: Context, planId: String, body: String, kind: String, reason: String = "", url: String? = null) =
-        write(ctx, body.take(40), op("POST", "/v1/plans/$planId/notes", JSONObject().put("id", newId()).put("body", body).put("kind", kind).put("reason", reason).opt2("url", url)))
+    fun createNote(ctx: Context, planId: String, body: String, kind: String, reason: String = "", url: String? = null): String {
+        val id = newId()
+        write(ctx, body.take(40), op("POST", "/v1/plans/$planId/notes", JSONObject().put("id", id).put("body", body).put("kind", kind).put("reason", reason).opt2("url", url)))
+        return id
+    }
     fun updateNote(ctx: Context, id: String, changes: JSONObject) = write(ctx, name(ctx, "notes", id).take(40), op("PATCH", "/v1/notes/$id", changes))
     fun deleteNote(ctx: Context, id: String): Undo = delete(ctx, "Catatan dihapus", "Catatan", "/v1/notes/$id")
 
