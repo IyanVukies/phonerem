@@ -84,17 +84,17 @@ else
   exit 1
 fi
 
-echo "==> 6/6 Backup harian 03.00 (disimpan 14 hari)"
-sudo tee /etc/cron.d/phonerem-backup >/dev/null <<EOF
-0 3 * * * $RUN_USER sqlite3 $DATA_DIR/phonerem.db ".backup '$DATA_DIR/backups/phonerem-\$(date +\%F).db'" && find $DATA_DIR/backups -name 'phonerem-*.db' -mtime +14 -delete
-EOF
+echo "==> 6/6 Jadwal cadangan (03.00 WIB; 14 harian + 8 mingguan)"
+bash "$REPO_DIR/server/deploy/pasang-unit.sh"
 
 sleep 2
 if curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null; then
+  git -C "$REPO_DIR" rev-parse HEAD >"$DATA_DIR/versi-terpasang"
   echo
   echo "API jalan di server. Langkah berikutnya:"
   echo "  1) Buat akun   : cd $SERVER_DIR && PHONEREM_DB=$DATA_DIR/phonerem.db .venv/bin/python -m app.cli set-user tegar"
   echo "  2) Tes dari luar: curl https://$DOMAIN/health"
+  echo "  3) Cadangan ke Google Drive: bash $REPO_DIR/server/deploy/setup-offsite.sh"
 else
   echo "API belum menjawab. Lihat log: sudo journalctl -u phonerem-api -n 50"
   exit 1
