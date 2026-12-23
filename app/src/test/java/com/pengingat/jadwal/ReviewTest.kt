@@ -48,6 +48,22 @@ class ReviewTest : TestKit() {
         Cloud.updateTask(ctx, a, j("status" to "todo")); settle(); assertEquals("dibuka lagi setelah lewat: tidak mendadak berdering", emptyList<Long>(), ringAt())
     }
 
+    @Test fun taskMenungguTidakBerderingLaluKembali() {
+        sync()
+        val a = Cloud.createTask(ctx, "Pasang rak", null); val t1 = soon(60 * minute); Cloud.createBlock(ctx, a, t1, 60, 10); settle()
+        assertEquals(listOf(t1 - 10 * minute), ringAt())
+        Cloud.updateTask(ctx, a, Chase.waitChanges("Pak Budi", "baut", Cloud.day(), null)); settle(); assertEquals("menunggu", emptyList<Long>(), ringAt())
+        Cloud.updateTask(ctx, a, j("chase" to JSONObject.NULL)); settle(); assertEquals("selesai menunggu", listOf(t1 - 10 * minute), ringAt())
+    }
+
+    @Test fun loopSudahDihapusTaskOfflineTetapTersimpan() {
+        s.edit("POST", "/v1/projects", j("id" to "loop-lama", "name" to "Lab", "color" to "#D97757")); sync()
+        s.fail = { if (it.body?.optString("project_id") == "loop-lama") 422 to "Loop loop-lama tidak ada" else null }
+        val a = Cloud.createTask(ctx, "Dibuat offline", "loop-lama"); settle()
+        val t = Cloud.tasks(ctx).single { it.id == a }
+        assertEquals("Dibuat offline", t.title); assertEquals(null, t.projectId)
+    }
+
     @Test fun geserJadwalDitolakServerAlarmLamaDipasangLagi() {
         sync()
         val a = Cloud.createTask(ctx, "Kuis", null); val t1 = soon(60 * minute); Cloud.createBlock(ctx, a, t1, 60, 10); settle(); assertEquals(listOf(t1 - 10 * minute), ringAt())

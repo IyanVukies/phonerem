@@ -47,6 +47,12 @@ class MethodOverride:
 
 api.add_middleware(MethodOverride)
 
+
+@api.exception_handler(UnicodeEncodeError)
+async def _broken_text(request, exc):
+    """Separuh emoji (surrogate tunggal) tidak bisa disimpan. 422, bukan 500: klien mengulang 500 terus dan antreannya macet."""
+    return JSONResponse({"detail": "ada huruf atau emoji yang rusak di teksnya"}, status_code=422)
+
 # Aplikasi PC (Tauri) memanggil API dari origin webview-nya sendiri. Login memakai token Bearer,
 # bukan cookie, jadi mengizinkan origin ini tidak membuka celah CSRF.
 _ORIGINS = ["http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"]

@@ -74,7 +74,7 @@ object Scheduler {
     /** Tundaan untuk sesi yang sudah dihapus atau task-nya sudah selesai: tidak berdering, tapi kembali kalau diurungkan. */
     private fun ghosts(ctx: Context, l: List<Reminder>): Set<Reminder> {
         val mine = l.filter { "blk:" in it.key }.ifEmpty { return emptySet() }
-        val done = Cloud.tasks(ctx).filter { it.status == "done" }.map { it.id }.toSet()
+        val done = Cloud.tasks(ctx).filter { it.quiet }.map { it.id }.toSet()
         val live = Cloud.blocks(ctx).filter { it.taskId !in done }.map { it.id }.toSet()
         return mine.filter { it.key.substringAfter("blk:").substringBefore("|") !in live }.toSet()
     }
@@ -91,7 +91,7 @@ object Scheduler {
             val key = "blk:${b.id}|$begin|${b.ringLeadMin}"
             if (t < now - GRACE || key in fired) return@mapNotNull null
             val task = b.taskId?.let { tasks[it] }
-            if (task?.status == "done") return@mapNotNull null
+            if (task?.quiet == true) return@mapNotNull null
             Reminder(
                 key, t, "blk:${b.id}".hashCode().toLong(), begin,
                 task?.title ?: b.title ?: "Blok waktu", "", b.ringLeadMin, end = b.endTs * 1000,

@@ -50,7 +50,7 @@ DELETE baris yang sudah terhapus → 204. PATCH baris yang terhapus → 404.
 - Setelah 30 hari isi teksnya dikosongkan (baris tetap ada sebagai penanda hapus untuk sinkron). Dijalankan saat server mulai dan sekali sehari.
 
 ### Offline
-- Klien menulis lokal dulu (optimistis), masuk antrean tersimpan, dikirim berurutan, lalu sync. Gagal jaringan/5xx/429 → berhenti, coba lagi. 4xx selain 401/408/429 → operasi dibuang, beri tahu pengguna, sync ulang. 401 → antrean disimpan sampai login lagi.
+- Klien menulis lokal dulu (optimistis), masuk antrean tersimpan, dikirim berurutan, lalu sync. Gagal jaringan/5xx/429 → berhenti, coba lagi. 4xx selain 401/408/429 **dengan JSON `detail` dari server** → operasi dibuang (tanpa `detail` = jawaban proxy/portal wifi: coba lagi; 422 karena Loop/Project/milestone induknya sudah terhapus: buang tautannya saja, kirim ulang), beri tahu pengguna, sync ulang. 401 → antrean disimpan sampai login lagi.
 - Saat antrean tidak kosong, data sync jangan menimpa perubahan yang belum terkirim (terapkan ulang antrean di atas hasil sync).
 
 ### Dua perangkat mengubah hal yang sama
@@ -79,7 +79,7 @@ DELETE baris yang sudah terhapus → 204. PATCH baris yang terhapus → 404.
 - **Berikutnya apa?** muncul setelah task milik Project ditandai Selesai dan `Plan.next` jadi null dan project belum selesai. Usulan: task terbuka tanpa jadwal di milestone berjalan. Slot usulan dari `suggest`. Tidak pernah muncul untuk task lepas.
 - Semua task milestone selesai → tanya sekali "Milestone selesai?".
 - Milestone mundur → tawarkan menggeser milestone sesudahnya sejumlah hari yang sama; target Project tidak pernah berubah sendiri.
-- **Menunggu**: tidak masuk telat/overdue, tidak dianggap jadwal basi, tidak muncul di prioritas. Default tagih `addWorkdays(today, 3)`. Di hari `chase` ≤ hari ini: Today, widget, Toki, notifikasi HP. **Sudah** → kosongkan waiting, kembali ke daftar kerja, tanya kapan dikerjakan. **Tagih** → salin pesan (bisa diedit), chase = +3 hari kerja, chase_count+1. **Nanti** = 3 jam (lokal). Pesan tidak pernah dikirim sendiri.
+- **Menunggu**: tidak masuk telat/overdue, tidak dianggap jadwal basi, tidak muncul di prioritas. Sesi yang sudah terjadwal tidak berdering di HP maupun PC selama menunggu, dan berdering lagi begitu selesai menunggu. Default tagih `addWorkdays(today, 3)`. Di hari `chase` ≤ hari ini: Today, widget, Toki, notifikasi HP. **Sudah** → kosongkan waiting, kembali ke daftar kerja, tanya kapan dikerjakan. **Tagih** → salin pesan (bisa diedit), chase = +3 hari kerja, chase_count+1. **Nanti** = 3 jam (lokal). Pesan tidak pernah dikirim sendiri.
 - **Cicil** tidak menyimpan apa pun sebelum ditekan. Setelah dipasang ada Urungkan (hapus semua sesi itu, satu batch).
 - **Tinjauan mingguan**: kartu di Today mulai Minggu 18.00 sampai Senin malam, hanya project macet/cek; tidak ada → tidak muncul.
 - Undo: toast 10 detik "Urungkan" setelah menghapus apa pun.

@@ -50,6 +50,8 @@ object Cloud {
     ) {
         /** Menunggu orang lain: bukan telat, bukan jadwal basi, tidak ikut prioritas. */
         val waiting get() = chase != null && status != "done"
+        /** Sesinya tidak berdering dan tidak dianggap berjalan: sudah selesai, atau masih menunggu orang lain. */
+        val quiet get() = status == "done" || waiting
     }
     data class Subtask(val id: String, val taskId: String, val title: String, val done: Boolean, val position: Double, val createdAt: Long)
     data class Focus(val id: String, val taskId: String?, val startTs: Long, val endTs: Long, val minutes: Int)
@@ -355,6 +357,7 @@ object Cloud {
                     e.code == 401 || e.code == 408 || e.code == 429 || e.code >= 500 -> throw e
                     e.code == 404 && e.message == "Not Found" -> { skip += o.getString("oid"); held += ids(o, false) } // rute belum ada di server lama: simpan
                     (e.code == 404 && m == "DELETE") || (e.code == 409 && m == "POST" && api(ctx) < 9) -> ack(ctx, o, null) // sudah terkirim sebelumnya
+                    e.code == 422 && unlink(ctx, o, e.message.orEmpty()) -> {}
                     else -> synchronized(lock) {
                         val s = st(ctx); s.q.removeAll { it === o || it.getString("oid") == o.getString("oid") }
                         s.notice = listOf(s.notice, "“${o.optString("label")}” ditolak server: ${e.message}").filter { it.isNotBlank() }.takeLast(4).joinToString("\n")
@@ -366,6 +369,17 @@ object Cloud {
         }
         val hold = synchronized(lock) { st(ctx).q.mapNotNull { x -> x.optLong("hold").takeIf { it > System.currentTimeMillis() } }.minOrNull() }
         if (hold != null) io.schedule({ push(ctx) }, hold - System.currentTimeMillis() + 200, TimeUnit.MILLISECONDS)
+    }
+
+    /** Loop/Project/milestone tujuannya sudah dihapus di perangkat lain: lepas tautannya lalu kirim ulang, supaya isinya tidak ikut hilang. */
+    private fun unlink(ctx: Context, o: JSONObject, msg: String): Boolean = synchronized(lock) {
+        val b = o.optJSONObject("b") ?: return false
+        if (o.getString("m") != "POST" || o.getString("p") !in setOf("/v1/tasks", "/v1/plans")) return false
+        val gone = listOf("milestone_id", "plan_id", "project_id", "loop_id").filter { k -> b.s(k).let { !it.isNullOrBlank() && it in msg } }.ifEmpty { return false }
+        for (k in gone) b.put(k, JSONObject.NULL)
+        val s = st(ctx)
+        s.notice = listOf(s.notice, "Tempat “${o.optString("label")}” sudah dihapus di perangkat lain. Isinya tetap disimpan.").filter { it.isNotBlank() }.takeLast(4).joinToString("\n")
+        s.rebuild(); s.saveQueue(); true
     }
 
     private fun ack(ctx: Context, o: JSONObject, res: Any?) = synchronized(lock) {

@@ -460,3 +460,11 @@ def test_export(c):
     assert {t: len(d[t]) for t in ("projects", "plans", "milestones", "tasks", "notes", "blocks", "subtasks")} == {
         "projects": 1, "plans": 1, "milestones": 2, "tasks": 2, "notes": 1, "blocks": 2, "subtasks": 1}
     assert not {"users", "tokens", "oauth_tokens"} & d.keys() and "pw_hash" not in r.text and "scrypt" not in r.text
+
+
+def test_broken_emoji_is_rejected_not_500(c):
+    """Klien mengulang 5xx selamanya, jadi teks yang tidak mungkin tersimpan harus 4xx dan tidak menyisakan apa pun."""
+    r = c.post("/v1/tasks", content=b'{"id":"x1","title":"Rapat \\ud83d"}', headers={"Content-Type": "application/json"})
+    assert r.status_code == 422 and "emoji" in r.json()["detail"]
+    assert c.get("/v1/tasks").json() == []
+    assert mk(c, "tasks", title="Rapat 🍅")["title"] == "Rapat 🍅"
