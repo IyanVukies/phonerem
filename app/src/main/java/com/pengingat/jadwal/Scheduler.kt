@@ -27,6 +27,7 @@ object Scheduler {
     private const val GRACE = 10 * MIN
     const val JOB_PERIODIC = 1001
     const val JOB_CONTENT = 1002
+    const val JOB_FLUSH = 1003
 
     val ID = Locale("id", "ID")
 
@@ -69,9 +70,8 @@ object Scheduler {
         return out.sortedBy { it.triggerAt }
     }
 
-    /** Blok waktu dari server (task yang dijadwalkan) -> pengingat telepon. */
+    /** Blok waktu (task yang dijadwalkan) -> pengingat telepon. Dari salinan lokal: tetap berdering walau offline atau sesi login berakhir. */
     private fun blockReminders(ctx: Context, now: Long, fired: Set<String>): List<Reminder> {
-        if (!Cloud.loggedIn(ctx)) return emptyList()
         val tasks = Cloud.tasks(ctx).associateBy { it.id }
         return Cloud.blocks(ctx).mapNotNull { b ->
             if (!b.ring) return@mapNotNull null
@@ -92,7 +92,7 @@ object Scheduler {
     }
 
     /** Dipanggil saat alarm berbunyi: ambil yang sudah jatuh tempo & tandai sudah berbunyi. */
-    fun due(ctx: Context, now: Long = System.currentTimeMillis()): List<Reminder> {
+    @Synchronized fun due(ctx: Context, now: Long = System.currentTimeMillis()): List<Reminder> {
         val p = Prefs(ctx)
         val due = candidates(ctx, now).filter { it.triggerAt <= now + 30_000 }
         if (due.isEmpty()) return emptyList()
@@ -110,13 +110,13 @@ object Scheduler {
         return due.groupBy { it.eventKey }.map { (_, list) -> list.minBy { if (it.lead < 0) 0 else it.lead } }
     }
 
-    fun addSnoozes(ctx: Context, list: List<Reminder>) {
+    @Synchronized fun addSnoozes(ctx: Context, list: List<Reminder>) {
         val p = Prefs(ctx)
         p.snoozes = p.snoozes + list
     }
 
     /** Lewati satu dering terdekat saja (lead lain untuk acara yang sama tetap jalan). */
-    fun skipNext(ctx: Context): Reminder? {
+    @Synchronized fun skipNext(ctx: Context): Reminder? {
         val p = Prefs(ctx)
         val next = candidates(ctx).firstOrNull() ?: return null
         if (next.isSnooze) p.snoozes = p.snoozes.filter { it.key != next.key }
@@ -133,9 +133,10 @@ object Scheduler {
         }
     }
 
-    fun reschedule(ctx: Context) {
+    @Synchronized fun reschedule(ctx: Context) {
         try { rescheduleAlarm(ctx) } finally {
             try { Stale.check(ctx) } catch (_: Exception) { }
+            try { Chase.check(ctx) } catch (_: Exception) { }
             Surfaces.refresh(ctx)
         }
     }
@@ -190,6 +191,13 @@ object Scheduler {
             )
         }
         scheduleContentJob(ctx)
+    }
+
+    /** Ada perubahan yang belum terkirim dan HP sedang tanpa internet: bangunkan sekali saat tersambung lagi. */
+    fun scheduleFlushJob(ctx: Context) {
+        ctx.getSystemService(JobScheduler::class.java).schedule(
+            JobInfo.Builder(JOB_FLUSH, ComponentName(ctx, SyncJobService::class.java))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build())
     }
 
     fun scheduleContentJob(ctx: Context) {

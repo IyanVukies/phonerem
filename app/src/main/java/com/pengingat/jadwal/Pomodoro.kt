@@ -12,13 +12,11 @@ import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
 import android.os.Bundle
-import org.json.JSONArray
-import org.json.JSONObject
 
 /**
  * Pomodoro di HP. Tanpa service yang hidup terus: akhir tiap fase dijadwalkan lewat AlarmManager,
  * notifikasi memakai hitung mundur bawaan sistem, jadi tetap tepat walau layar mati dan hemat baterai.
- * Catatan 🍅 dikirim ke server (/v1/focus) — antre dulu kalau sedang offline.
+ * Catatan 🍅 dikirim ke server (/v1/focus) lewat antrean bersama ([Cloud.write]).
  */
 object Pomodoro {
     enum class Phase { IDLE, WORK, SHORT, LONG }
@@ -188,44 +186,11 @@ object Pomodoro {
         if (s.endAt <= System.currentTimeMillis()) onPhaseEnd(ctx) else begin(ctx, s)
     }
 
-    // ------------------------------------------------------------------ catatan 🍅 (antre lalu kirim)
+    // ------------------------------------------------------------------ catatan 🍅
 
     private fun log(ctx: Context, s: State, minutes: Int, end: Long) {
-        val f = Cloud.Focus("and$end", s.taskId, (end - minutes * MIN) / 1000, end / 1000, minutes.coerceIn(1, 240))
-        val q = queue(ctx).apply { put(JSONObject().put("id", f.id).put("task_id", f.taskId ?: JSONObject.NULL)
-            .put("start_ts", f.startTs).put("end_ts", f.endTs).put("minutes", f.minutes)) }
-        sp(ctx).edit().putString("queue", q.toString()).commit()
-        flush(ctx)
-    }
-
-    private fun queue(ctx: Context) = try { JSONArray(sp(ctx).getString("queue", "[]")) } catch (_: Exception) { JSONArray() }
-
-    fun pending(ctx: Context): List<Cloud.Focus> {
-        val q = queue(ctx)
-        return (0 until q.length()).map { q.getJSONObject(it) }.map {
-            Cloud.Focus(it.getString("id"), if (it.isNull("task_id")) null else it.optString("task_id"),
-                it.optLong("start_ts"), it.optLong("end_ts"), it.optInt("minutes"))
-        }
-    }
-
-    /** Kirim antrean ke server; yang gagal tetap di antrean. Aman dipanggil kapan saja. */
-    fun flush(ctx: Context) {
-        if (!Cloud.loggedIn(ctx) || pending(ctx).isEmpty()) return
-        Cloud.async({
-            val sent = mutableSetOf<String>()
-            for (f in pending(ctx)) {
-                try { Cloud.postFocus(ctx, f); sent += f.id } catch (e: Cloud.ApiError) { if (e.code in 400..499 && e.code != 401) sent += f.id }
-            }
-            if (sent.isNotEmpty()) {
-                synchronized(this) {
-                    val keep = JSONArray()
-                    val q = queue(ctx)
-                    for (i in 0 until q.length()) if (q.getJSONObject(i).getString("id") !in sent) keep.put(q.getJSONObject(i))
-                    sp(ctx).edit().putString("queue", keep.toString()).commit()
-                }
-                Cloud.sync(ctx)
-            }
-        }) { }
+        if (Cloud.lastSync(ctx) == 0L) return // belum pernah masuk ke server
+        Cloud.postFocus(ctx, Cloud.Focus("and$end", s.taskId, (end - minutes * MIN) / 1000, end / 1000, minutes.coerceIn(1, 240)))
     }
 
     // ------------------------------------------------------------------ notifikasi
@@ -326,12 +291,15 @@ object Pomodoro {
 /** Tombol notifikasi & alarm akhir fase. */
 class PomodoroReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        when (intent.action) {
-            Pomodoro.A_END -> Pomodoro.onPhaseEnd(ctx)
-            Pomodoro.A_PAUSE -> Pomodoro.pause(ctx)
-            Pomodoro.A_RESUME -> Pomodoro.resume(ctx)
-            Pomodoro.A_SKIP -> Pomodoro.skip(ctx)
-            Pomodoro.A_STOP -> Pomodoro.stop(ctx)
-        }
+        val pending = goAsync()
+        try {
+            when (intent.action) {
+                Pomodoro.A_END -> Pomodoro.onPhaseEnd(ctx)
+                Pomodoro.A_PAUSE -> Pomodoro.pause(ctx)
+                Pomodoro.A_RESUME -> Pomodoro.resume(ctx)
+                Pomodoro.A_SKIP -> Pomodoro.skip(ctx)
+                Pomodoro.A_STOP -> Pomodoro.stop(ctx)
+            }
+        } finally { Cloud.finish(ctx, pending) }
     }
 }
