@@ -4,14 +4,19 @@ API pusat untuk Android, aplikasi PC, dan (nanti) Claude lewat MCP.
 FastAPI + SQLite, satu proses, ±60 MB RAM. Alamat: `https://api.tegariman.my.id`.
 
 ## Data
+Kontrak lengkap Loop, Project, dan pondasinya: [`docs/manage-project.md`](../docs/manage-project.md). Aturan data ada di `app/store.py`.
+
 | Data | Isi |
 |---|---|
-| `projects` | nama, warna (`#RRGGBB`), urutan, arsip |
+| `projects` | di layar bernama **Loop**: nama, warna (`#RRGGBB`), urutan, arsip |
 | `tasks` | judul, catatan, status `todo`/`doing`/`done`, deadline, estimasi menit, prioritas (1 tinggi · 2 sedang · 3 rendah · kosong), project |
+| `plans` | di layar bernama **Project**: Loop, nama, target, jeda, selesai |
+| `milestones` | titik antara di dalam Project: judul, target, perkiraan menit, selesai |
+| `notes` | catatan, keputusan, atau link milik Project |
 | `subtasks` | checklist di dalam task: judul, selesai/belum, urutan |
 | `blocks` | task (atau judul bebas) di jam tertentu + `ring_lead_min` → jadi pengingat telepon |
 
-Hapus = *soft delete* (`deleted: true`) supaya perangkat lain ikut tahu lewat sinkronisasi.
+Hapus = *soft delete* (`deleted: true`) supaya perangkat lain ikut tahu lewat sinkronisasi. Bisa dipulihkan 30 hari lewat Tempat sampah; setelah itu isi teksnya dikosongkan.
 
 ## Endpoint
 | Method | Path | Fungsi |
@@ -27,9 +32,19 @@ Hapus = *soft delete* (`deleted: true`) supaya perangkat lain ikut tahu lewat si
 | PATCH/DELETE | `/v1/subtasks/{id}` | centang / ubah / hapus subtask |
 | GET | `/v1/blocks?from=&to=` | blok dalam rentang waktu (ISO 8601 + zona waktu) |
 | POST/PATCH/DELETE | `/v1/blocks[/{id}]` | buat / ubah / hapus blok |
+| GET/POST | `/v1/plans` | daftar (`include_done`) / buat Project sekalian `milestones` dan `first_task` |
+| PATCH/DELETE | `/v1/plans/{id}` | ubah (`done`) / hapus (`tasks=keep\|delete`) |
+| POST | `/v1/plans/{id}/milestones`, `/v1/plans/{id}/notes` | tambah milestone / catatan |
+| PATCH/DELETE | `/v1/milestones/{id}`, `/v1/notes/{id}` | ubah / hapus |
+| POST | `/v1/blocks/bulk` | sampai 60 sesi sekaligus (Cicil), semuanya atau tidak sama sekali |
+| GET/POST | `/v1/trash`, `/v1/trash/{batch}/restore` | Tempat sampah / pulihkan satu penghapusan utuh |
+| GET/POST | `/v1/conflicts`, `/v1/conflicts/{id}/restore` | nilai yang tertimpa perangkat lain / pakai lagi |
+| GET/POST | `/v1/backup/status`, `/v1/backup/run` | status cadangan / minta cadangan sekarang |
+| GET | `/v1/export` | semua data pengguna (JSON) |
 | GET | `/v1/today?date=&tz=+07:00` | blok hari itu + task deadline hari itu + yang terlambat |
 | GET | `/v1/sync?since=<rev>` | semua perubahan sejak `rev` (untuk sinkron perangkat) |
 
+Semua POST aman dikirim ulang dengan `id` yang sama (200 + baris yang ada). DELETE menerima `?batch=<id>`, PATCH menerima `?base_rev=<rev>`.
 Semua `/v1/*` (selain login) butuh header `Authorization: Bearer <token>`.
 Dokumentasi interaktif: `https://api.tegariman.my.id/docs`.
 
@@ -66,8 +81,9 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 ## Konektor Claude (MCP) — Tahap 3
 - Endpoint: `https://api.tegariman.my.id/mcp` (Streamable HTTP), login OAuth 2.1 (DCR + PKCE) dengan akun Pengingat.
 - Tambah di Claude: **Customize → Connectors → Add custom connector** → isi URL di atas → login.
-- Tool baca: `hari_ini`, `daftar_project`, `daftar_task`, `detail_task`, `analisis_prioritas`, `rekap_minggu`.
-- Tool tulis: `buat_task`, `ubah_task`, `tambah_subtask`, `centang_subtask`, `jadwalkan`, `geser_jadwal`. **Tidak ada tool hapus.**
+- Tool baca: `hari_ini`, `daftar_loop`, `daftar_project`, `detail_project`, `tinjau_project`, `daftar_task`, `detail_task`, `analisis_prioritas`, `rekap_minggu`, `usul_cicil`.
+- Tool tulis: `buat_task`, `ubah_task`, `tambah_subtask`, `centang_subtask`, `jadwalkan`, `geser_jadwal`, `buat_project`, `tambah_milestone`, `ubah_milestone`, `catat_project`, `tandai_menunggu`, `selesai_menunggu`, `pasang_cicil`. **Tidak ada tool hapus.**
 - Prompt: `weekly_review`.
 - Aturan prioritas: `app/priority.py`, padanan `desktop/ui/priority.js`; kasus tes bersama di `shared/priority_cases.json`.
+- Rumus Project (kesehatan, cicil): `app/plan.py`, padanan `desktop/ui/plan.js`; kasus tes bersama di `shared/plan_cases.json`.
 - Cabut akses Claude: `sqlite3 data/phonerem.db "DELETE FROM oauth_tokens"`.
