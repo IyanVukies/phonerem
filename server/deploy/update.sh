@@ -28,6 +28,9 @@ main() {
     exec bash "$repo/server/deploy/update.sh" --lanjut "$sebelum"
   fi
 
+  # Dicatat sebelum mencoba: kalau update ini gagal lalu perbaikannya gagal juga, tujuan mundurnya tetap versi yang pernah jalan.
+  if [ -n "$sebelum" ] && [ ! -s "$catatan" ]; then echo "$sebelum" >"$catatan"; fi
+
   echo "==> 1/4 Cadangan sebelum update"
   if [ -s "$DB" ]; then
     cadangan="$(bash server/deploy/backup.sh --local-only)" || {

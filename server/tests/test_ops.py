@@ -569,6 +569,18 @@ def test_failed_update_prints_working_rollback(vps, pull_first):
     vps.git(vps.repo, "pull", "--ff-only")  # update berikutnya tetap bisa
 
 
+def test_two_failed_first_updates_roll_back_to_working_version(vps):
+    """Update pertama gagal, perbaikannya juga gagal: tujuan mundur tetap versi lama yang jalan, bukan versi gagal pertama."""
+    box = vps.box
+    box.health.rename(box.root / "mati")
+    for i in range(2):
+        vps.git(vps.repo, "pull")
+        r = box.run("update.sh", deploy=vps.deploy)
+        assert r.returncode == 1 and f"--versi {vps.old} " in r.stderr, r.stderr
+        (vps.src / "server/x").write_text(f"perbaikan {i}")
+        vps.commit("perbaikan yang juga rusak")
+
+
 # ------------------------------------------------------------------ setup
 class Terminal:
     def __init__(self, box: Box):
