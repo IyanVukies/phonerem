@@ -54,7 +54,7 @@ _ORIGINS += [o.strip() for o in os.environ.get("PHONEREM_CORS", "").split(",") i
 api.add_middleware(
     CORSMiddleware,
     allow_origins=_ORIGINS,
-    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-HTTP-Method-Override"],
     max_age=86400,
 )
@@ -740,9 +740,10 @@ def put_pref(key: str, body: PrefIn, user=Depends(auth.current_user)):
 # --- sinkronisasi
 @api.get("/v1/sync")
 def sync(since: int = Query(0, ge=0), user=Depends(auth.current_user)):
-    """Semua perubahan (termasuk yang dihapus, deleted=true) sejak rev tertentu."""
+    """Semua perubahan (termasuk yang dihapus, deleted=true) sejak rev tertentu.
+    epoch berganti setelah pemulihan cadangan: klien membuang salinannya lalu mengambil ulang dari since=0."""
     with db.read() as con:
-        out: dict[str, Any] = {"rev": db.current_rev()}
+        out: dict[str, Any] = {"rev": db.current_rev(), "epoch": db.epoch(con)}
         for table in TABLES:
             out[table] = [_row(r) for r in con.execute(f"SELECT * FROM {table} WHERE rev > ? ORDER BY rev", (since,))]
     return out

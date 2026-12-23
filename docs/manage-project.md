@@ -57,6 +57,8 @@ DELETE baris yang sudah terhapus → 204. PATCH baris yang terhapus → 404.
 - PATCH menerima `?base_rev=<rev baris yang dilihat klien>`. Kalau rev server > base_rev dan ada kolom yang sama-sama berubah nilainya, versi server disimpan ke `conflicts` lalu PATCH tetap diterapkan (terakhir menang). Kolom otomatis (position, estimate dari blok) tidak dihitung.
 - `GET /v1/conflicts` (30 hari), `POST /v1/conflicts/{id}/restore`. Tampil di Tempat sampah sebagai "Versi lain".
 
+- `/v1/sync` mengembalikan `epoch`. Kalau berbeda dari yang tersimpan di klien (cadangan baru dipulihkan): kosongkan salinan lokal, ambil ulang `since=0`, antrean yang belum terkirim tetap dipertahankan. Server lama tidak mengirim `epoch`: abaikan. Belum punya epoch tersimpan: simpan saja.
+
 ### Cadangan
 - `GET /v1/backup/status` membaca berkas JSON `PHONEREM_BACKUP_STATUS` (default: folder db + `/backup-status.json`):
   `{"last_local": ts|null, "last_offsite": ts|null, "last_restore_test": ts|null, "restore_ok": bool|null, "offsite_configured": bool, "error": text|null}` (detik unix). Tidak ada berkas → semua null/false.
