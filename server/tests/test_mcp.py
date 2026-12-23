@@ -3,13 +3,15 @@ import base64
 import hashlib
 import json
 import secrets
+from datetime import datetime
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app import auth, db
+from app import auth, db, plan as L
 from app.main import app
+from app.mcp_server import TZ
 
 CB = "https://claude.ai/api/mcp/auth_callback"
 MCP_HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json",
@@ -88,7 +90,9 @@ def test_full_flow_tools_and_refresh(c):
     at = t["access_token"]
     _rpc(c, at, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "tes", "version": "1"}})
     names = {x["name"] for x in _rpc(c, at, "tools/list")["result"]["tools"]}
-    assert {"hari_ini", "daftar_task", "buat_task", "ubah_task", "jadwalkan", "geser_jadwal", "analisis_prioritas", "rekap_minggu"} <= names
+    assert {"hari_ini", "daftar_task", "buat_task", "ubah_task", "jadwalkan", "geser_jadwal", "analisis_prioritas", "rekap_minggu",
+            "daftar_loop", "daftar_project", "detail_project", "tinjau_project", "buat_project", "tambah_milestone", "ubah_milestone",
+            "catat_project", "tandai_menunggu", "selesai_menunggu", "usul_cicil", "pasang_cicil"} <= names
     assert not any("hapus" in n or "delete" in n for n in names)
 
     # task buatan Claude muncul di REST API (sumber yang sama dengan HP & PC)
@@ -96,7 +100,8 @@ def test_full_flow_tools_and_refresh(c):
     c.post("/v1/projects", json={"name": "Tesis", "color": "#D97757"}, headers={"Authorization": f"Bearer {rest_tok}"})
     task = _tool(c, at, "buat_task", {"judul": "Revisi Bab 3", "project": "tesis", "deadline": "2099-01-09",
                                       "kepentingan": "tinggi", "complexity": "berat"})
-    assert task["project"] == "Tesis" and task["durasi_menit"] == 60 and task["impact_complexity"] == "Major Work"
+    # `project` berisi nama Loop (istilah lama) tetap diterima; balasannya memakai istilah baru
+    assert task["loop"] == "Tesis" and "project" not in task and task["durasi_menit"] == 60 and task["impact_complexity"] == "Major Work"
     rest = c.get("/v1/tasks", headers={"Authorization": f"Bearer {rest_tok}"}).json()
     assert [x["title"] for x in rest] == ["Revisi Bab 3"] and rest[0]["priority"] == 1 and rest[0]["complexity"] == 3
 
@@ -132,3 +137,150 @@ def test_rest_token_cannot_use_mcp(c):
     rest_tok = c.post("/v1/auth/login", json={"username": "tegar", "password": "rahasia-panjang-123", "device": "tes"}).json()["token"]
     r = c.post("/mcp", headers={**MCP_HEADERS, "Authorization": f"Bearer {rest_tok}"}, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     assert r.status_code == 401
+
+
+# ------------------------------------------------------------------ Loop & Project (0.9)
+@pytest.fixture()
+def m(c):
+    """(tool, rest, err): panggil tool, REST API, dan tool yang diharapkan gagal."""
+    at = _oauth(c)["access_token"]
+    tok = c.post("/v1/auth/login", json={"username": "tegar", "password": "rahasia-panjang-123", "device": "tes"}).json()["token"]
+    h = {"Authorization": f"Bearer {tok}"}
+
+    def tool(name, **a):
+        r = _tool(c, at, name, a)
+        return r["result"] if isinstance(r, dict) and set(r) == {"result"} else r
+
+    def err(name, **a):
+        r = _rpc(c, at, "tools/call", {"name": name, "arguments": a})["result"]
+        assert r.get("isError"), r
+        return r["content"][0]["text"]
+    rest = lambda method, path, body=None: c.request(method, "/v1/" + path, json=body, headers=h).json()
+    rest("POST", "projects", {"id": "L", "name": "Lab"})
+    rest("POST", "projects", {"id": "K", "name": "Kuliah"})
+    return tool, rest, err
+
+
+def _in(days):
+    return L.add_days(datetime.now(TZ).date().isoformat(), days)
+
+
+def _age(days):
+    """Tuakan semua data supaya kondisi macet bisa diuji."""
+    with db.tx() as con:
+        for t in ("plans", "tasks"):
+            con.execute(f"UPDATE {t} SET created_at = created_at - ?", (days * 86400_000,))
+        con.execute("UPDATE blocks SET start_ts = start_ts - ?, end_ts = end_ts - ?", (days * 86400, days * 86400))
+
+
+def test_mcp_project_flow(m):
+    tool, rest, err = m
+    p = tool("buat_project", loop="lab", nama="Lab TPS", target=_in(60),
+             milestones=[{"judul": "Prototipe", "jam": 12}, {"judul": "Integrasi", "jam": 8}, {"judul": "Trial"}],
+             langkah_pertama="Tes baca tag", langkah_pertama_mulai=_in(1) + "T19:00", langkah_pertama_menit=120)
+    assert (p["loop"], p["status"], p["langkah_berikutnya"]["judul"], p["sisa_hari"]) == ("Lab", "aman", "Tes baca tag", 60)
+    assert [x["target"] for x in p["milestones"]] == [_in(20), _in(40), _in(60)]
+    assert p["milestones"][0]["jam"] == {"estimasi": 12.0, "sudah": 0.0, "terjadwal": 2.0, "belum_terjadwal": 10.0}
+    assert "tidak ditemukan" in err("buat_project", loop="Rumah", nama="x")
+    assert err("buat_project", loop="Lab", nama="x", langkah_pertama="y", langkah_pertama_mulai="2020-01-01T09:00")
+    assert len(rest("GET", "plans")) == 1
+
+    assert {x["nama"]: (x["task_aktif"], x["project_aktif"]) for x in tool("daftar_loop")} == {"Lab": (1, 1), "Kuliah": (0, 0)}
+    assert [x["nama"] for x in tool("daftar_project")] == ["Lab TPS"] and tool("daftar_project", loop="Kuliah") == []
+
+    t = tool("buat_task", judul="Program stok", project="lab tps", milestone="proto")
+    assert (t["loop"], t["project"], t["milestone"]) == ("Lab", "Lab TPS", "Prototipe")
+    assert [x["judul"] for x in tool("daftar_task", project="Lab TPS", cari="stok")] == ["Program stok"]
+    assert tool("ubah_task", task_id=t["id"], milestone="integrasi")["milestone"] == "Integrasi"
+    lepas = tool("ubah_task", task_id=t["id"], project="")
+    assert lepas["loop"] == "Lab" and "project" not in lepas
+
+    a = tool("catat_project", project="Lab TPS", isi="Satu rak", jenis="keputusan", alasan="hemat")
+    b = tool("catat_project", project="Lab TPS", isi="Dua rak", jenis="keputusan", menggantikan=a["id"])
+    assert err("catat_project", project="Lab TPS", isi="Repo", jenis="tautan")
+    assert err("catat_project", project="Lab TPS", isi="x", menggantikan="tidak-ada") and len(rest("GET", "sync")["notes"]) == 2
+    d = tool("detail_project", project="Lab TPS")
+    assert {n["isi"]: n.get("digantikan_oleh") for n in d["catatan"]} == {"Satu rak": b["id"], "Dua rak": None}
+
+    ms = tool("tambah_milestone", project="Lab TPS", judul="Laporan", jam=1.5)
+    assert ms["jam"]["estimasi"] == 1.5 and ms["target"] is None
+    assert tool("ubah_milestone", milestone_id=ms["id"], target=_in(70), selesai=True)["selesai"] is True
+    assert tool("detail_project", project="Lab TPS")["milestone_selesai"] == "1/4"
+
+
+def test_mcp_waiting(m):
+    tool, rest, err = m
+    t = tool("buat_task", judul="Tag stiker", loop="Lab", deadline=_in(-2))
+    assert len(tool("hari_ini")["lewat_deadline"]) == 1
+    assert "siapa" in err("tandai_menunggu", task_id=t["id"])
+    w = tool("tandai_menunggu", task_id=t["id"], siapa="Budi", apa="tag stiker")["menunggu"]
+    assert w == {"siapa": "Budi", "apa": "tag stiker", "sejak": _in(0), "tagih": L.add_workdays(_in(0), 3), "sudah_ditagih": 0}
+    h = tool("hari_ini")
+    assert h["lewat_deadline"] == [] and h["perlu_ditagih"] == []
+    pa = tool("analisis_prioritas")
+    assert not any(pa["eisenhower"].values()) and not any(pa["impact_complexity"].values())
+    tool("tandai_menunggu", task_id=t["id"], tagih=_in(0))
+    assert [x["judul"] for x in tool("hari_ini")["perlu_ditagih"]] == ["Tag stiker"]
+    w = tool("tandai_menunggu", task_id=t["id"], sudah_ditagih=True)["menunggu"]
+    assert w["sudah_ditagih"] == 1 and w["tagih"] == L.add_workdays(_in(0), 3) and w["siapa"] == "Budi"
+    assert "menunggu" not in tool("selesai_menunggu", task_id=t["id"])
+    assert err("tandai_menunggu", task_id="tidak-ada", siapa="x")
+
+
+def test_mcp_health_reasons(m):
+    tool, rest, err = m
+    tool("buat_project", loop="Kuliah", nama="Sehat", langkah_pertama="a", langkah_pertama_mulai=_in(20) + "T09:00")
+    tool("buat_project", loop="Kuliah", nama="Macet", langkah_pertama="b")
+    kurang = tool("buat_project", loop="Lab", nama="Kurang", milestones=[{"judul": "Integrasi", "jam": 400, "target": _in(5)}],
+                  langkah_pertama="c", langkah_pertama_mulai=_in(20) + "T13:00")
+    tunggu = tool("buat_project", loop="Lab", nama="Tunggu", langkah_pertama="d")
+    tool("tandai_menunggu", task_id=tunggu["task_terbuka"][0]["id"], siapa="Budi")
+    jeda = tool("buat_project", loop="Lab", nama="Jeda")
+    rest("PATCH", f"plans/{jeda['id']}", {"paused_until": _in(30)})
+    status = lambda: {x["nama"]: x["status"] for x in tool("daftar_project")}
+    assert status() == {"Sehat": "aman", "Macet": "aman", "Kurang": "cek", "Tunggu": "tunggu", "Jeda": "jeda"}
+    _age(9)
+    assert status() == {"Sehat": "aman", "Macet": "macet", "Kurang": "cek", "Tunggu": "tunggu", "Jeda": "jeda"}
+    r = tool("tinjau_project")
+    assert [x["nama"] for x in r] == ["Macet", "Kurang"]
+    assert r[0]["alasan"] == ["Sudah 9 hari tanpa langkah berikutnya"] and r[0]["langkah_berikutnya"] is None
+    assert r[1]["alasan"][0].startswith("Milestone “Integrasi” kurang ")
+    rest("PATCH", f"milestones/{kurang['milestones'][0]['id']}", {"target": _in(-3)})
+    for _ in range(2):
+        tool("tandai_menunggu", task_id=tunggu["task_terbuka"][0]["id"], sudah_ditagih=True)
+    r = {x["nama"]: x["alasan"] for x in tool("tinjau_project")}
+    assert r["Kurang"] == ["Milestone “Integrasi” lewat target 3 hari"]
+    assert r["Tunggu"] == ["“d” sudah 2 kali ditagih ke Budi, belum ada balasan"]
+
+
+def test_mcp_cicil(m):
+    tool, rest, err = m
+    p = tool("buat_project", loop="Lab", nama="TPS", milestones=[{"judul": "Prototipe", "jam": 7, "target": _in(21)},
+                                                                {"judul": "Integrasi", "jam": 60, "target": _in(35)}, {"judul": "Trial"}])
+    a, b, trial = p["milestones"]
+    # hari pertama yang mungkin sudah terisi: usulan harus menghindarinya
+    first = tool("usul_cicil", milestone_id=a["id"])["sesi"][0]["mulai"]
+    rest("POST", "blocks", {"title": "Rapat", "start": first + ":00+07:00", "end": first[:11] + "23:59:00+07:00"})
+    before = rest("GET", "sync")
+    u = tool("usul_cicil", milestone_id=a["id"])
+    assert rest("GET", "sync") == before  # usulan tidak menyimpan apa pun
+    assert u["muat"] and [s["durasi_menit"] for s in u["sesi"]] == [120, 120, 120, 60] and first not in [s["mulai"] for s in u["sesi"]]
+    x = tool("usul_cicil", milestone_id=b["id"])
+    assert not x["muat"] and x["kurang"] and x["pilihan"][-1]["cara"].startswith("Target milestone mundur")
+    assert min(s["mulai"] for s in x["sesi"]) > a["target"]  # setelah target milestone sebelumnya
+    assert "perkiraan jam" in err("usul_cicil", milestone_id=trial["id"])
+    kecil = tool("usul_cicil", milestone_id=a["id"], menit_per_sesi=60, hari=["senin"])
+    assert {s["hari"] for s in kecil["sesi"]} == {"Senin"} and not kecil["muat"]
+
+    # satu sesi salah = tidak ada yang masuk
+    sesi = [{k: s[k] for k in ("mulai", "durasi_menit")} for s in u["sesi"]]
+    assert err("pasang_cicil", milestone_id=a["id"], sesi=[*sesi, {"mulai": "2020-01-01T09:00", "durasi_menit": 60}])
+    assert rest("GET", "sync")["rev"] == before["rev"]
+    r = tool("pasang_cicil", milestone_id=a["id"], sesi=sesi)
+    assert r["terpasang"] == 4 and r["milestone"]["jam"]["belum_terjadwal"] == 0
+    again = tool("pasang_cicil", milestone_id=a["id"], sesi=sesi)
+    assert (again["terpasang"], again["sudah_ada"], again["task_id"]) == (0, 4, r["task_id"])
+    [t] = [t for t in rest("GET", "tasks") if t["milestone_id"] == a["id"]]
+    assert (t["title"], t["kind"], t["estimate_min"], t["plan_id"], t["project_id"]) == ("Prototipe", "work", 120, p["id"], "L")
+    lain = tool("buat_task", judul="lepas", loop="Lab")
+    assert "bukan milik" in err("pasang_cicil", milestone_id=a["id"], sesi=sesi, task_id=lain["id"])
