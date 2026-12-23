@@ -255,9 +255,9 @@ object Cloud {
     }
 
     /** Untuk receiver: tahan proses sampai alarm terpasang dan pengiriman selesai, paling lama 8 detik. */
-    fun finish(ctx: Context, p: BroadcastReceiver.PendingResult?) {
+    fun finish(ctx: Context, p: BroadcastReceiver.PendingResult?, last: () -> Unit = {}) {
         val once = AtomicBoolean()
-        fun end() { if (once.compareAndSet(false, true)) p?.finish() }
+        fun end() { if (once.compareAndSet(false, true)) try { last() } catch (_: Exception) { } finally { p?.finish() } }
         bg.execute { push(ctx) { end() } }
         bg.schedule({ end() }, 8, TimeUnit.SECONDS)
     }

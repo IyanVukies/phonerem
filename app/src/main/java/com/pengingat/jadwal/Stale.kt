@@ -123,7 +123,7 @@ class StaleReceiver : BroadcastReceiver() {
         val pending = goAsync()
         when (intent.action) {
             // ambil data terbaru dulu: mungkin sudah ditandai selesai dari PC
-            Stale.A_CHECK -> Cloud.push(ctx) { finish(ctx, pending) }
+            Stale.A_CHECK -> Cloud.finish(ctx, pending) { Stale.check(ctx); Surfaces.refresh(ctx) }
             Stale.A_LATER -> {
                 Cloud.blocks(ctx).firstOrNull { it.id == blockId }?.let { Stale.later(ctx, it) }
                 if (blockId != null) Stale.cancel(ctx, blockId)
