@@ -40,7 +40,8 @@ function save() {
 
 /* ------------------------------------------------------------------ util DOM */
 function h(tag, attrs, ...kids) {
-  const el = document.createElement(tag);
+  const el = document.createElement(tag), max = { input: 300, textarea: 10_000 }[tag];
+  if (max && !("maxlength" in (attrs || {}))) el.maxLength = max; // batas server: yang lebih panjang ditolak dan isinya hilang
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v == null || v === false) continue;
     if (k.startsWith("on")) el.addEventListener(k.slice(2).toLowerCase(), v);
@@ -56,6 +57,13 @@ function h(tag, attrs, ...kids) {
     el.append(c instanceof Node ? c : document.createTextNode(String(c)));
   }
   return el;
+}
+/** Ganti isi el tanpa menghilangkan fokus keyboard dari tombol di posisi yang sama. */
+const FOCUSABLE = "button, input, textarea, select, [tabindex='0']";
+function swapKids(el, ...kids) {
+  const i = [...el.querySelectorAll(FOCUSABLE)].indexOf(document.activeElement);
+  el.replaceChildren(...kids);
+  if (i >= 0) el.querySelectorAll(FOCUSABLE)[i]?.focus();
 }
 const ICON = {
   bell: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFF5EA" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
@@ -140,13 +148,14 @@ async function api(method, path, body, server = S.server) {
   if (S.token) headers.Authorization = "Bearer " + S.token;
   if (method === "PUT") { method = "POST"; headers["X-HTTP-Method-Override"] = "PUT"; } // CORS server tidak mengizinkan PUT langsung
   const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 25_000);
-  let res;
+  let res, d;
   try {
     res = await fetch(server.replace(/\/$/, "") + path, { method, headers, signal: stop.signal, body: body === undefined ? undefined : JSON.stringify(body) });
     if (res.ok) return res.status === 204 ? null : await res.json().catch((e) => { if (res.status === 202) return null; throw e; });
+    d = await res.json().then((x) => x.detail, (e) => { if (stop.signal.aborted) throw e; }); // isi jawaban juga kena batas waktu
   } catch { throw apiErr("Tidak bisa menghubungi server. Cek koneksi internet.", 0); } finally { clearTimeout(timer); }
   if (res.status === 401 && S.token && path !== "/v1/auth/login") { expire(); throw apiErr("Sesi berakhir, silakan masuk lagi.", 401); }
-  let d = ""; try { d = (await res.json()).detail; } catch { /* kosong */ }
+  if (!d && res.status < 500 && ![401, 408, 429].includes(res.status)) throw apiErr("Jawaban ini bukan dari server Timeloo. Dicoba lagi nanti.", 502); // proxy/portal wifi: jangan buang antrean
   if (Array.isArray(d)) d = d.map((x) => x.msg).join(", ");
   throw apiErr(d || `Server menjawab ${res.status}`, res.status);
 }
@@ -163,9 +172,11 @@ function setNet(bad, status) {
   const v = !bad ? null : status ? "server" : "offline";
   if (UI.net !== v) { UI.net = v; render(); }
 }
+const clip = (s) => (s.length > 60 ? s.slice(0, 59) + "…" : s);
 const Queue = Store.runner(() => S, {
   send: (m, p, b) => api(m, p, b), offline: setNet, changed: () => save(), idle: () => sync(),
-  dropped: (op, e) => { pushAlarms(); render(); toast(`${op.l ? `“${op.l}”` : "Perubahan"} ditolak server: ${e.message}`); },
+  moved: (op) => { render(); toast(`“${clip(op.l)}” tetap disimpan, tapi Loop atau project-nya sudah dihapus.`); },
+  dropped: (op, e) => { pushAlarms(); render(); toast(`${op.l ? `“${clip(op.l)}”` : "Perubahan"} ditolak server: ${e.message}`); },
 });
 
 let syncChain = Promise.resolve();
@@ -285,7 +296,7 @@ function render(force) {
     else if (a.tagName !== "SELECT") { UI.pending = true; return; }
   }
   if (!force && Date.now() - (UI.down || 0) < 1500) { UI.pending = true; return; } // tombol sedang ditekan: jangan ganti elemennya
-  UI.pending = false; planMemo.clear();
+  UI.pending = false; planMemo.clear(); if (!UI.open) UI.sched = null;
   if (openPop) { openPop.remove(); openPop = null; }
   const scroll = document.querySelector(".main")?.scrollTop || 0;
   const calEl = document.getElementById("cal-scroll");
@@ -305,6 +316,8 @@ function render(force) {
   }
   const d = document.querySelector(".drawer"); if (d) d.scrollTop = dscroll;
   if (UI.focus) { document.getElementById(UI.focus)?.focus(); UI.focus = null; }
+  // dialog: fokus keyboard tetap di dalamnya walau layar digambar ulang
+  if (UI.modalEl && !UI.modalEl.contains(document.activeElement)) (UI.modalEl.contains(a) ? a : UI.modalEl.querySelector(".modal"))?.focus({ preventScroll: true });
 }
 document.addEventListener("focusout", () => setTimeout(() => { if (UI.pending) render(); }, 0));
 document.addEventListener("mousedown", () => { UI.down = Date.now(); }, true);
@@ -474,7 +487,7 @@ function datePicker(value, onPick, opts = {}) {
   const fmtLong = (iso) => { const [y, m, d] = iso.split("-").map(Number); const x = new Date(y, m - 1, d); return `${HARI[x.getDay()]}, ${d} ${BULAN[m - 1]} ${y}`; };
   const face = () => [opts.short ? null : h("span", { class: "chev", svg: CAL }), h("span", { class: "grow" + (cur ? "" : " muted") }, cur ? (opts.short ? fmtDate(cur) : fmtLong(cur)) : (opts.placeholder || "Pilih tanggal"))].filter(Boolean);
   wrap.set = (iso) => { cur = iso; btn.replaceChildren(...face()); };
-  const pick = (iso) => { closePop(); cur = iso; btn.replaceChildren(...face()); onPick(iso); };
+  const pick = (iso) => { cur = iso; btn.replaceChildren(...face()); onPick(iso); closePop(); }; // simpan dulu: menutup bisa menggambar ulang
   let month;
   const draw = (pop) => {
     const first = new Date(month.getFullYear(), month.getMonth(), 1), today = isoDate(new Date());
@@ -523,18 +536,19 @@ function taskPanel(t) {
   const upcoming = blocks.filter((b) => b.end_ts * 1000 > Date.now());
 
   const next = new Date(); next.setMinutes(0, 0, 0); next.setHours(next.getHours() + 1);
-  let schedDate = isoDate(next);
-  const dateIn = datePicker(schedDate, (iso) => { schedDate = iso || isoDate(next); }, { label: "Tanggal sesi" });
-  const timeIn = h("input", { class: "input", value: `${pad(next.getHours())}:00`, placeholder: "hh:mm", inputmode: "numeric", "aria-label": "Jam mulai (hh:mm)" });
+  // pilihan tanggal & jam bertahan walau panel digambar ulang (sync tiap 20 detik)
+  const sc = UI.sched && UI.sched.id === t.id ? UI.sched : { id: t.id, date: isoDate(next), time: `${pad(next.getHours())}:00` };
+  const dateIn = datePicker(sc.date, (iso) => { sc.date = iso || isoDate(next); UI.sched = sc; }, { label: "Tanggal sesi" });
+  const timeIn = h("input", { class: "input", value: sc.time, oninput: (e) => { sc.time = e.target.value; UI.sched = sc; }, placeholder: "hh:mm", inputmode: "numeric", "aria-label": "Jam mulai (hh:mm)" });
   const schedule = () => {
-    const [yy, mm, dd] = schedDate.split("-");
+    const [yy, mm, dd] = sc.date.split("-");
     const r = parseTyped(`${dd}/${mm}/${yy}`, timeIn.value);
     if (r.error) { toast(r.error); return; }
     if (r.date <= new Date()) { toast("Waktu itu sudah lewat."); return; }
     const m = t.estimate_min || 60;
     document.activeElement?.blur();
     warnClash(r.date.getTime(), r.date.getTime() + m * 60e3);
-    write(newBlock(t.id, r.date, m));
+    UI.sched = null; write(newBlock(t.id, r.date, m));
   };
   for (const x of [timeIn]) x.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); schedule(); } });
 
@@ -658,7 +672,7 @@ function moveModal(t, b) {
   };
   time.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
   UI.modalEl = h("div", { class: "scrim", style: { justifyContent: "center", alignItems: "center" }, onclick: close },
-    h("div", { class: "modal", role: "dialog", "aria-label": "Geser jadwal", onclick: (e) => e.stopPropagation() },
+    h("div", { class: "modal", role: "dialog", tabindex: "-1", "aria-label": "Geser jadwal", onclick: (e) => e.stopPropagation() },
       h("h2", { style: { fontSize: "22px" } }, "Geser jadwal"), h("div", { class: "muted" }, t.title),
       h("div", { class: "row", style: { alignItems: "flex-end" } },
         h("div", { class: "field grow" }, h("span", {}, "Tanggal"), datePicker(date, (v) => { date = v || date; }, { label: "Tanggal baru" })),
@@ -678,7 +692,7 @@ function setArchived(p, on) {
 function archiveModal() {
   const close = () => { UI.modalEl = null; render(true); };
   UI.modalEl = h("div", { class: "scrim", style: { justifyContent: "center", alignItems: "center" }, onclick: close },
-    h("div", { class: "modal", role: "dialog", "aria-label": "Arsip Loop", onclick: (e) => e.stopPropagation() },
+    h("div", { class: "modal", role: "dialog", tabindex: "-1", "aria-label": "Arsip Loop", onclick: (e) => e.stopPropagation() },
       h("h2", { style: { fontSize: "22px" } }, "Arsip Loop"),
       archivedProjects().map((p) => h("div", { class: "row" }, dot(p.color), h("span", { class: "grow" }, p.name, h("span", { class: "muted" }, ` · ${projTasks(p.id).length} task`)),
         h("button", { class: "btn", onclick: () => setArchived(p, false) }, "Kembalikan"),
@@ -704,7 +718,7 @@ function deleteModal({ name, kind, what, keep, wipe, go }) {
 function projectModal(p, then) {
   const used = new Set(projects().map((p) => p.color));
   let color = p ? safeColor(p.color) : COLORS.find((c) => !used.has(c)) || COLORS[projects().length % COLORS.length];
-  const name = h("input", { class: "input", id: "proj-name", placeholder: "Mis. Kuliah", value: p ? p.name : "" });
+  const name = h("input", { class: "input", id: "proj-name", maxlength: 120, placeholder: "Mis. Kuliah", value: p ? p.name : "" });
   const openN = p ? projTasks(p.id).filter((t) => t.status !== "done").length : 0;
   const sw = h("div", { class: "swatches", role: "radiogroup", "aria-label": "Warna" });
   const paint = () => sw.replaceChildren(...COLORS.map((c) => h("button", { class: c === color ? "on" : "", style: { background: c }, role: "radio",
@@ -719,7 +733,7 @@ function projectModal(p, then) {
   };
   name.addEventListener("keydown", (e) => { if (e.key === "Enter") create(); });
   UI.modalEl = h("div", { class: "scrim", style: { justifyContent: "center", alignItems: "center" }, onclick: close },
-    h("div", { class: "modal", role: "dialog", "aria-label": p ? "Kelola Loop" : "Loop baru", onclick: (e) => e.stopPropagation() },
+    h("div", { class: "modal", role: "dialog", tabindex: "-1", "aria-label": p ? "Kelola Loop" : "Loop baru", onclick: (e) => e.stopPropagation() },
       h("h2", { style: { fontSize: "22px" } }, p ? "Kelola Loop" : "Loop baru"), field("Nama", name), field("Warna", sw),
       h("div", { class: "row", style: { justifyContent: "flex-end" } }, h("button", { class: "btn", onclick: close }, "Batal"), h("button", { class: "btn primary", onclick: create }, p ? "Simpan" : "Buat")),
       p ? h("div", { class: "modal-more" },
@@ -930,7 +944,7 @@ function quickScheduleModal(start) {
   };
   title.addEventListener("keydown", (e) => { if (e.key === "Enter") create(); });
   UI.modalEl = h("div", { class: "scrim", style: { justifyContent: "center", alignItems: "center" }, onclick: close },
-    h("div", { class: "modal", role: "dialog", "aria-label": "Task baru terjadwal", onclick: (e) => e.stopPropagation() },
+    h("div", { class: "modal", role: "dialog", tabindex: "-1", "aria-label": "Task baru terjadwal", onclick: (e) => e.stopPropagation() },
       h("h2", { style: { fontSize: "22px" } }, "Task baru"),
       h("div", { class: "muted" }, `${HARI_L[start.getDay()]}, ${start.getDate()} ${BULAN_L[start.getMonth()]} · ${hm(start)}–${hm(new Date(start.getTime() + 3600e3))} · durasi bisa diubah dengan menarik tepi bawah blok`),
       field("Judul", title), h("div", { class: "field" }, h("span", {}, "Jenis"), kindBox), field("Loop", proj),
@@ -1365,6 +1379,10 @@ if (TAURI) {
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n" && S.token) {
     e.preventDefault(); if (UI.view !== "loop") { UI.view = "loop"; UI.project = null; } UI.open = null; if (loopMode() === "summary") setLoopMode("board"); UI.focus = "quick-todo"; render(true);
+  } else if (e.key === "Enter" && e.target.matches && e.target.matches(".tl-row, .lrow")) e.target.click();
+  else if (e.key === "Tab" && UI.modalEl) { // Tab berputar di dalam dialog
+    const l = [...UI.modalEl.querySelectorAll(FOCUSABLE)].filter((x) => !x.disabled && x.offsetParent && (x.type !== "radio" || x.checked)), i = l.indexOf(document.activeElement);
+    if (l.length && (i < 0 || i === (e.shiftKey ? 0 : l.length - 1))) { e.preventDefault(); l[e.shiftKey ? l.length - 1 : 0].focus(); }
   } else if (e.key === "Escape") {
     if (openPop) { closePop(); return; }
     if (UI.modalEl) { UI.modalEl = null; render(true); } else if (UI.open) closeTask();
@@ -1373,6 +1391,7 @@ document.addEventListener("keydown", (e) => {
 const beat = () => Queue.flush().then(sync);
 window.addEventListener("focus", beat); window.addEventListener("online", beat); window.addEventListener("offline", () => setNet(true, 0));
 setInterval(beat, 20_000);
+setInterval(pushAlarms, 60_000); // jendela 2 hari ikut maju walau offline atau token habis
 setInterval(() => { if (UI.view !== "loop") render(); }, 60_000); // garis "sekarang" ikut bergerak
 render(true);
 pushAlarms();

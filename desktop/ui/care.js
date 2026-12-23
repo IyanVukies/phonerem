@@ -50,7 +50,7 @@ function trashView() {
   const T0 = UI.trash || {}; if (!UI.trash) loadTrash();
   const call = (path) => async (e) => { e.target.disabled = true; try { await api("POST", path); await sync(); toast("Dipulihkan."); } catch (x) { toast(x.message); } loadTrash(); };
   const row = (ic, t, d, when, go) => h("div", { class: "trow" }, h("span", { class: "trow-i" }, icon(ic)), h("div", { class: "grow" }, h("b", {}, t), h("div", { class: "muted" }, d)), h("span", { class: "muted trow-w" }, when), h("button", { class: "btn", onclick: go }, "Pulihkan"));
-  const local = Store.unsent(S).filter((o) => o.m === "DELETE" && !/hydration|sleep/.test(o.p)); // dihapus saat offline
+  const local = Store.unsent(S).filter((o) => o.m === "DELETE" && o.l !== "Urungkan" && !/hydration|sleep/.test(o.p)); // dihapus saat offline
   const items = T0.items || [], conf = T0.conf || [];
   return h("div", {}, h("div", { class: "head" }, h("div", { class: "grow" }, h("h1", {}, "Tempat sampah"), h("div", { class: "head-s" }, "Terhapus permanen setelah 30 hari.")), h("button", { class: "btn", onclick: () => { UI.view = "settings"; render(true); } }, "Kembali")),
     T0.err ? h("div", { class: "hint" }, T0.err) : null,

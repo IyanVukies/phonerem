@@ -2,7 +2,7 @@
 """Tes ujung-ke-ujung PC: server uvicorn asli + UI statis + Playwright (Tauri ditiru).
    python3 desktop/tests/e2e/run.py [nama...]   gambar: desktop/tests/e2e/out/
    Bagian "lama" memakai server 0.8 asli dari riwayat git (OLD)."""
-import datetime as D, json, os, re, shutil, sqlite3, subprocess, sys, tempfile, time, traceback, urllib.error, urllib.request
+import datetime as D, json, os, re, shutil, socket, sqlite3, subprocess, sys, tempfile, threading, time, traceback, urllib.error, urllib.request
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -230,6 +230,53 @@ def pulih(br, a, d):
     chk("antrean terkirim ke server yang dipulihkan", {"Dari antrean", "Diubah offline"} <= ti); chk("salinan lokal = server", lo == ti, lo ^ ti); x.end("pulih")
 
 
+def ketahanan(br, a, d):
+    """Kasus dari tinjauan ulang: antrean tidak boleh hilang atau macet, alarm tetap maju, keyboard tetap di dialog."""
+    x = App(br); p = x.p
+    # jawaban 4xx dari proxy/portal wifi (bukan JSON server) tidak membuang antrean
+    x.cx.route(f"{B}/**", lambda r: r.fulfill(status=403, content_type="text/html", body="<h1>Forbidden</h1>", headers={"access-control-allow-origin": "*"})); p.evaluate("write([newTask('Lewat portal',{}),newTask('Lewat portal 2',{})])"); p.wait_for_timeout(500); chk("4xx dari proxy: antrean tetap", x.S("Store.unsent(S).length") == 2); x.cx.unroute(f"{B}/**"); x.beat(); chk("sesudahnya terkirim", a.one("tasks", title="Lewat portal 2") is not None)
+    # emoji terpotong tidak memacetkan antrean (server 500)
+    p.evaluate("write([newTask('Rusak \\ud83d',{}),newTask('Sesudah rusak',{})])"); p.wait_for_timeout(900); chk("emoji terpotong tidak memacetkan antrean", a.one("tasks", title="Sesudah rusak") is not None and x.S("S.q.length") == 0)
+    # teks panjang
+    x.loop("Kuliah"); p.fill("#quick-todo", "x" * 350); p.keyboard.press("Enter"); x.idle(); chk("judul panjang tetap tersimpan", any(len(t["title"]) == 300 for t in a.rows("tasks").values()))
+    p.evaluate("(id)=>{openPlan(id);UI.tab='notes';render(true)}", d["plan"]); p.fill("#note-in", "y" * 10050); p.keyboard.press("Enter"); chk("catatan terlalu panjang tidak hilang", len(p.input_value("#note-in")) == 10050 and "terlalu panjang" in p.inner_text("#toast")); p.fill("#note-in", "")
+    # tanggal sesi yang sudah dipilih tidak kembali ke hari ini saat sync, juga saat kalendernya sedang terbuka
+    p.evaluate("(id)=>{UI.view='loop';UI.open=id;render(true)}", d["k"]); b = p.locator(".drawer button[aria-label='Tanggal sesi']"); b.scroll_into_view_if_needed(); p.wait_for_timeout(200); was = b.inner_text(); b.click(); x.beat(); p.locator(".pop .chip-btn", has_text="+1 minggu").click(); got = b.inner_text(); x.beat(); p.wait_for_timeout(1600); x.beat(); chk("tanggal pilihan bertahan", was != got == b.inner_text(), (was, got, b.inner_text())); p.keyboard.press("Escape")
+    # balasan hilang lalu Urungkan
+    st = {"n": 0}
+    def lose(r):
+        if st["n"] == 0 and r.request.method == "DELETE": st["n"] = 1; r.fetch(); r.abort()
+        elif st["n"] == 1: r.abort()
+        else: r.continue_()
+    x.cx.route(f"{B}/v1/**", lose); p.evaluate("(id)=>undoToast('x',write(W('DELETE','/v1/tasks/'+id)))", d["k"]); p.wait_for_timeout(500); x.undo(); st["n"] = 2; x.beat(); x.beat(); x.cx.unroute(f"{B}/v1/**"); chk("urungkan hapus walau balasannya hilang", d["k"] in a.rows("tasks") and x.S(f"!!S.tasks['{d['k']}']"))
+    # semua jam mulai 22.00: tidak ada slot, membuat project tetap beres
+    p.evaluate("write([W('PUT','/v1/prefs/cicil.weekday_start',{value:1320},'x'),W('PUT','/v1/prefs/cicil.weekend_start',{value:1320},'x')])"); x.idle(); x.nav("Projects"); p.click("text=+ Project"); p.fill("#np-name", "Malam"); p.locator(".modal .pill", has_text="Lab").click(); p.fill("#np-first", "langkah malam"); p.locator(".modal .btn.primary").click(); x.idle(); chk("project tanpa slot kosong", a.one("tasks", title="langkah malam") is not None and "belum dapat jam" in p.inner_text("#undo"))
+    lum = lambda c: sum(w * (v / 12.92 if v <= .03928 else ((v + .055) / 1.055) ** 2.4) for w, v in zip((.2126, .7152, .0722), (int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)))); css = (ROOT / "desktop/ui/style.css").read_text(); col = lambda n: re.search(rf"--{n}: (#\w{{6}})", css)[1]
+    chk("kontras teks redup minimal 4,5", all((lum(col(g)) + .05) / (lum(col("muted")) + .05) >= 4.5 for g in ("bg", "side", "card", "soft")))
+    # keyboard di dialog
+    inside = lambda: p.evaluate("!!document.activeElement.closest('.modal')"); p.locator(".head-s .linkbtn").click(); p.click("text=Hapus…"); ok = [inside()]; p.locator(".modal input[type=radio]").first.focus(); p.keyboard.press("ArrowDown"); ok.append(inside() and p.evaluate("document.activeElement.type") == "radio"); p.locator(".modal .btn").last.focus(); x.beat(); ok.append(inside() and "danger" in p.evaluate("document.activeElement.className"))
+    for _ in range(6): p.keyboard.press("Tab"); ok.append(inside())
+    p.keyboard.press("Shift+Tab"); ok.append(inside()); chk("fokus keyboard tetap di dialog", all(ok), ok); p.keyboard.press("Escape")
+    x.loop("Lab"); p.locator(".lsec-h .tabs button", has_text="Daftar").click(); p.locator(".lrow").first.focus(); p.keyboard.press("Enter"); chk("baris task dibuka dengan Enter", p.locator(".drawer").count() == 1); p.keyboard.press("Escape")
+    # alarm: offline berhari-hari, sesi 4 hari lagi tetap didaftarkan ke Windows
+    b4 = a("POST", "/v1/blocks", {"task_id": d["k"], "start": at(4, 9), "end": at(4, 10)})["id"]; y = App(br, stub=True, clock=NOW); y.offline(True); y.p.clock.pause_at(NOW + D.timedelta(days=3, hours=20)); y.p.clock.run_for(120_000); y.p.wait_for_timeout(300)
+    chk("alarm tetap maju saat offline berhari-hari", any(k["key"].startswith("blk:" + b4) for k in [c for c in y.S("__calls") if c[0] == "set_alarms"][-1][1]["alarms"])); y.end("ketahanan alarm")
+    # jawaban 503 yang isinya tidak pernah selesai: antrean mencoba lagi, bukan macet
+    s = socket.create_server(("127.0.0.1", 0)); n, keep = [], []
+    def gantung():
+        while True:
+            try: c, _ = s.accept()
+            except OSError: return
+            r = c.recv(65536); head = b"Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: *\r\n"
+            if r.startswith(b"OPTIONS"): c.sendall(b"HTTP/1.1 200 OK\r\n" + head + b"Content-Length: 0\r\nConnection: close\r\n\r\n"); c.close()
+            else: n.append(1); keep.append(c); c.sendall(b"HTTP/1.1 503 X\r\n" + head + b"Content-Length: 99\r\n\r\n{")
+    threading.Thread(target=gantung, daemon=True).start(); cx = br.new_context(); q = cx.new_page(); q.clock.install(); q.goto(U + "/index.html"); q.evaluate("(s)=>{localStorage.clear();localStorage.setItem('pengingat',JSON.stringify(s))}", {"schema": 6, "server": f"http://127.0.0.1:{s.getsockname()[1]}", "token": "t", "user": USER, "rev": 1}); q.reload(); q.wait_for_timeout(300)
+    n0 = len(n)
+    for _ in range(3): q.clock.run_for(60_000); q.wait_for_timeout(200)
+    chk("jawaban menggantung tidak memacetkan sync", len(n) > n0, (n0, len(n))); cx.close(); s.close()
+    x.end("ketahanan")
+
+
 def tagih(br, a, d):
     a("PATCH", "/v1/tasks/" + d["t3"], {"chase": day(0), "chase_count": 0}); w = a("POST", "/v1/tasks", {"title": "Telat tapi menunggu", "due": day(-3), "chase": day(9), "project_id": d["L"]["Kuliah"]})["id"]; bl = a("POST", "/v1/blocks", {"task_id": w, "start": at(-1, 9), "end": at(-1, 10)})["id"]
     x = App(br); p = x.p; x.nav("Today"); x.shots("tagih"); t = p.inner_text(".main"); chk("kartu tagih", "Tag stiker 20 lembar sudah ada?" in t and "Menunggu Tim Lab TPS sejak" in t, t); chk("task menunggu tidak telat & tidak basi", "Telat tapi menunggu" not in t)
@@ -308,7 +355,7 @@ def server_lama(br, a, d):
 
 def main():
     global DIR
-    want = sys.argv[1:]; all_ = [layar, milestone_selesai, buat, konflik, offline, pulih, tagih, tinjau, cadangan, lama_tetap, server_lama]
+    want = sys.argv[1:]; all_ = [layar, milestone_selesai, buat, konflik, offline, pulih, ketahanan, tagih, tinjau, cadangan, lama_tetap, server_lama]
     try:
         PROCS.append(subprocess.Popen([sys.executable, "-m", "http.server", str(WEB), "-d", str(ROOT / "desktop/ui")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)); time.sleep(.8)
         with sync_playwright() as pw:

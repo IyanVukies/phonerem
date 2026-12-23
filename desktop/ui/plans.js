@@ -108,10 +108,10 @@ function healthChip(state, onclick) {
 const unsentTag = (id) => { if (!UI.net && S.v9 !== false) return null; UI.pend = UI.pendQ === S.q.length + ":" + (S.q[S.q.length - 1] || {}).k ? UI.pend : Store.pendingIds(S); UI.pendQ = S.q.length + ":" + (S.q[S.q.length - 1] || {}).k; return UI.pend.has(id) ? h("span", { class: "unsent" }, "Belum terkirim") : null; };
 /** Dialog kecil di tengah. build() dipanggil ulang setiap paint(). */
 function sheet(title, width, build, label) {
-  const box = h("div", { class: "modal", role: "dialog", "aria-label": label || title, style: { width: width + "px" } });
+  const box = h("div", { class: "modal", role: "dialog", tabindex: "-1", "aria-label": label || title, style: { width: width + "px" } });
   const scrim = h("div", { class: "scrim mid", onmousedown: (e) => { if (e.target === scrim) m.close(); } }, box);
   const m = { box, el: scrim, close: () => { if (UI.modalEl === scrim) UI.modalEl = null; closePop(); render(true); },
-    paint: () => { const top = box.scrollTop; box.replaceChildren(...[h("h2", {}, title), build()].flat(9).filter(Boolean)); box.scrollTop = top; } };
+    paint: () => { const top = box.scrollTop; swapKids(box, ...[h("h2", {}, title), build()].flat(9).filter(Boolean)); box.scrollTop = top; } };
   m.paint(); UI.modalEl = scrim; render(true); return m;
 }
 const planOk = () => { if (S.v9 === false) { toast("Server perlu di-update supaya Project bisa dipakai."); return false; } return true; };
@@ -122,7 +122,7 @@ function whenPicker(len) {
   let list = slots(len), sel = list.length ? 0 : "own", date = list.length ? list[0].date : Plan.addDays(today(), 1);
   const time = h("input", { class: "input", value: "19:00", placeholder: "hh:mm", inputmode: "numeric", "aria-label": "Jam mulai (hh:mm)", style: { width: "90px" } }), el = h("div", { class: "whens" });
   const dp = datePicker(date, (v) => { date = v || date; }, { label: "Tanggal" });
-  const paint = () => el.replaceChildren(h("div", { class: "pills" }, list.map((s, i) => pill(chipWhen(slotDate(s)), sel === i, () => { sel = i; paint(); })), pill("Pilih waktu", sel === "own", () => { sel = "own"; paint(); })),
+  const paint = () => swapKids(el, h("div", { class: "pills" }, list.map((s, i) => pill(chipWhen(slotDate(s)), sel === i, () => { sel = i; paint(); })), pill("Pilih waktu", sel === "own", () => { sel = "own"; paint(); })),
     ...(sel === "own" ? [h("div", { class: "row" }, h("div", { class: "grow" }, dp), time)] : []));
   paint();
   return { el, setLen: (l) => { list = slots(l); if (sel !== "own" && sel >= list.length) sel = list.length ? 0 : "own"; paint(); },
@@ -160,7 +160,7 @@ const loopMode = () => UI.tmode || (UI.project && plansOf(UI.project).length ? "
 const setLoopMode = (m) => { UI.tmode = m; localStorage.setItem("tmode", m); };
 function looseRow(t) {
   const nb = nextBlock(t.id), wait = Stale.isWaiting(t);
-  return h("div", { class: "lrow", onclick: () => { UI.open = t.id; render(true); } }, circle(t),
+  return h("div", { class: "lrow", tabindex: "0", onclick: () => { UI.open = t.id; render(true); } }, circle(t),
     h("span", { class: "grow lrow-t" }, t.title), unsentTag(t.id),
     h("span", { class: "muted lrow-d" }, wait ? `Menunggu, tagih ${fmtDate(t.chase)}` : nb ? fmtWhen(bStart(nb)) : t.due ? `Deadline ${fmtDate(t.due)}` : "Belum dijadwalkan"),
     h("button", { class: "btn", onclick: (e) => { e.stopPropagation(); markDone(t); } }, "Selesai"));
@@ -316,7 +316,7 @@ function nextModal(p, title = "Berikutnya apa?") {
   const w = whenPicker(lenOf(list[0])), text = h("input", { class: "input tall", id: "next-new", placeholder: list.length ? "Atau tulis langkah lain" : "Tulis satu langkah kecil", "aria-label": "Langkah baru",
     oninput: () => { const v = text.value.trim() || !list.length ? "new" : list[0].id; if (v !== sel) { sel = v; sync1(); } }, onkeydown: (e) => { if (e.key === "Enter") go(); } });
   const radios = h("div", { class: "opts" });
-  const sync1 = () => { radios.replaceChildren(...list.map((t) => { const m = S.milestones[t.milestone_id];
+  const sync1 = () => { swapKids(radios, ...list.map((t) => { const m = S.milestones[t.milestone_id];
     return h("label", { class: "opt" + (sel === t.id ? " on" : "") }, h("input", { type: "radio", name: "next", checked: sel === t.id, onchange: () => { sel = t.id; text.value = ""; sync1(); } }),
       h("div", {}, h("b", {}, t.title), h("div", { class: "muted" }, [m ? m.title : p.name, jam(lenOf(t))].join(", ")))); })); w.setLen(sel === "new" ? len0 : lenOf(S.tasks[sel])); };
   const go = () => {
@@ -347,7 +347,7 @@ function startWait(t) {
   UI.wait = { id: t.id, who: t.waiting_for || "", what: t.waiting_what || "", chase: on ? t.chase : def, def }; UI.focus = "wait-who"; render(true);
 }
 function waitForm(t) {
-  const w = UI.wait, tomorrow = Plan.addDays(today(), 1), inp = (id, k, ph) => h("input", { class: "input", id, value: w[k], placeholder: ph, oninput: (e) => { w[k] = e.target.value; }, onkeydown: (e) => { if (e.key === "Enter") go(); } });
+  const w = UI.wait, tomorrow = Plan.addDays(today(), 1), inp = (id, k, ph) => h("input", { class: "input", id, value: w[k], maxlength: k === "who" ? 200 : 1000, placeholder: ph, oninput: (e) => { w[k] = e.target.value; }, onkeydown: (e) => { if (e.key === "Enter") go(); } });
   const go = () => {
     const on = Stale.isWaiting(t); UI.wait = null;
     write(patchTask(t, { ...(t.status === "done" ? { status: "todo" } : {}), waiting_for: w.who.trim() || null, waiting_what: w.what.trim() || null, waiting_since: on ? t.waiting_since : today(), chase: w.chase, chase_count: on ? t.chase_count || 0 : 0 }));
@@ -479,14 +479,14 @@ function msModal(p, m0, focus) {
 }
 /** Pilihan Loop sebagai pil. get() → id terpilih. */
 function loopPills(cur, onNew) {
-  const el = h("div", { class: "pills", role: "group", "aria-label": "Masuk Loop" }), paint = () => el.replaceChildren(...projects().map((l) => pill(l.name, cur === l.id, () => { cur = l.id; paint(); })), pill("+ Loop baru", false, () => onNew((id) => { cur = id; paint(); }), { class: "pill dash" }));
+  const el = h("div", { class: "pills", role: "group", "aria-label": "Masuk Loop" }), paint = () => swapKids(el, ...projects().map((l) => pill(l.name, cur === l.id, () => { cur = l.id; paint(); })), pill("+ Loop baru", false, () => onNew((id) => { cur = id; paint(); }), { class: "pill dash" }));
   paint(); return { el, get: () => cur };
 }
 const loopThen = (sheetEl) => (set) => { projectModal(null, (id) => { set(id); UI.modalEl = sheetEl(); render(true); }); };
 function newPlanModal(loopId) {
   if (!planOk()) return;
   let target = null; const rows = [], list = h("div", { class: "np-ms" });
-  const name = h("input", { class: "input", id: "np-name", placeholder: "Mis. Lab TPS" }), first = h("input", { class: "input", id: "np-first", placeholder: "Mis. Tes baca tag di rak" });
+  const name = h("input", { class: "input", id: "np-name", maxlength: 200, placeholder: "Mis. Lab TPS" }), first = h("input", { class: "input", id: "np-first", placeholder: "Mis. Tes baca tag di rak" });
   const loops = loopPills(loopId || (projects().length === 1 ? projects()[0].id : null), loopThen(() => m.el));
   const dates = () => { // tanggal dibagi rata untuk baris yang terisi; yang diubah sendiri tidak disentuh
     const used = rows.filter((r) => r.title.value.trim()), sp = target ? Plan.spread(today(), target, used.length) : [];
@@ -500,7 +500,7 @@ function newPlanModal(loopId) {
     const id = Store.newId("pcp"), ms = rows.filter((r) => r.title.value.trim()).map((r, i) => ({ id: Store.newId("pcm"), title: r.title.value.trim(), target: r.target, position: i + 1 }));
     const ops = [W("POST", "/v1/plans", { id, loop_id: loop, name: n, target, position: Date.now() / 1000, milestones: ms }, n)], step = first.value.trim();
     if (step) { const s = slots(60, 1)[0], t = newTask(step, { kind: "work", project_id: loop, plan_id: id, milestone_id: ms[0] ? ms[0].id : null }); ops.push(t, s ? newBlock(t.b.id, slotDate(s), 60) : null); }
-    m.close(); const hnd = write(ops); openPlan(id); if (step) undoToast(`Project dibuat. Langkah pertama ${whenLow(bStart(blocksOf(ops[1].b.id)[0]))}`, hnd);
+    m.close(); const hnd = write(ops); openPlan(id); const b = step && blocksOf(ops[1].b.id)[0]; if (step) undoToast(b ? `Project dibuat. Langkah pertama ${whenLow(bStart(b))}` : "Project dibuat. Langkah pertama belum dapat jam kosong", hnd);
   };
   name.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
   const m = sheet("Project baru", 540, () => [h("div", { class: "np-top" }, field("Nama", name), h("div", { class: "field" }, h("span", {}, "Target, boleh kosong"), datePicker(target, (v) => { target = v; dates(); }, { clear: true, placeholder: "Tanpa target", label: "Target" }))),
@@ -510,7 +510,7 @@ function newPlanModal(loopId) {
 }
 function planModal(p) {
   let target = p.target, paused = p.paused_until;
-  const name = h("input", { class: "input", id: "pl-name", value: p.name }), loops = loopPills(p.loop_id, loopThen(() => m.el));
+  const name = h("input", { class: "input", id: "pl-name", maxlength: 200, value: p.name }), loops = loopPills(p.loop_id, loopThen(() => m.el));
   const go = () => { const n = name.value.trim(), ch = {}; if (!n) { toast("Isi nama project."); return; } if (n !== p.name) ch.name = n; if (target !== p.target) ch.target = target; if (paused !== p.paused_until) ch.paused_until = paused; if (loops.get() !== p.loop_id) ch.loop_id = loops.get();
     m.close(); if (Object.keys(ch).length) write(W("PATCH", "/v1/plans/" + p.id, ch, n)); render(true); };
   const n = planTasks(p.id).length;
@@ -552,7 +552,7 @@ function linkPanel(p) {
     h("button", { class: "btn", onclick: () => linkModal(p) }, "Tambah link")];
 }
 function linkModal(p) {
-  const url = h("input", { class: "input", id: "ln-url", placeholder: "https://… atau C:\\Folder" }), body = h("input", { class: "input", placeholder: "Mis. Repo Digital TPS" });
+  const url = h("input", { class: "input", id: "ln-url", maxlength: 2000, placeholder: "https://… atau C:\\Folder" }), body = h("input", { class: "input", placeholder: "Mis. Repo Digital TPS" });
   const go = () => { const u = url.value.trim(); if (!webUrl(u) && !FOLDER.test(u)) { toast("Isi alamat https:// atau folder, mis. D:\\Lab TPS"); return; } m.close(); write(W("POST", `/v1/plans/${p.id}/notes`, { id: Store.newId("pcn"), body: body.value.trim(), kind: "link", url: u }, body.value.trim() || u)); render(true); };
   const m = sheet("Tambah link", 440, () => [field("Alamat", url), field("Nama, boleh kosong", body), h("div", { class: "row end" }, h("button", { class: "btn", onclick: () => m.close() }, "Batal"), h("button", { class: "btn primary", onclick: go }, "Simpan"))]);
   for (const e of [url, body]) e.addEventListener("keydown", (ev) => { if (ev.key === "Enter") go(); });
@@ -561,9 +561,9 @@ function linkModal(p) {
 const delNote = (n) => { write(W("DELETE", "/v1/notes/" + n.id, undefined, n.body || n.url), n.kind === "link" ? "Link dihapus" : n.kind === "decision" ? "Keputusan dihapus" : "Catatan dihapus"); render(true); };
 function notesTab(p) {
   const d = UI.draft && UI.draft.plan === p.id ? UI.draft : (UI.draft = { plan: p.id, body: "", reason: "", dec: false, edit: null, old: null });
-  const act1 = d.edit && S.notes[d.edit], old = d.old && S.notes[d.old], text = h("textarea", { class: "input tall note-in", id: "note-in", rows: "1", "aria-label": "Catatan baru", placeholder: "Tulis catatan atau tempel link", oninput: (e) => { d.body = e.target.value; grow(e.target); }, onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); go(); } } }, d.body);
+  const act1 = d.edit && S.notes[d.edit], old = d.old && S.notes[d.old], text = h("textarea", { class: "input tall note-in", id: "note-in", rows: "1", maxlength: null, "aria-label": "Catatan baru", placeholder: "Tulis catatan atau tempel link", oninput: (e) => { d.body = e.target.value; grow(e.target); }, onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); go(); } } }, d.body);
   const go = () => {
-    const body = d.body.trim(), reason = d.dec ? d.reason.trim() : ""; if (!body) { toast("Tulis dulu catatannya."); return; }
+    const body = d.body.trim(), reason = d.dec ? d.reason.trim() : ""; if (!body) { toast("Tulis dulu catatannya."); return; } if (body.length > 10_000) { toast("Catatan terlalu panjang, maksimal 10.000 karakter. Bagi jadi dua."); return; }
     const kind = d.dec ? "decision" : "note", link = !d.dec && !act1 && findLink(body), id = Store.newId("pcn");
     UI.draft = null; UI.focus = "note-in";
     if (act1) write(W("PATCH", "/v1/notes/" + act1.id, { body, kind, reason }, body));
@@ -574,7 +574,7 @@ function notesTab(p) {
   const list = planNotes(p.id).filter((n) => n.kind !== "link" && (UI.onlyDec ? n.kind === "decision" : true));
   const start = (o) => { UI.draft = { plan: p.id, body: "", reason: "", dec: false, edit: null, old: null, ...o }; UI.focus = "note-in"; render(true); };
   return [h("section", { class: "note-box" }, old || act1 ? h("div", { class: "row small muted" }, h("span", { class: "grow ellip" }, old ? `Mengganti: ${old.body}` : "Mengubah catatan"), h("button", { class: "linkbtn", onclick: () => start({}) }, "Batal")) : null, text,
-    d.dec ? h("input", { class: "input", value: d.reason, placeholder: "Alasannya, boleh kosong", "aria-label": "Alasan keputusan", oninput: (e) => { d.reason = e.target.value; }, onkeydown: (e) => { if (e.key === "Enter") go(); } }) : null,
+    d.dec ? h("input", { class: "input", value: d.reason, placeholder: "Alasannya, boleh kosong", maxlength: 10_000, "aria-label": "Alasan keputusan", oninput: (e) => { d.reason = e.target.value; }, onkeydown: (e) => { if (e.key === "Enter") go(); } }) : null,
     h("div", { class: "row" }, h("label", { class: "row dec grow" }, h("input", { type: "checkbox", checked: d.dec, disabled: !!old, onchange: (e) => { d.dec = e.target.checked; render(true); } }), "Ini keputusan"), h("button", { class: "btn primary", onclick: go }, "Simpan"))),
   h("div", { class: "pills" }, pill("Semua", !UI.onlyDec, () => { UI.onlyDec = false; render(true); }), pill("Keputusan", !!UI.onlyDec, () => { UI.onlyDec = true; render(true); })),
   list.map((n) => { const nw = n.superseded_by && S.notes[n.superseded_by], dec = n.kind === "decision";
@@ -611,7 +611,7 @@ function todayView() {
   const soon = items.filter((b) => bEnd(b) > now && !(S.tasks[b.task_id] || {}).done_at), rings = soon.filter((b) => b.ring);
   const foot = chases.length ? "Pesan bisa diedit sebelum disalin. Timeloo tidak mengirimnya sendiri." : UI.net ? "Alarm tetap berbunyi walau tanpa internet." : rings.length && rings.every((b) => b.ring_lead_min === 10) ? "Berdering 10 menit sebelum mulai, di HP dan PC." : null;
   const dueToday = open.filter((t) => t.due === day), late = open.filter((t) => t.due < day);
-  const sec = (title, l) => (l.length ? h("section", { class: "lsec" }, h("div", { class: "lsec-h" }, h("h2", {}, title)), h("div", { class: "lcard" }, l.map((t) => h("div", { class: "lrow", onclick: () => { UI.open = t.id; render(true); } }, circle(t), h("span", { class: "grow lrow-t" }, t.title), unsentTag(t.id), h("span", { class: "lrow-d " + (t.due < day ? "red" : "muted") }, fmtDate(t.due)))))) : null);
+  const sec = (title, l) => (l.length ? h("section", { class: "lsec" }, h("div", { class: "lsec-h" }, h("h2", {}, title)), h("div", { class: "lcard" }, l.map((t) => h("div", { class: "lrow", tabindex: "0", onclick: () => { UI.open = t.id; render(true); } }, circle(t), h("span", { class: "grow lrow-t" }, t.title), unsentTag(t.id), h("span", { class: "lrow-d " + (t.due < day ? "red" : "muted") }, fmtDate(t.due)))))) : null);
   return h("div", { class: "today" }, h("div", { class: "head" }, h("h1", {}, `${HARI_L[now.getDay()]}, ${now.getDate()} ${BULAN_L[now.getMonth()]}`)), cards,
     items.length && !chases.length && !stale.length ? h("div", { class: "muted tl-sum" }, `${COUNT[items.length] || items.length} sesi hari ini.`) : null,
     h("div", { class: "tl" }, rows.length ? rows : h("div", { class: "empty" }, "Belum ada jadwal hari ini. Buka Calendar dan tarik task ke jam kosong.")),
