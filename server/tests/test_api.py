@@ -83,7 +83,8 @@ def test_method_override_for_android(c):
 def test_client_ids_and_logout(c):
     pid = "11111111-2222-3333-4444-555555555555"
     assert c.post("/v1/projects", json={"id": pid, "name": "Lab"}).json()["id"] == pid
-    assert c.post("/v1/projects", json={"id": pid, "name": "Lab"}).status_code == 409
+    r = c.post("/v1/projects", json={"id": pid, "name": "Lain"})  # kiriman ulang: baris yang ada, bukan 409
+    assert r.status_code == 200 and r.json()["name"] == "Lab"
     assert c.post("/v1/auth/logout").status_code == 204
     assert c.get("/v1/me").status_code == 401
 
@@ -207,4 +208,5 @@ def test_delete_project_keep_or_delete_tasks(c):
         assert row["deleted"] == blk["deleted"] == (mode == "delete")
         if mode == "keep":
             assert row["project_id"] is None
-    assert c.delete(f"/v1/projects/{p}").status_code == 404
+    assert c.delete(f"/v1/projects/{p}").status_code == 204  # sudah terhapus: aman diulang
+    assert c.delete("/v1/projects/tidak-ada").status_code == 404
