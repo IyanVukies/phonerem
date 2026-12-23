@@ -554,7 +554,7 @@ function taskPanel(t) {
     waiting ? waitInfo(t) : null,
     h("div", { class: "field" }, h("span", {}, "Jenis"), kindSeg(t.kind, (k) => patch({ kind: k }))),
     Stale.isWork(t) || (UI.pomo.active && UI.pomo.task_id === t.id) ? pomoTaskRow(t) : null,
-    (() => { const x = staleList().find((y) => y.task.id === t.id); return x ? staleCard(x) : null; })(),
+    (() => { const x = staleList().find((y) => y.task.id === t.id); return x ? staleCard(x, docked() ? "btn" : "btn primary") : null; })(),
     h("div", { class: "grid2" },
       h("div", { class: "field" }, h("span", {}, "Loop"), dropdown(projOptions(t.project_id), t.project_id || "", (v) => patch({ project_id: v || null, plan_id: null, milestone_id: null }), "Loop")),
       planField(t, patch),
@@ -602,7 +602,7 @@ function taskPanel(t) {
       h("div", { class: "row", style: { alignItems: "flex-end" } },
         h("label", { class: "field grow" }, h("span", {}, upcoming.length ? "Tambah sesi" : "Tanggal"), dateIn),
         h("label", { class: "field", style: { width: "96px" } }, h("span", {}, "Jam · hh:mm"), timeIn),
-        h("button", { class: upcoming.length || docked() || waiting ? "btn" : "btn primary", onclick: schedule }, upcoming.length ? "+ Sesi" : "Jadwalkan"))),
+        h("button", { class: upcoming.length || docked() || waiting || Stale.isWork(t) || staleList().some((y) => y.task.id === t.id) ? "btn" : "btn primary", onclick: schedule }, upcoming.length ? "+ Sesi" : "Jadwalkan"))),
 
     field("Catatan", h("textarea", { class: "input", value: t.notes || "", onchange: (e) => patch({ notes: e.target.value }) })),
     h("div", { class: "row", style: { justifyContent: "space-between" } },
@@ -1043,7 +1043,7 @@ function focusRow() {
   if (!p.active) {
     return activityRow({ key: "focus", iconName: "timer", tint: ["#F6E3D9", "#A34A2B"], name: "FOCUS",
       primary: `${pad(c.focus_min)}:00`, support: list.length ? `Siap fokus · ${list.length} 🍅 hari ini` : "Siap fokus",
-      pct: 0, actions: [h("button", { class: "btn primary", onclick: () => pomoStart(null) }, `Mulai ${c.focus_min} mnt`)] });
+      pct: 0, actions: [h("button", { class: "btn", onclick: () => pomoStart(null) }, `Mulai ${c.focus_min} mnt`)] });
   }
   const paused = !!p.paused_left_ms, cur = p.phase === "focus" ? p.done + 1 : p.done;
   const what = p.phase === "focus" ? (t ? t.title : p.title || "Fokus umum") : POMO_LABEL[p.phase];

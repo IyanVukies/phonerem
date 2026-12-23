@@ -34,7 +34,7 @@ const Stale = {
     return Object.values(S.tasks || {}).filter((t) => Stale.isWaiting(t) && t.chase <= today && !(m["chase:" + t.id] > nowMs) && !((S.projects || {})[t.project_id] || {}).archived)
       .sort((a, b) => (a.chase < b.chase ? -1 : 1));
   },
-  chaseTitle: (t) => `${t.waiting_what || t.title} sudah ada?`,
+  chaseTitle(t) { const s = t.waiting_what || t.title; return `${s[0].toUpperCase()}${s.slice(1)} sudah ada?`; },
   /** Yang perlu ditanyakan sekarang oleh Toki/widget (yang ditunda dilewati). */
   ask(S, nowMs) {
     const m = Stale._later();

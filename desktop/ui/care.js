@@ -58,7 +58,7 @@ function trashView() {
       items.map((x) => row(TRASH_ICON[x.kind] || "doc", x.title, x.detail, ago(x.deleted_at), call(`/v1/trash/${encodeURIComponent(x.batch)}/restore`))))
       : T0.items ? h("div", { class: "empty-card" }, h("b", {}, "Kosong"), h("span", { class: "muted" }, "Yang dihapus dalam 30 hari terakhir muncul di sini.")) : T0.err ? null : h("div", { class: "muted" }, "Memuat…"),
     conf.length ? h("section", { class: "lsec" }, h("div", { class: "lsec-h" }, h("h2", {}, "Versi lain"), h("span", { class: "muted" }, "Diubah di dua perangkat, yang terakhir dipakai")),
-      h("div", { class: "lcard" }, conf.map((c) => row("doc", c.title, `Versi ${c.device || "perangkat lain"}: ${Object.entries(c.fields).filter(([k]) => FIELD[k]).map(([k, v]) => `${FIELD[k]} ${showVal(k, v)}`).join(", ")}`, ago(c.created_at), call(`/v1/conflicts/${encodeURIComponent(c.id)}/restore`))))) : null);
+      h("div", { class: "lcard" }, conf.map((c) => row("doc", c.title, `Versi ${c.device || "perangkat lain"}: ${Object.entries(c.fields).filter(([k]) => FIELD[k]).map(([k, v]) => `${FIELD[k]} ${showVal(k, v)}, sekarang ${showVal(k, (c.current || {})[k])}`).join("; ")}`, ago(c.created_at), call(`/v1/conflicts/${encodeURIComponent(c.id)}/restore`))))) : null);
 }
 
 /* ------------------------------------------------------------------ Settings: Cicil, Data dan cadangan */

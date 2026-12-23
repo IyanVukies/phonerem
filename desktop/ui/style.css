@@ -153,11 +153,12 @@ textarea.input { height: 90px; padding: 8px 10px; resize: vertical; }
 
 /* ---------- jadwal basi: "sudah?" ---------- */
 .stales { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
-.stale { display: flex; align-items: center; gap: 8px; background: var(--accent-soft); border-radius: 12px; padding: 12px 14px; cursor: pointer; }
+.stale { display: flex; align-items: center; gap: 8px; background: var(--accent-soft); border-radius: 16px; padding: 13px 20px; cursor: pointer; }
+.stales .stale b { font-size: 16px; font-weight: 600; } .drawer .stale, .side-panel .stale { padding: 12px 14px; border-radius: 12px; }
 .stale .grow { min-width: 0; flex: 1; }
 .stale .btn { white-space: nowrap; }
-.drawer .stale { flex-wrap: wrap; cursor: default; }
-.drawer .stale .grow { flex: 1 1 100%; }
+.drawer .stale, .side-panel .stale { flex-wrap: wrap; cursor: default; }
+.drawer .stale .grow, .side-panel .stale .grow { flex: 1 1 100%; }
 
 /* ---------- modal kecil & toast ---------- */
 .modal-more { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
@@ -481,6 +482,7 @@ textarea.input { height: 90px; padding: 8px 10px; resize: vertical; }
   .side { width: 200px; } .main, .plan-main { padding-left: 22px; padding-right: 22px; } .net { margin-left: 22px; margin-right: 22px; }
   .plan-main .head h1 { font-size: 27px; } .plan-main .tabs button { padding: 6px 11px; }
   .side-panel { width: 290px; padding-left: 18px; padding-right: 18px; } .ms-prog { flex-basis: 130px; } .cal-wrap { gap: 10px; } .pool { width: 180px; } .col { min-width: 0; }
+  .daily-rows { padding-left: 22px; padding-right: 22px; } .dl-panel { width: 300px; padding-left: 18px; padding-right: 18px; } .daily:has(.dl-panel) .act-bar, .daily:has(.dl-panel) .act-bar-sp { display: none; } .act-row { gap: 12px; } .act-primary { white-space: nowrap; }
   .sum-wrap { flex-direction: column; } .sum-left { width: 100%; } .sum-wrap > .grow { width: 100%; } .stats { flex-wrap: wrap; } .stat { min-width: 120px; }
 }
 textarea.input.note-in { height: 44px; min-height: 44px; padding: 11px 14px; resize: none; }
