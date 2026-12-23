@@ -103,6 +103,8 @@ abstract class Screen : Activity() {
         drawn = sign(); focusStats = Cloud.focusStats(this)
         unsent = if (Cloud.pending(this) > 0 && (!Cloud.online(this) || Cloud.lastError != null || Cloud.unsentNew(this))) Cloud.unsent(this) else emptySet()
     }
+    /** Kolom isian tidak boleh fokus sendiri saat layar dibuka: dikira sedang mengetik, lalu layar berhenti menyegarkan. */
+    fun noAutoFocus(v: ViewGroup) { v.isFocusableInTouchMode = true; v.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS }
     /** Jangan menggambar ulang layar saat pengguna sedang mengetik. */
     fun typing() = (currentFocus as? EditText)?.text?.isNotEmpty() == true
 

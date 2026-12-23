@@ -66,6 +66,7 @@ class HomeActivity : Screen() {
 
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(C.BG) }
         Ui.applyInsets(root, Ui.dp(this, 16))
+        noAutoFocus(root)
 
         // Header: logo + judul + tombol
         root.addView(LinearLayout(this).apply {

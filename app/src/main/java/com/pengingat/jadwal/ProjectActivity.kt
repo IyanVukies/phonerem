@@ -37,7 +37,7 @@ class ProjectActivity : Screen() {
         notes = savedInstanceState?.getBoolean("notes") ?: false
         content = column().apply { setPadding(0, 0, 0, dp(80)) }
         scroll = ScrollView(this).apply { addView(content); setBackgroundColor(C.BG) }
-        Ui.applyInsets(scroll, dp(16))
+        Ui.applyInsets(scroll, dp(16)); noAutoFocus(scroll)
         setContentView(scroll)
     }
     override fun onSaveInstanceState(o: Bundle) { super.onSaveInstanceState(o); o.putBoolean("notes", notes) }
