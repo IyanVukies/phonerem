@@ -212,7 +212,7 @@ def test_mcp_project_flow(m):
     assert tool("ubah_project", project="Lab TPS 2", jeda_sampai="")["status"] != "jeda"
     assert tool("ubah_project", project="Lab TPS 2", loop="Kuliah")["loop"] == "Kuliah"
     tool("ubah_project", project="Lab TPS 2", selesai=True)
-    assert rest("GET", "plans")[0]["done_at"] and err("ubah_project", project="Lab TPS 2")
+    assert rest("GET", "sync")["plans"][0]["done_at"] and err("ubah_project", project="Lab TPS 2")
 
 
 def test_mcp_waiting(m):
