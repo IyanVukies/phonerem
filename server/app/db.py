@@ -12,6 +12,8 @@ DB_PATH = os.environ.get("PHONEREM_DB", os.path.join(os.path.dirname(__file__), 
 
 _lock = threading.Lock()
 
+SYNC_TABLES = ("projects", "plans", "milestones", "tasks", "notes", "subtasks", "blocks", "focus", "hydration", "sleep", "prefs")
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS users (
@@ -71,6 +73,41 @@ CREATE INDEX IF NOT EXISTS idx_tasks_rev ON tasks(rev);
 CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
 CREATE INDEX IF NOT EXISTS idx_blocks_rev ON blocks(rev);
 CREATE INDEX IF NOT EXISTS idx_blocks_time ON blocks(start_ts, end_ts);
+-- Project di layar = `plans` (server 0.9); tabel `projects` di layar bernama Loop. Lihat docs/manage-project.md
+CREATE TABLE IF NOT EXISTS plans (
+  id TEXT PRIMARY KEY, loop_id TEXT, name TEXT NOT NULL, target TEXT, position REAL NOT NULL DEFAULT 0,
+  paused_until TEXT, done_at INTEGER,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, rev INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS milestones (
+  id TEXT PRIMARY KEY, plan_id TEXT NOT NULL, title TEXT NOT NULL, target TEXT, estimate_min INTEGER,
+  position REAL NOT NULL DEFAULT 0, done_at INTEGER,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, rev INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS notes (
+  id TEXT PRIMARY KEY, plan_id TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'note',
+  reason TEXT NOT NULL DEFAULT '', url TEXT, superseded_by TEXT,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, rev INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_plans_rev ON plans(rev);
+CREATE INDEX IF NOT EXISTS idx_milestones_rev ON milestones(rev);
+CREATE INDEX IF NOT EXISTS idx_milestones_plan ON milestones(plan_id);
+CREATE INDEX IF NOT EXISTS idx_notes_rev ON notes(rev);
+CREATE INDEX IF NOT EXISTS idx_notes_plan ON notes(plan_id);
+-- tautan yang diputus saat menghapus, supaya bisa disambung lagi saat dipulihkan
+CREATE TABLE IF NOT EXISTS trash_links (
+  batch TEXT NOT NULL, tbl TEXT NOT NULL, row_id TEXT NOT NULL, col TEXT NOT NULL, target TEXT NOT NULL,
+  created_at INTEGER NOT NULL, PRIMARY KEY (batch, tbl, row_id, col)
+);
+-- siapa terakhir mengubah tiap kolom, untuk mendeteksi dua perangkat mengubah hal yang sama
+CREATE TABLE IF NOT EXISTS changes (
+  tbl TEXT NOT NULL, row_id TEXT NOT NULL, col TEXT NOT NULL, rev INTEGER NOT NULL, who TEXT NOT NULL, device TEXT NOT NULL,
+  PRIMARY KEY (tbl, row_id, col)
+);
+CREATE TABLE IF NOT EXISTS conflicts (
+  id TEXT PRIMARY KEY, tbl TEXT NOT NULL, row_id TEXT NOT NULL, title TEXT NOT NULL, device TEXT NOT NULL,
+  fields TEXT NOT NULL, created_at INTEGER NOT NULL, restored_at INTEGER
+);
 -- OAuth untuk konektor MCP (Claude)
 CREATE TABLE IF NOT EXISTS oauth_clients (client_id TEXT PRIMARY KEY, info TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS oauth_pending (id TEXT PRIMARY KEY, client_id TEXT NOT NULL, params TEXT NOT NULL, expires_at REAL NOT NULL);
@@ -122,6 +159,15 @@ def _migrate(con: sqlite3.Connection) -> None:
         con.execute("ALTER TABLE tasks ADD COLUMN complexity INTEGER")
     if "kind" not in cols:  # reminder = acara/pengingat, work = kerja (alarmnya punya tombol fokus)
         con.execute("ALTER TABLE tasks ADD COLUMN kind TEXT NOT NULL DEFAULT 'reminder'")
+    for col, typ in (("plan_id", "TEXT"), ("milestone_id", "TEXT"), ("waiting_for", "TEXT"), ("waiting_what", "TEXT"),
+                     ("waiting_since", "TEXT"), ("chase", "TEXT"), ("chase_count", "INTEGER NOT NULL DEFAULT 0")):
+        if col not in cols:
+            con.execute(f"ALTER TABLE tasks ADD COLUMN {col} {typ}")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_tasks_plan ON tasks(plan_id)")
+    for table in SYNC_TABLES:  # semua baris yang terhapus dalam satu operasi punya del_batch yang sama
+        if "del_batch" not in {r[1] for r in con.execute(f"PRAGMA table_info({table})")}:
+            con.execute(f"ALTER TABLE {table} ADD COLUMN del_batch TEXT")
+        con.execute(f"CREATE INDEX IF NOT EXISTS idx_{table}_batch ON {table}(del_batch) WHERE del_batch IS NOT NULL")
 
 
 def reset_for_tests(path: str) -> None:
@@ -144,6 +190,14 @@ def tx():
         except Exception:
             con.execute("ROLLBACK")
             raise
+
+
+@contextmanager
+def read():
+    """Baca beberapa tabel sekaligus tanpa melihat transaksi tulis yang baru setengah jalan (koneksinya sama)."""
+    con = get_con()
+    with _lock:
+        yield con
 
 
 def next_rev(con: sqlite3.Connection) -> int:
