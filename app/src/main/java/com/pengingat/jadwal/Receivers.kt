@@ -34,8 +34,12 @@ class SyncJobService : JobService() {
         try { Scheduler.reschedule(this) } catch (_: Exception) { }
         if (params.jobId == Scheduler.JOB_CONTENT) Scheduler.scheduleContentJob(this)
         if (params.jobId == Scheduler.JOB_PERIODIC && Cloud.loggedIn(this)) {
-            // Ambil task & blok terbaru dari server (jaringan tidak boleh di main thread).
-            Cloud.async({ Cloud.sync(this) }) { jobFinished(params, false) }
+            // Kirim yang belum terkirim, ambil yang terbaru, sekalian periksa cadangan server.
+            Cloud.push(this) { err -> if (err == null) try { Guard.checkBackup(this) } catch (_: Exception) { }; jobFinished(params, false) }
+            return true
+        }
+        if (params.jobId == Scheduler.JOB_FLUSH && Cloud.loggedIn(this)) {
+            Cloud.push(this) { jobFinished(params, false) }
             return true
         }
         return false

@@ -76,7 +76,7 @@ object Ui {
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             val bg = GradientDrawable().apply { cornerRadius = dp(ctx, 12).toFloat() }
             when (style) {
-                Style.PRIMARY -> { bg.setColor(C.ORANGE); setTextColor(Color.WHITE) }
+                Style.PRIMARY -> { bg.setColor(C.ORANGE); setTextColor(C.DARK_BG) }
                 Style.OUTLINE -> {
                     bg.setColor(if (dark) C.DARK_CARD else C.CARD)
                     bg.setStroke(dp(ctx, 1), C.ORANGE)
@@ -153,14 +153,15 @@ object Ui {
 
     /** Android 15+ memaksa tampilan edge-to-edge: beri padding sesuai status/nav bar. */
     @Suppress("DEPRECATION")
-    fun applyInsets(view: View, basePad: Int) {
+    fun applyInsets(view: View, basePad: Int, top: Boolean = true) {
+        view.setPadding(basePad, basePad, basePad, basePad)
         view.setOnApplyWindowInsetsListener { v, insets ->
             if (Build.VERSION.SDK_INT >= 30) {
                 val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
-                v.setPadding(basePad + b.left, basePad + b.top, basePad + b.right, basePad + b.bottom)
+                v.setPadding(basePad + b.left, basePad + if (top) b.top else 0, basePad + b.right, basePad + b.bottom)
             } else {
                 v.setPadding(
-                    basePad + insets.systemWindowInsetLeft, basePad + insets.systemWindowInsetTop,
+                    basePad + insets.systemWindowInsetLeft, basePad + if (top) insets.systemWindowInsetTop else 0,
                     basePad + insets.systemWindowInsetRight, basePad + insets.systemWindowInsetBottom,
                 )
             }

@@ -91,7 +91,7 @@ def test_full_flow_tools_and_refresh(c):
     _rpc(c, at, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "tes", "version": "1"}})
     names = {x["name"] for x in _rpc(c, at, "tools/list")["result"]["tools"]}
     assert {"hari_ini", "daftar_task", "buat_task", "ubah_task", "jadwalkan", "geser_jadwal", "analisis_prioritas", "rekap_minggu",
-            "daftar_loop", "daftar_project", "detail_project", "tinjau_project", "buat_project", "tambah_milestone", "ubah_milestone",
+            "daftar_loop", "daftar_project", "detail_project", "tinjau_project", "buat_project", "ubah_project", "tambah_milestone", "ubah_milestone",
             "catat_project", "tandai_menunggu", "selesai_menunggu", "usul_cicil", "pasang_cicil"} <= names
     assert not any("hapus" in n or "delete" in n for n in names)
 
@@ -206,6 +206,13 @@ def test_mcp_project_flow(m):
     assert ms["jam"]["estimasi"] == 1.5 and ms["target"] is None
     assert tool("ubah_milestone", milestone_id=ms["id"], target=_in(70), selesai=True)["selesai"] is True
     assert tool("detail_project", project="Lab TPS")["milestone_selesai"] == "1/4"
+
+    u = tool("ubah_project", project="Lab TPS", nama="Lab TPS 2", target=_in(90), jeda_sampai=_in(10))
+    assert (u["nama"], u["sisa_hari"], u["status"]) == ("Lab TPS 2", 90, "jeda")
+    assert tool("ubah_project", project="Lab TPS 2", jeda_sampai="")["status"] != "jeda"
+    assert tool("ubah_project", project="Lab TPS 2", loop="Kuliah")["loop"] == "Kuliah"
+    tool("ubah_project", project="Lab TPS 2", selesai=True)
+    assert rest("GET", "plans")[0]["done_at"] and err("ubah_project", project="Lab TPS 2")
 
 
 def test_mcp_waiting(m):

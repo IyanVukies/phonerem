@@ -238,7 +238,8 @@ class PlanPatch(BaseModel):
 
 def _safe_url(v: str | None) -> str | None:
     """Link boleh alamat web atau folder di laptop, tapi bukan yang bisa menjalankan kode saat diklik."""
-    if v and "".join(v.split()).lower().startswith(("javascript:", "data:", "vbscript:")):
+    # browser membuang spasi dan karakter kontrol di alamat, jadi di sini juga dibuang sebelum diperiksa
+    if v and "".join(ch for ch in v if ch > " ").lower().startswith(("javascript:", "data:", "vbscript:")):
         raise ValueError("jenis link ini tidak didukung")
     return v or None
 

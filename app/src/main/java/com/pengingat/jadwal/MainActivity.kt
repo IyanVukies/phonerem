@@ -66,6 +66,7 @@ class MainActivity : Activity() {
             addView(Ui.appIcon(this@MainActivity, 52))
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 setPadding(Ui.dp(this@MainActivity, 12), 0, 0, 0)
                 addView(android.widget.ImageView(this@MainActivity).apply {
                     setImageResource(R.drawable.timeloo_wordmark); contentDescription = "Timeloo"; adjustViewBounds = true
@@ -91,11 +92,14 @@ class MainActivity : Activity() {
             addView(Ui.title(this@MainActivity, "Akun server"))
             addView(Ui.text(this@MainActivity, "${prefs.username} · ${prefs.serverUrl.removePrefix("https://")}", 14f, grey))
             addView(Ui.button(this@MainActivity, "Keluar dari server", Ui.Style.GHOST) {
-                Cloud.async({ Cloud.logout(this@MainActivity); Scheduler.reschedule(this@MainActivity) }) {
-                    runOnUiThread { toast("Sudah keluar"); recreate() }
-                }
+                val out = { Cloud.async({ Cloud.logout(applicationContext); Scheduler.reschedule(applicationContext) }) { runOnUiThread { toast("Sudah keluar"); recreate() } } }
+                val n = Cloud.pending(this@MainActivity)
+                if (n == 0) out() else android.app.AlertDialog.Builder(this@MainActivity, android.R.style.Theme_Material_Light_Dialog_Alert)
+                    .setMessage("$n perubahan belum terkirim. Kalau server tidak bisa dihubungi, perubahan itu hilang.")
+                    .setPositiveButton("Tetap keluar") { _, _ -> out() }.setNegativeButton("Batal", null).show()
             })
         })
+        if (Cloud.loggedIn(this)) root.addView(dataCard())
 
         // 1. Checklist izin
         statusBox = Ui.card(this)
@@ -150,6 +154,28 @@ class MainActivity : Activity() {
         }
 
         if (!CalendarRepo.hasPermission(this)) requestBasicPermissions()
+    }
+
+    /** Data dan cadangan: status cadangan server, pemantauan, tempat sampah. */
+    private fun dataCard() = Ui.card(this).apply {
+        addView(Ui.title(this@MainActivity, "Data dan cadangan"))
+        val last = Ui.text(this@MainActivity, "Memeriksa cadangan…", 14f, grey); addView(last)
+        val test = Ui.text(this@MainActivity, "", 14f, grey).apply { visibility = android.view.View.GONE }; addView(test)
+        val app = applicationContext; var s: org.json.JSONObject? = null
+        Cloud.async({ s = Cloud.request(app, "GET", "/v1/backup/status") as? org.json.JSONObject }) { err -> runOnUiThread {
+            val o = s
+            fun at(k: String) = if (o == null || o.isNull(k)) null else Scheduler.fmt("EEE d MMM HH.mm", (o.getDouble(k) * 1000).toLong())
+            last.text = when {
+                err != null || o == null -> if (err == "Not Found" || Cloud.api(app) in 1..8) "Server perlu di-update untuk melihat cadangan." else "Status cadangan belum bisa dibaca."
+                at("last_local") == null -> "Belum ada cadangan yang tercatat."
+                else -> "Cadangan terakhir: ${at("last_local")} di VPS, " + if (!o.optBoolean("offsite_configured")) "luar VPS belum disiapkan." else at("last_offsite")?.let { "$it di luar VPS." } ?: "belum pernah di luar VPS."
+            }
+            at("last_restore_test")?.let { test.visibility = android.view.View.VISIBLE; test.text = "Uji pulih berhasil terakhir: $it." }
+            if (o != null && !o.isNull("restore_ok") && !o.optBoolean("restore_ok")) { test.visibility = android.view.View.VISIBLE; test.setTextColor(C.BAD); test.text = listOf("Uji pulih terbaru gagal.", test.text).joinToString(" ").trim() }
+        } }
+        switch(this, "Kabari kalau server mati atau cadangan terlambat lebih dari 3 hari", Guard.enabled(this@MainActivity)).setOnCheckedChangeListener { _, on -> Guard.setEnabled(this@MainActivity, on) }
+        addView(Ui.text(this@MainActivity, Guard.ABOUT, 13f, grey))
+        addView(Ui.button(this@MainActivity, "Tempat sampah", Ui.Style.OUTLINE) { startActivity(Intent(this@MainActivity, TrashActivity::class.java)) })
     }
 
     override fun onResume() {
@@ -229,6 +255,7 @@ class MainActivity : Activity() {
         val t = Ui.text(this, (if (ok) "✓   " else "○   ") + label + if (ok) "" else "  ·  ketuk untuk atur", 15f,
             if (ok) C.OK else C.BAD, bold = !ok)
         t.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6))
+        if (!ok) { t.minHeight = Ui.dp(this, 48); t.gravity = android.view.Gravity.CENTER_VERTICAL }
         if (!ok) t.setOnClickListener {
             try { fix() } catch (e: Exception) { toast("Tidak bisa membuka pengaturan: ${e.message}") }
         }
