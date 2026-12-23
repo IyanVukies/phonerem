@@ -7,6 +7,7 @@ import os
 import re
 import sqlite3
 import sys
+import uuid
 import time
 from datetime import date, datetime
 from urllib.parse import quote
@@ -129,6 +130,8 @@ def bump_rev(restored: str, live: str) -> None:
             if {"rev", "deleted"} <= columns(con, t):
                 con.execute(f'UPDATE "{t}" SET rev = rev + ?', (base,))
         con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('rev', ?)", (str(base + mine),))
+        # epoch baru: klien membuang salinan lokalnya (sisa data setelah cadangan) dan mengambil ulang semuanya
+        con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('epoch', ?)", (uuid.uuid4().hex,))
     con.close()
 
 

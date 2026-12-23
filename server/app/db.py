@@ -146,6 +146,7 @@ def get_con() -> sqlite3.Connection:
         _con = connect()
         _con.executescript(SCHEMA)
         _con.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('rev', '0')")
+        _con.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('epoch', ?)", (new_id(),))
         _migrate(_con)
     return _con
 
@@ -203,6 +204,10 @@ def read():
 def next_rev(con: sqlite3.Connection) -> int:
     con.execute("UPDATE meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'rev'")
     return int(con.execute("SELECT value FROM meta WHERE key = 'rev'").fetchone()[0])
+
+
+def epoch(con: sqlite3.Connection) -> str:
+    return con.execute("SELECT value FROM meta WHERE key = 'epoch'").fetchone()[0]
 
 
 def current_rev() -> int:
