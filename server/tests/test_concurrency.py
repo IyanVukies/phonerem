@@ -43,3 +43,11 @@ def test_migrasi_gagal_tidak_dianggap_sehat(tmp_path, monkeypatch):
             db.current_rev()
     monkeypatch.setattr(db, "_migrate", asli)
     assert db.current_rev() == 0
+
+
+@pytest.mark.parametrize("url", ["\x01javascript:alert(1)", "java\tscript:alert(1)", " \x1fData:text/html,x"])
+def test_link_berbahaya_dengan_karakter_kontrol(url):
+    from app.main import NoteIn
+    with pytest.raises(ValueError):
+        NoteIn(url=url)
+    assert NoteIn(url="https://a.b/c d").url == "https://a.b/c d"
