@@ -168,7 +168,7 @@ abstract class TestKit {
         t("tag", "Tag stiker dari tim", "m2", 60, "waiting_for" to "Tim Lab TPS", "waiting_what" to "Tag stiker 20 lembar", "waiting_since" to day(-2), "chase" to day(5))
         s.block("b1", "baca", day(1), 1140, 120)
         s.edit("POST", "/v1/plans", j("id" to "prop", "loop_id" to "tesis", "name" to "Proposal tesis"))
-        s.db.put("plans", LocalDb.copy(s.db.get("plans", "prop")!!).put("created_at", System.currentTimeMillis() - 9 * 86400_000L - 60_000))
+        s.db.put("plans", LocalDb.copy(s.db.get("plans", "prop")!!).put("created_at", System.currentTimeMillis() - 16 * 86400_000L))
         s.edit("POST", "/v1/plans", j("id" to "fs", "loop_id" to "ong", "name" to "FS Kertosono–Boyolali"))
         s.edit("POST", "/v1/tasks", j("id" to "suplai", "title" to "Data suplai", "plan_id" to "fs", "estimate_min" to 60, "waiting_for" to "data suplai dari klien", "waiting_since" to day(-3), "chase" to day(5)))
         s.edit("POST", "/v1/tasks", j("id" to "rapat", "title" to "Siapkan bahan rapat bulanan TMMIN", "project_id" to "lab", "due" to day(16)))

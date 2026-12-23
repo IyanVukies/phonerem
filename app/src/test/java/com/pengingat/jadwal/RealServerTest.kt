@@ -18,6 +18,7 @@ class RealServerTest : TestKit() {
     private val skip = setOf("created_at", "updated_at", "rev", "done_at", "deleted", "del_batch", "position")
     private fun norm(v: Any?): String = when (v) { null, JSONObject.NULL -> "null"; is Number -> v.toDouble().toString(); else -> v.toString() }
     private fun view() = LocalDb.TABLES.associateWith { t -> Cloud.rows(ctx, t).associate { r -> r.getString("id") to r.keys().asSequence().filter { it !in skip }.associateWith { k -> if (k == "start" || k == "end") LocalDb.ts(r.getString(k)).toString() else norm(r.get(k)) } } }
+    private val done = mutableListOf<String>()
     private fun step(name: String, work: () -> Unit) {
         val url = Prefs(ctx).serverUrl; Prefs(ctx).serverUrl = "http://127.0.0.1:9"; work()
         val mine = view(); settle()
@@ -26,6 +27,7 @@ class RealServerTest : TestKit() {
         val srv = view()
         for (t in LocalDb.TABLES) {
             assertEquals("$name: id $t", srv.getValue(t).keys, mine.getValue(t).keys)
+            done += name
             for ((id, r) in srv.getValue(t)) for ((k, v) in r) assertEquals("$name: $t/$id.$k", v, mine.getValue(t).getValue(id)[k] ?: "null")
         }
     }
@@ -81,5 +83,6 @@ class RealServerTest : TestKit() {
         Thread { c = Cloud.request(ctx, "GET", "/v1/conflicts") as org.json.JSONArray; tr = Cloud.request(ctx, "GET", "/v1/trash") as org.json.JSONArray; st = Cloud.request(ctx, "GET", "/v1/backup/status") }.apply { start(); join() }
         assertEquals(1, c.length()); assertEquals("Judul PC", c.getJSONObject(0).getJSONObject("fields").getString("title")); assertTrue(tr.length() > 0); assertTrue(st is JSONObject)
         Cloud.write(ctx, "versi lain", Cloud.op("POST", "/v1/conflicts/${c.getJSONObject(0).getString("id")}/restore")); settle(); assertEquals("Judul PC", Cloud.tasks(ctx).first { it.id == t2 }.title); assertEquals("", Cloud.notice(ctx))
+        java.io.File("build/shots").apply { mkdirs() }.resolve("server_asli.txt").writeText("$url rev ${Cloud.rev(ctx)}\n" + done.distinct().joinToString("\n"))
     }
 }

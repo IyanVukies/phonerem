@@ -30,10 +30,10 @@ class CloudTest : TestKit() {
     @Test fun buatUbahHapusTanpaInternetLaluTerkirimBerurutan() {
         offline()
         val a = Cloud.createTask(ctx, "Olah data", "lab"); Cloud.updateTask(ctx, a, j("title" to "Olah data SPBU")); Cloud.createSubtask(ctx, a, "Bersihkan")
-        Cloud.createBlock(ctx, a, System.currentTimeMillis() + 3600_000, 90, 10)
+        val mulai = System.currentTimeMillis() / 1000 * 1000 + 3600_000; Cloud.createBlock(ctx, a, mulai, 90, 10)
         val b = Cloud.createTask(ctx, "Sementara", null); Cloud.deleteTask(ctx, b); settle()
         assertEquals("Olah data SPBU", title(a)); assertNull(title(b)); assertEquals(6, Cloud.pending(ctx)); assertEquals(90, Cloud.tasks(ctx).first { it.id == a }.estimateMin)
-        assertTrue("alarm terpasang walau offline", shadowOf(ctx.getSystemService(AlarmManager::class.java)).scheduledAlarms.any { it.alarmClockInfo != null })
+        assertTrue("alarm terpasang walau offline", shadowOf(ctx.getSystemService(AlarmManager::class.java)).scheduledAlarms.any { it.triggerAtMs == mulai - 600_000 })
         restart(); assertEquals("bertahan setelah proses mati", 6, Cloud.pending(ctx)); assertEquals("Olah data SPBU", title(a)); assertNull(title(b))
         s.log.clear(); back()
         assertEquals(listOf("POST /v1/tasks", "PATCH /v1/tasks/$a", "POST /v1/tasks/$a/subtasks", "POST /v1/blocks", "POST /v1/tasks", "DELETE /v1/tasks/$b"), s.writes.map { it.method + " " + it.path.substringBefore('?') })
@@ -55,9 +55,9 @@ class CloudTest : TestKit() {
 
     @Test fun balasanHilangTidakDobel() {
         var n = 0
-        s.fail = { if (it.method == "POST" && n++ == 0) 0 to "putus" else null }
+        s.fail = { if (it.method == "POST" && n++ < 2) 0 to "putus" else null }
         val a = Cloud.createTask(ctx, "Sekali saja", "lab"); settle(); assertEquals(1, Cloud.pending(ctx))
-        sync(); assertEquals(0, Cloud.pending(ctx)); assertEquals(1, Cloud.tasks(ctx).count { it.title == "Sekali saja" }); assertEquals(2, s.writes.count { it.body?.optString("id") == a })
+        sync(); assertEquals(0, Cloud.pending(ctx)); assertEquals(1, Cloud.tasks(ctx).count { it.title == "Sekali saja" }); assertEquals("kiriman ulang memakai id yang sama", 3, s.writes.count { it.body?.optString("id") == a })
     }
 
     @Test fun ditolakServerDibuangDanDiberiTahu() {

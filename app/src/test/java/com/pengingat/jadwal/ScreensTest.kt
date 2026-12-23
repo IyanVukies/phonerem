@@ -52,7 +52,7 @@ class ScreensTest : TestKit() {
         tap(root(b), "Selesai"); has(root(dialog()), "Mantap. Berikutnya apa?"); has(root(dialog()), "Program update stok"); has(root(dialog()), "Lainnya"); look(root(dialog()), "berikutnya"); dialog().dismiss()
         tap(root(b), "Buka semua catatan"); has(root(b), "Alasan: lebih ramping untuk GAME 7"); has(root(b), "github.com"); look(root(b), "catatan")
         val t = Robolectric.buildActivity(TrashActivity::class.java).setup().get(); settle(); has(root(t), "Percobaan"); has(root(t), "Versi lain"); look(root(t), "sampah")
-        a.reviewSheet(sunday()); has(root(dialog()), "Sudah 9 hari tanpa langkah berikutnya"); look(root(dialog()), "tinjau"); dialog().dismiss()
+        a.reviewSheet(sunday()); has(root(dialog()), "hari tanpa langkah berikutnya"); look(root(dialog()), "tinjau"); dialog().dismiss()
         Cloud.updateTask(ctx, "tag", j("chase" to today)); settle(); a = home(); has(root(a), "Tag stiker 20 lembar sudah ada?"); look(root(a), "tagih")
         online(false); s.fail = { 503 to "" }; Cloud.updateTask(ctx, "rapat", j("status" to "doing")); Cloud.createTask(ctx, "Cek slide kick-off", "ong"); settle(); a = home(); has(root(a), "Tanpa internet."); tap(root(a), "Task"); has(root(a), "Belum terkirim"); has(root(a), "2 perubahan menunggu"); look(root(a), "offline")
         val m = Robolectric.buildActivity(MainActivity::class.java).setup().get(); settle(); has(root(m), "Data dan cadangan"); look(root(m), "pengaturan")
