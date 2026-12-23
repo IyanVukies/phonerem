@@ -89,7 +89,7 @@ class HomeActivity : Screen() {
 
         // Tab
         val tabs = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false
             setPadding(0, Ui.dp(this@HomeActivity, 12), 0, Ui.dp(this@HomeActivity, 4))
         }
         tabToday = tabButton("Hari ini") { tab = Tab.TODAY; render(); syncNow(quiet = true) }
@@ -254,7 +254,7 @@ class HomeActivity : Screen() {
         for (t in Chase.due(this)) if (!Chase.isLater(this, t, now)) content.addView(chaseCard(t))
         for (a in Stale.list(this, now).take(5)) content.addView(staleCard(a))
         if (Plans.reviewKey(now) != null) Plans.review(this, Plans.Snap(this, now)).let { if (it.isNotEmpty()) content.addView(reviewCard(it)) }
-        content.addView(focusCard(day0))
+        content.addView(focusCard(day0, primary = content.childCount == 0))
 
         content.addView(Ui.text(this, Scheduler.fmt("EEEE, d MMMM", now), 20f, C.INK, serif = true).apply {
             setPadding(0, Ui.dp(this@HomeActivity, 8), 0, Ui.dp(this@HomeActivity, 4))
@@ -469,7 +469,7 @@ class HomeActivity : Screen() {
     private fun planRow(i: Plans.Info): View = Ui.card(this).apply {
         setPadding(dp(14), dp(10), dp(14), dp(10)); layoutParams = wide().apply { topMargin = dp(8) }
         addView(row(dot(parseColor(i.loop?.color ?: "#D97757"), 10).apply { layoutParams = LinearLayout.LayoutParams(dp(10), dp(10)).apply { marginEnd = dp(12) } },
-            column(Ui.text(this@HomeActivity, i.p.name, 16f, C.INK, bold = true), Ui.text(this@HomeActivity, Plans.line(i), 13.5f, C.MUTED).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }).apply { layoutParams = grow().apply { marginEnd = dp(8) } },
+            column(Ui.text(this@HomeActivity, i.p.name, 16f, C.INK, bold = true), Ui.text(this@HomeActivity, Plans.line(i), 13.5f, C.MUTED).apply { maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END }).apply { layoutParams = grow().apply { marginEnd = dp(8) } },
             column().apply { gravity = Gravity.END; healthChip(i.health.state)?.let { addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)) }
                 addView(Ui.text(this@HomeActivity, i.p.target?.let { shortDay(it) } ?: "Tanpa target", 13f, C.MUTED), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)) }))
         setOnClickListener { ProjectActivity.open(this@HomeActivity, i.p.id) }
@@ -485,7 +485,7 @@ class HomeActivity : Screen() {
     // ------------------------------------------------------------------ Fokus (Pomodoro)
 
     /** Kartu kecil di atas Hari ini: 🍅 hari ini + tombol mulai / status timer. */
-    private fun focusCard(day0: Long): View {
+    private fun focusCard(day0: Long, primary: Boolean): View {
         val s = Pomodoro.state(this)
         val (n, mins) = Cloud.focusSince(this, day0)
         val card = Ui.card(this)
@@ -508,7 +508,7 @@ class HomeActivity : Screen() {
             col.addView(Ui.text(this, "Fokus", 15f, C.INK, bold = true))
             col.addView(Ui.text(this, if (n == 0) "Belum ada 🍅 hari ini" else "$n🍅 hari ini · $mins mnt", 12f, C.MUTED))
             row.addView(col)
-            row.addView(smallButton("Mulai ${Pomodoro.config(this).work} mnt", primary = true) { FocusActivity.startFor(this, null, "") })
+            row.addView(smallButton("Mulai ${Pomodoro.config(this).work} mnt", primary = primary) { FocusActivity.startFor(this, null, "") })
         }
         card.addView(row)
         card.setOnClickListener { startActivity(Intent(this, FocusActivity::class.java)) }
@@ -964,8 +964,7 @@ class HomeActivity : Screen() {
     private fun tabButton(label: String, onClick: () -> Unit) = Button(this).apply {
         text = label
         isAllCaps = false
-        textSize = 15f; maxLines = 1; setPadding(dp(4), 0, dp(4), 0)
-        setAutoSizeTextTypeUniformWithConfiguration(11, 20, 1, android.util.TypedValue.COMPLEX_UNIT_DIP)
+        setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 13.5f); maxLines = 1; setPadding(dp(2), 0, dp(2), 0) // empat tab sejajar: ukuran tetap
         stateListAnimator = null
         setOnClickListener { onClick() }
         layoutParams = LinearLayout.LayoutParams(0, Ui.dp(this@HomeActivity, 48), 1f)
