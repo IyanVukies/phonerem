@@ -51,7 +51,7 @@ function h(tag, attrs, ...kids) {
     else if (k === "svg") el.innerHTML = v; // hanya untuk ikon statis di file ini
     else el.setAttribute(k, v === true ? "" : v);
   }
-  for (const c of kids.flat()) {
+  for (const c of kids.flat(9)) {
     if (c == null || c === false) continue;
     el.append(c instanceof Node ? c : document.createTextNode(String(c)));
   }
@@ -407,7 +407,7 @@ function card(t) {
     ondragend: () => el.classList.remove("dragging"),
     onclick: () => { UI.open = t.id; render(true); },
     onkeydown: (e) => { if (e.key === "Enter") { UI.open = t.id; render(true); } } },
-    p || plan ? h("div", { class: "p" }, dot(p ? p.color : "#B8B3A4"), h("span", { class: "grow ellip" }, plan ? plan.name : p.name), unsentTag(t.id)) : unsentTag(t.id),
+    p || plan ? h("div", { class: "p" }, dot(p ? p.color : "#B8B3A4"), h("span", { class: "grow ellip" }, UI.view === "plan" ? (S.milestones[t.milestone_id] || { title: "Tanpa milestone" }).title : plan ? plan.name : p.name), unsentTag(t.id)) : unsentTag(t.id),
     h("div", { class: "t" }, t.title),
     subs.length ? h("div", { class: "prog" }, h("div", { class: "bar" }, h("i", { style: { width: Math.round((done * 100) / subs.length) + "%" } })), `${done}/${subs.length} subtask`) : null,
     chips(t, nb));
@@ -415,7 +415,7 @@ function card(t) {
 }
 function focusCount(taskId) { return Object.values(S.focus || {}).filter((f) => f.task_id === taskId).length; }
 function chips(t, nb) {
-  const c = [];
+  const c = []; if (t.status === "done") nb = null;
   if (Stale.isWork(t)) c.push(h("span", { class: "chip" }, "🎯 Kerja"));
   const fc = focusCount(t.id);
   if (fc) c.push(h("span", { class: "chip", title: `${fc} sesi fokus selesai` }, `🍅 ${fc}`));
@@ -1005,7 +1005,7 @@ function pomoTaskRow(t) {
   const mins = Object.values(S.focus || {}).filter((f) => f.task_id === t.id).reduce((a, f) => a + f.minutes, 0);
   return h("div", { class: "row pomo-row" },
     mine ? h("span", { class: "pomo-live" }, `${POMO_LABEL[p.phase]} · `, h("b", { id: "pomo-time-task" }, mmss(pomoLeft())))
-      : h("button", { class: "btn primary", style: { height: "34px" }, onclick: () => pomoStart(t) }, `▶ Fokus ${p.config.focus_min} mnt`),
+      : h("button", { class: docked() || Stale.isWaiting(t) || staleList().some((y) => y.task.id === t.id) ? "btn" : "btn primary", style: { height: "34px" }, onclick: () => pomoStart(t) }, `▶ Fokus ${p.config.focus_min} mnt`),
     fc ? h("span", { class: "muted", style: { fontSize: "12px", marginLeft: "auto" } }, `🍅 ${fc} · ${mins} mnt fokus`) : null);
 }
 

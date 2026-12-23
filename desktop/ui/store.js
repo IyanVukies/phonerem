@@ -31,15 +31,17 @@ const Store = (() => {
     const set = (tb, rid, ch) => { const r = S[tb][rid]; if (r) put(tb, rid, { ...r, ...ch, updated_at: op.t }); };
     const add = (tb, row) => { if (!S[tb][row.id]) put(tb, row.id, { created_at: op.t, updated_at: op.t, rev: 0, deleted: false, ...row }); };
     const kids = (tb, col, rid) => Object.values(S[tb]).filter((r) => r[col] === rid);
-    const task = (v) => { // aturan server: status, menunggu, milestone → plan → loop
+    const task = (v, cur = {}) => { // aturan server: status, menunggu, milestone → plan → loop
       v = { ...v };
       if ("status" in v) { v.done_at = v.status === "done" ? op.t : null; if (v.status === "done") Object.assign(v, NO_WAIT); }
       if (v.milestone_id && S.milestones[v.milestone_id]) v.plan_id = S.milestones[v.milestone_id].plan_id;
+      else if ("plan_id" in v && v.plan_id !== cur.plan_id && !v.milestone_id) v.milestone_id = null;
       if (v.plan_id && S.plans[v.plan_id]) v.project_id = S.plans[v.plan_id].loop_id;
+      else if (cur.plan_id && !("plan_id" in v) && "project_id" in v && v.project_id !== cur.project_id) v.plan_id = v.milestone_id = null;
       return v;
     };
     const lenToTask = (x) => { if (x.task_id) set("tasks", x.task_id, { estimate_min: Math.max(1, Math.round((x.end_ts - x.start_ts) / 60)) }); };
-    const block = (v) => { const x = { title: null, task_id: null, ring: true, ring_lead_min: 10, ...v, start_ts: ts(v.start), end_ts: ts(v.end) }; add("blocks", x); lenToTask(x); };
+    const block = (v, quiet) => { const x = { title: null, task_id: null, ring: true, ring_lead_min: 10, ...v, start_ts: ts(v.start), end_ts: ts(v.end) }; add("blocks", x); if (!quiet) lenToTask(x); return x; };
     const dropTask = (rid) => { if (!S.tasks[rid]) return; for (const tb of ["blocks", "subtasks", "focus"]) for (const r of kids(tb, "task_id", rid)) put(tb, r.id, null); put("tasks", rid, null); };
     const dropPlan = (rid, mode) => {
       if (!S.plans[rid]) return;
@@ -56,7 +58,10 @@ const Store = (() => {
       if (res === "projects") add("projects", { color: "#D97757", position: 0, archived: false, ...b });
       else if (res === "tasks" && sub === "subtasks") add("subtasks", { done: false, position: 0, ...b, task_id: id });
       else if (res === "tasks") add("tasks", task({ project_id: null, notes: "", due: null, estimate_min: 60, priority: 2, complexity: null, kind: "reminder", position: 0, plan_id: null, milestone_id: null, ...NO_WAIT, status: "todo", ...b }));
-      else if (res === "blocks" && id === "bulk") b.blocks.forEach(block);
+      else if (res === "blocks" && id === "bulk") { // durasi task = sesi terpanjang
+        const top = new Map(); for (const x of b.blocks.map((v) => block(v, true))) if (!top.has(x.task_id) || x.end_ts - x.start_ts > top.get(x.task_id).end_ts - top.get(x.task_id).start_ts) top.set(x.task_id, x);
+        top.forEach(lenToTask);
+      }
       else if (res === "blocks") block(b);
       else if (res === "plans" && sub === "milestones") add("milestones", { target: null, estimate_min: null, position: 0, done_at: null, ...b, plan_id: id });
       else if (res === "plans" && sub === "notes") add("notes", { kind: "note", reason: "", url: null, superseded_by: null, ...b, plan_id: id });
@@ -71,7 +76,7 @@ const Store = (() => {
       else if (res === "sleep") add("sleep", { ...b, actual_sleep_ts: b.sleep_ts, actual_wake_ts: b.wake_ts, source: "manual" });
     } else if (op.m === "PATCH") {
       if (res === "tasks") {
-        set("tasks", id, task(b));
+        set("tasks", id, task(b, S.tasks[id]));
         if (b.estimate_min) for (const x of kids("blocks", "task_id", id)) if (x.end_ts > now && x.end_ts - x.start_ts !== b.estimate_min * 60)
           set("blocks", x.id, { end_ts: x.start_ts + b.estimate_min * 60, end: isoOf(x.start_ts + b.estimate_min * 60, x.start) });
       } else if (res === "blocks") {
@@ -216,7 +221,7 @@ const Store = (() => {
               if (st === 401) break;
               if (!st || st >= 500 || st === 408 || st === 429) { cb.offline(true, st); break; }
               cb.offline(false);
-              if (st === 409 && op.m === "POST" || st === 404 && op.m === "DELETE" && err.message !== "Not Found") err = null; // sudah pernah sampai
+              if (st === 409 && op.m === "POST" && !op.p.startsWith("/v1/trash") || st === 404 && op.m === "DELETE" && err.message !== "Not Found") err = null; // sudah pernah sampai
               else if ((st === 404 && err.message === "Not Found") || st === 405) { op.old = true; if (needsNew(op)) S.v9 = false; cb.changed(); continue; } // server lama: simpan dulu
               else if (st === 422 && op.b && op.b.task_id && op.p === "/v1/focus") { op.b.task_id = null; continue; } // task-nya sudah dihapus: tetap dicatat
               else {

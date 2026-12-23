@@ -263,6 +263,46 @@ mod sound {
 }
 
 // ------------------------------------------------------------------ jendela
+// ------------------------------------------------------------------ link & ekspor
+/// Hanya alamat web tanpa spasi/karakter kontrol. Berkas, folder, dan skema lain tidak pernah dijalankan.
+fn is_web_url(url: &str) -> bool {
+    let l = url.to_ascii_lowercase();
+    let host = l.strip_prefix("https://").or_else(|| l.strip_prefix("http://"));
+    host.is_some_and(|r| r.starts_with(|c: char| c.is_alphanumeric() || c == '[')) && url.len() <= 2000
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"')
+}
+
+/// Buka link di browser bawaan.
+#[tauri::command]
+fn open_link(url: String) -> Result<(), String> {
+    if !is_web_url(&url) {
+        return Err("Link ini tidak bisa dibuka.".into());
+    }
+    #[cfg(windows)]
+    {
+        #[link(name = "shell32")]
+        extern "system" {
+            fn ShellExecuteW(hwnd: *mut core::ffi::c_void, op: *const u16, file: *const u16, args: *const u16, dir: *const u16, show: i32) -> isize;
+        }
+        let w = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+        let (op, file) = (w("open"), w(&url));
+        let r = unsafe { ShellExecuteW(std::ptr::null_mut(), op.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), 1) };
+        if r <= 32 {
+            return Err("Browser tidak bisa dibuka.".into());
+        }
+    }
+    Ok(())
+}
+
+/// Simpan ekspor data ke folder Downloads; nama berkas ditentukan di sini, tidak menimpa yang lama.
+#[tauri::command]
+async fn save_export(app: AppHandle, text: String) -> Result<String, String> {
+    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+    let path = dir.join(format!("timeloo-data-{}.json", now_ms() / 1000));
+    fs::write(&path, text).map_err(|e| format!("Gagal menyimpan: {e}"))?;
+    Ok(path.display().to_string())
+}
+
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
@@ -1062,7 +1102,7 @@ fn main() {
         )
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![set_alarms, ring_info, ring_action, open_main, hide_widget, widget_to_pet, pet_to_widget,
-            pomo_state, pomo_start, pomo_stop, pomo_skip, pomo_pause, pomo_resume, pomo_config, pomo_take_logs, app_settings, set_setting, toki_size, surface_alive, pomo_alert_info, pomo_alert_close])
+            pomo_state, pomo_start, pomo_stop, pomo_skip, pomo_pause, pomo_resume, pomo_config, pomo_take_logs, app_settings, set_setting, toki_size, surface_alive, pomo_alert_info, pomo_alert_close, open_link, save_export])
         .on_window_event(|w, ev| {
             if let WindowEvent::CloseRequested { api, .. } = ev {
                 // tombol X hanya menyembunyikan; aplikasi tetap jalan di tray supaya dering tetap bunyi
@@ -1112,4 +1152,17 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("gagal menjalankan Timeloo");
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn hanya_alamat_web() {
+        for ok in ["https://github.com/x/y?a=1#b", "http://localhost:80/", "HTTPS://Claude.ai"] {
+            assert!(super::is_web_url(ok), "{ok}");
+        }
+        for no in ["file:///C:/Windows/System32/calc.exe", "C:\\a.exe", "javascript:alert(1)", "https://", "https:// x", "https://a\" b", "ms-settings:"] {
+            assert!(!super::is_web_url(no), "{no}");
+        }
+    }
 }
