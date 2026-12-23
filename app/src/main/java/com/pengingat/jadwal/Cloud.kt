@@ -120,10 +120,10 @@ object Cloud {
                 if (p.token == token) p.token = ""
                 throw ApiError(401, "Sesi berakhir, silakan masuk lagi")
             }
-            if (code >= 400) {
-                val detail = try { JSONObject(text).opt("detail")?.let { d -> if (d is JSONArray) d.optJSONObject(0)?.optString("msg") else d.toString() } } catch (_: Exception) { null }
-                throw ApiError(code, detail ?: "Server menjawab $code")
-            }
+            val detail = if (code < 400) null else try { JSONObject(text).opt("detail")?.let { d -> if (d is JSONArray) d.optJSONObject(0)?.optString("msg") else d.toString() } } catch (_: Exception) { null }
+            // Bukan jawaban aplikasi server (mis. proxy yang salah atur): jangan dianggap terkirim atau ditolak, coba lagi nanti.
+            if (if (code < 400) text.isBlank() && code != 204 else code < 500 && detail == null) throw java.io.IOException("Server menjawab $code")
+            if (code >= 400) throw ApiError(code, detail ?: "Server menjawab $code")
             if (text.isBlank()) return null
             return if (text.trimStart().startsWith("[")) JSONArray(text) else JSONObject(text)
         } finally {
