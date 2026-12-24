@@ -1,14 +1,24 @@
 """Menyambungkan database ke rumus plan.py: kondisi Project, jam kerja milestone, dan usulan cicil (dipakai MCP).
 Cara memberi masukan ke rumus: docs/manage-project.md bagian "Rumus". Tanggal & jam = +07:00."""
 
-from datetime import datetime
+from datetime import date, datetime
 
-from . import db, plan as L
-from .store import WIB, row
+from . import db, plan as L, repeat
+from .store import _DAY, _MONTH, WIB, row
 
 
 def _day(ts: int) -> str:
     return datetime.fromtimestamp(ts, WIB).date().isoformat()
+
+
+def _name(d: str) -> str:
+    x = date.fromisoformat(d)
+    return f"{_DAY[x.weekday()]} {x.day} {_MONTH[x.month - 1]}"
+
+
+def _hours(minutes: int) -> str:
+    """90 -> "1,5"; 400 -> "6,7"."""
+    return f"{minutes / 60:.1f}".removesuffix(".0").replace(".", ",")
 
 
 def busy_of(blocks: list[dict]) -> list[dict]:
@@ -32,6 +42,7 @@ class Overview:
     def __init__(self, now: datetime):
         self.now_ts, self.today = int(now.timestamp()), now.astimezone(WIB).date().isoformat()
         self.tomorrow = L.add_days(self.today, 1)
+        repeat.fresh()
         with db.read() as con:
             def rows(sql):
                 return [row(r) for r in con.execute(sql)]
@@ -41,10 +52,34 @@ class Overview:
             self.tasks = {r["id"]: r for r in rows("SELECT * FROM tasks WHERE deleted = 0 ORDER BY position, created_at")}
             self.blocks = rows("SELECT * FROM blocks WHERE deleted = 0 ORDER BY start_ts")
             self.notes = rows("SELECT * FROM notes WHERE deleted = 0 ORDER BY created_at DESC")
-            prefs = {r["id"]: r["value"] for r in rows("SELECT * FROM prefs WHERE deleted = 0 AND id LIKE 'cicil.%'")}
+            prefs = {r["id"]: r["value"] for r in rows("SELECT * FROM prefs WHERE deleted = 0 AND (id LIKE 'cicil.%' OR id LIKE 'cap.%')")}
         self.opts: dict = {k: int(prefs[f"cicil.{k}"]) for k in ("len", "weekday_start", "weekend_start") if f"cicil.{k}" in prefs}
+        self.opts.update({k: int(prefs.get(k.replace("_", "."), v)) for k, v in L.CAP.items()})
+        self.loads = L.loads(self.blocks, self.waiting())
         if "cicil.days" in prefs:
             self.opts["days"] = [int(d) for d in prefs["cicil.days"].split(",")]
+
+    def waiting(self) -> set[str]:
+        return {t["id"] for t in self.tasks.values() if t["chase"] and t["status"] != "done"}
+
+    def over(self, b: dict) -> str | None:
+        """Peringatan kalau hari sesi ini jadi lewat kapasitas, dengan hari terdekat yang muat. Tidak pernah melarang."""
+        if b["task_id"] in self.waiting():
+            return None
+        d, rest = _day(b["start_ts"]), [x for x in self.blocks if x["id"] != b["id"]]
+        cap, before, after = L.cap_of(self.opts, d), L.loads(rest, self.waiting()), self.loads.get(d, 0)
+        if not cap or after <= cap:
+            return None
+        had, text = before.get(d, 0), _name(d)
+        text += f" sudah {_hours(had)} jam. Dengan ini jadi" if had else " jadi"
+        text += f" {_hours(after)} dari {_hours(cap)} jam."
+        for i in range(1, 15):
+            x, a, z = L.add_days(d, i), b["start_ts"] + i * 86400, b["end_ts"] + i * 86400
+            if not any(y["start_ts"] < z and y["end_ts"] > a for y in rest):
+                load, limit = L.loads([*rest, {**b, "start_ts": a, "end_ts": z}], self.waiting()).get(x, 0), L.cap_of(self.opts, x)
+                if not limit or load <= limit:
+                    return f"{text} Hari terdekat yang muat di jam yang sama: {_name(x)} ({x})."
+        return text
 
     def of_plan(self, plan_id: str) -> tuple[list[dict], list[dict], list[dict]]:
         tasks = [t for t in self.tasks.values() if t["plan_id"] == plan_id]
@@ -62,6 +97,7 @@ class Overview:
         Milestone diproses berurutan: slot milestone sebelumnya sudah dianggap terpakai."""
         tasks, blocks, milestones = self.of_plan(plan_id)
         o, busy = {**self.opts, **(opts or {})}, busy_of([b for b in self.blocks if b["end_ts"] > self.now_ts])
+        load = dict(self.loads)
         out, prev = {}, None
         for m in milestones:
             own = [self._t(t) for t in tasks if t["milestone_id"] == m["id"]]
@@ -76,11 +112,13 @@ class Overview:
                 before = prev["target"] or prev["last"]
                 start = max(start, L.add_days(before, 1)) if before else start
                 earliest = max(self.tomorrow, L.add_days(prev["last"], 1)) if prev["last"] else self.tomorrow
-            w.update({"from": start, "earliest": earliest, "opts": o, "busy": list(busy), "short_min": 0, "sessions": []})
+            w.update({"from": start, "earliest": earliest, "opts": o, "busy": list(busy), "load": dict(load), "short_min": 0, "sessions": []})
             if m["target"] and m["estimate_min"]:
-                r = L.suggest(w["unscheduled_min"], start, m["target"], o, busy)
+                r = L.suggest(w["unscheduled_min"], start, m["target"], o, busy, load)
                 w.update(short_min=r["short_min"], sessions=r["sessions"])
                 busy += [{"date": s["date"], "start": s["start"], "end": s["start"] + s["len"]} for s in r["sessions"]]
+                for s in r["sessions"]:
+                    load[s["date"]] = load.get(s["date"], 0) + s["len"]
             prev = {"target": m["target"], "last": last}
         return out
 

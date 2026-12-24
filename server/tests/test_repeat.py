@@ -355,6 +355,10 @@ def test_hapus_satu(c):
     for d in ("2099-01-07", "2099-01-06"):  # dua sekaligus dalam satu batch
         ok(c.delete(f"/v1/tasks/{tid(d)}?batch=b"))
     assert state(c)["repeats"]["R"]["skips"] == "2099-01-06,2099-01-07" and len(occ(c)) == 12
+    assert ok(c.get("/v1/trash"))[0]["title"] == "Olahraga dan 1 lainnya"
+    ok(c.delete(f"/v1/tasks/{tid('2099-01-09')}?batch=satu"))
+    assert next(x for x in ok(c.get("/v1/trash")) if x["batch"] == "satu")["detail"] == "Task 9 Jan, 1 sesi ikut kembali"
+    ok(c.post("/v1/trash/satu/restore"))
     ok(c.patch("/v1/repeats/R", json={"title": "Lari"})); ok(c.patch("/v1/repeats/R", json={"title": "Olahraga"}))
     assert len(occ(c)) == 12
     assert ok(c.post("/v1/trash/b/restore")) == {"restored": 4} and snapshot(c) == before
@@ -508,3 +512,32 @@ def test_sesi_tambahan_pengguna(c):
     ok(c.patch("/v1/repeats/R", json={"title": "Lari"}))
     s = state(c)
     assert not s["blocks"]["x"]["deleted"] and s["tasks"][tid(MON)]["title"] == "Lari"
+
+
+def test_menunggu_lalu_terlewat_dan_pindah_loop_sendiri(c, at):
+    lab(c)
+    mk(c, "projects", id="K", name="Kuliah")
+    rule(c, time="19:00", project_id="K")
+    ok(c.patch(f"/v1/tasks/{tid('2099-01-07')}", json={"project_id": "L"}))
+    before = snapshot(c)
+    ok(c.delete("/v1/projects/L?tasks=delete&batch=b"))  # hanya pengulangan yang dipindah ke Loop itu
+    assert state(c)["repeats"]["R"]["skips"] == "2099-01-07" and len(occ(c)) == 13
+    ok(c.post("/v1/trash/b/restore"))
+    assert snapshot(c) == before
+    ok(c.patch(f"/v1/tasks/{tid(MON)}", json={"chase": "2099-01-09", "waiting_for": "Budi"}))
+    at("2099-01-06")
+    assert state(c)["tasks"][tid(MON)]["missed"]
+
+
+def test_server_mulai_menyiapkan_dua_minggu(c, at):
+    rule(c)
+    at("2099-01-06")
+    ready = threading.Event()
+    asli = store.purge
+    store.purge = ready.set  # dijalankan sesudah pengulangan disiapkan
+    try:
+        with TestClient(app):
+            assert ready.wait(5)
+    finally:
+        store.purge = asli
+    assert db.get_con().execute("SELECT MAX(repeat_date) FROM tasks").fetchone()[0] == "2099-01-19"

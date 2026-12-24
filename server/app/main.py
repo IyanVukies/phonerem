@@ -812,7 +812,8 @@ def sleep_delete(id_: str, batch: Batch = None, user=Depends(auth.current_user))
 
 # --- preferensi pribadi yang ikut sinkron (HP & PC)
 PREFS = {"hydration.ml_per_sip": (1, 500), "hydration.target_ml": (100, 10000),
-         "cicil.len": (30, 480), "cicil.weekday_start": (0, 1410), "cicil.weekend_start": (0, 1410)}  # jam = menit sejak 00.00
+         "cicil.len": (30, 480), "cicil.weekday_start": (0, 1410), "cicil.weekend_start": (0, 1410),
+         "cap.weekday": (0, 1440), "cap.weekend": (0, 1440)}  # kapasitas harian (menit, 0 = tanpa batas); jam = menit sejak 00.00
 
 
 class PrefIn(BaseModel):

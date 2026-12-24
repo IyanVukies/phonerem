@@ -485,6 +485,8 @@ def trash(con) -> list[dict]:
             title = f"{len(heads)} sesi {title}" if len(heads) > 1 else f"Sesi {when}"
         elif len(heads) > 1:
             title += f" dan {len(heads) - 1} lainnya"
+        if kind == "tasks" and h["repeat_id"]:
+            label += f" {int(h['repeat_date'][8:])} {_MONTH[int(h['repeat_date'][5:7]) - 1]}"
         home = _home(con, kind, h)
         detail = f"{label} dari {home}" if home else label
         inside = [f"{len(by[t])} {n}" for t, n in _COUNT.items() if t in by and t != kind]
