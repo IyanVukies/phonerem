@@ -1094,6 +1094,7 @@ async fn pet_room(app: AppHandle, on: bool, panel: bool, typing: bool) {
     place_room(&app);
     if typing {
         if let Some(w) = app.get_webview_window("ask").filter(|w| w.is_visible().unwrap_or(false)) {
+            let _ = w.show(); // set_focus() Tauri hanya bekerja kalau ia tahu jendelanya tampil
             let _ = w.set_focus();
         }
     }
