@@ -6,7 +6,7 @@ Satu sistem, tiga bagian yang saling sinkron:
 
 | Bagian | Versi terbaru | Isi |
 |---|---|---|
-| 🖥️ **PC (Windows)** | **0.13.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
+| 🖥️ **PC (Windows)** | **0.14.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
 | 📱 **HP (Android)** | **2.11** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
 | ☁️ **Server** | **0.11.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
 
@@ -15,6 +15,13 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## 🖥️ PC (Windows)
+
+### 0.14.0 — 24 Des · Catat suara
+- **Catat suara** di sidebar, atau Ctrl+Shift+M: bicara bebas sampai 10 menit, teksnya muncul bertahap dan bisa dibetulkan. Mengetik atau menempel teks juga bisa.
+- **Susun task** membuat usulan, lalu **Cek dulu**: ubah, buang, atau hilangkan centangnya. Yang ditebak diberi tanda "Cek: …". Tidak ada yang tersimpan sebelum **Simpan N task**, dan satu Urungkan membatalkan semuanya.
+- **Suara diproses di PC ini** (Whisper), tidak dikirim ke mana pun dan tidak ditulis ke disk. Pengenal suaranya diunduh sekali (190 MB) dan bisa dihapus di Settings.
+- Teks dan usulan tetap ada kalau Timeloo tertutup, internet putus, atau AI gagal.
+- Menyusun task perlu server 0.11 dengan AI yang sudah dipasang.
 
 ### 0.13.0 — 24 Des · Berulang, kapasitas, angka mingguan
 - **Task berulang**: baris **Ulangi** di panel task. Harian, mingguan, atau bulanan, boleh dengan jam dan tanggal akhir. Yang terlewat tidak menumpuk.
