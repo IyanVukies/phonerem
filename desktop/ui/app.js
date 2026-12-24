@@ -318,9 +318,14 @@ function render(force) {
   }
   const d = document.querySelector(".drawer"); if (d) d.scrollTop = dscroll;
   if (UI.focus) { document.getElementById(UI.focus)?.focus(); UI.focus = null; }
+  if (UI.draftQuick && !UI.modalEl) { // draf "+ Tambah" yang ditinggal membuka Cari
+    const q = UI.draftQuick, e = q.at === quickAt() && document.getElementById(q.id); UI.draftQuick = null;
+    if (e && !e.value) { e.value = q.value; e.focus(); }
+  }
   // dialog: fokus keyboard tetap di dalamnya walau layar digambar ulang
   if (UI.modalEl && !UI.modalEl.contains(document.activeElement)) (UI.modalEl.contains(a) ? a : UI.modalEl.querySelector(".modal"))?.focus({ preventScroll: true });
 }
+const quickAt = () => [UI.view, UI.project, UI.plan, UI.tab, UI.ms, UI.open].join();
 document.addEventListener("focusout", () => setTimeout(() => { if (UI.pending) render(); }, 0));
 document.addEventListener("mousedown", () => { UI.down = Date.now(); }, true);
 for (const ev of ["mouseup", "dragend", "drop"]) document.addEventListener(ev, () => { UI.down = 0; }, true);
@@ -1385,7 +1390,7 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault(); if (UI.view !== "loop") { UI.view = "loop"; UI.project = null; } UI.open = null; if (loopMode() === "summary") setLoopMode("board"); UI.focus = "quick-todo"; render(true);
   } else if (e.key === "Enter" && e.target.matches && e.target.matches(".tl-row, .lrow, .attn-row")) e.target.click();
   else if (e.key === "Tab" && UI.modalEl) { // Tab berputar di dalam dialog
-    const l = [...UI.modalEl.querySelectorAll(FOCUSABLE)].filter((x) => !x.disabled && x.offsetParent && (x.type !== "radio" || x.checked)), i = l.indexOf(document.activeElement);
+    const l = [...UI.modalEl.querySelectorAll(FOCUSABLE)].filter((x) => !x.disabled && x.tabIndex >= 0 && x.offsetParent && (x.type !== "radio" || x.checked)), i = l.indexOf(document.activeElement);
     if (l.length && (i < 0 || i === (e.shiftKey ? 0 : l.length - 1))) { e.preventDefault(); l[e.shiftKey ? l.length - 1 : 0].focus(); }
   } else if (e.key === "Escape") {
     if (openPop) { closePop(); return; }
