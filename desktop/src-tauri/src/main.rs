@@ -357,7 +357,7 @@ fn pet_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
         return Some(w);
     }
     let (pw, ph) = pet_size(toki_scale(app));
-    WebviewWindowBuilder::new(app, "pet", WebviewUrl::App("pet.html".into()))
+    let w = WebviewWindowBuilder::new(app, "pet", WebviewUrl::App("pet.html".into()))
         .title("Toki")
         .inner_size(pw, ph)
         .resizable(false)
@@ -370,7 +370,10 @@ fn pet_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
         .visible(false)
         .build()
         .map_err(|e| log_start(app, &format!("Toki gagal dibuat: {e}")))
-        .ok()
+        .ok()?;
+    // ukuran lama dari window-state diganti: versi baru butuh ruang untuk pil di bawah Toki
+    let _ = w.set_size(tauri::LogicalSize::new(pw, ph));
+    Some(w)
 }
 
 /// Tampilkan / matikan widget secara permanen (Settings, atau menyalakan lagi dari tray).
