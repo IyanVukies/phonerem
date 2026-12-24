@@ -12,7 +12,7 @@ DB_PATH = os.environ.get("PHONEREM_DB", os.path.join(os.path.dirname(__file__), 
 
 _lock = threading.RLock()  # reentrant: di dalam tx()/read() masih boleh membaca lewat get_con()
 
-SYNC_TABLES = ("projects", "plans", "milestones", "tasks", "notes", "subtasks", "blocks", "focus", "hydration", "sleep", "prefs")
+SYNC_TABLES = ("projects", "plans", "milestones", "repeats", "tasks", "notes", "subtasks", "blocks", "focus", "hydration", "sleep", "prefs")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -94,6 +94,16 @@ CREATE INDEX IF NOT EXISTS idx_milestones_rev ON milestones(rev);
 CREATE INDEX IF NOT EXISTS idx_milestones_plan ON milestones(plan_id);
 CREATE INDEX IF NOT EXISTS idx_notes_rev ON notes(rev);
 CREATE INDEX IF NOT EXISTS idx_notes_plan ON notes(plan_id);
+-- aturan task berulang (server 0.10); tiap pengulangannya task biasa. Lihat docs/berulang-kapasitas.md
+CREATE TABLE IF NOT EXISTS repeats (
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', project_id TEXT, plan_id TEXT,
+  priority INTEGER, complexity INTEGER, kind TEXT NOT NULL DEFAULT 'reminder', estimate_min INTEGER,
+  freq TEXT NOT NULL, every INTEGER NOT NULL DEFAULT 1, days TEXT, month_day INTEGER, time TEXT,
+  ring INTEGER NOT NULL DEFAULT 1, ring_lead_min INTEGER NOT NULL DEFAULT 10, start_date TEXT NOT NULL, until TEXT,
+  paused INTEGER NOT NULL DEFAULT 0, skips TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, rev INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_repeats_rev ON repeats(rev);
 -- tautan yang diputus saat menghapus, supaya bisa disambung lagi saat dipulihkan
 CREATE TABLE IF NOT EXISTS trash_links (
   batch TEXT NOT NULL, tbl TEXT NOT NULL, row_id TEXT NOT NULL, col TEXT NOT NULL, target TEXT NOT NULL,
@@ -198,10 +208,13 @@ def _migrate(con: sqlite3.Connection) -> None:
     if "kind" not in cols:  # reminder = acara/pengingat, work = kerja (alarmnya punya tombol fokus)
         con.execute("ALTER TABLE tasks ADD COLUMN kind TEXT NOT NULL DEFAULT 'reminder'")
     for col, typ in (("plan_id", "TEXT"), ("milestone_id", "TEXT"), ("waiting_for", "TEXT"), ("waiting_what", "TEXT"),
-                     ("waiting_since", "TEXT"), ("chase", "TEXT"), ("chase_count", "INTEGER NOT NULL DEFAULT 0")):
+                     ("waiting_since", "TEXT"), ("chase", "TEXT"), ("chase_count", "INTEGER NOT NULL DEFAULT 0"),
+                     ("repeat_id", "TEXT"), ("repeat_date", "TEXT"), ("repeat_own", "INTEGER NOT NULL DEFAULT 0"),
+                     ("missed", "INTEGER NOT NULL DEFAULT 0")):
         if col not in cols:
             con.execute(f"ALTER TABLE tasks ADD COLUMN {col} {typ}")
     con.execute("CREATE INDEX IF NOT EXISTS idx_tasks_plan ON tasks(plan_id)")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_tasks_repeat ON tasks(repeat_id, repeat_date) WHERE repeat_id IS NOT NULL")
     for table in SYNC_TABLES:  # semua baris yang terhapus dalam satu operasi punya del_batch yang sama
         if "del_batch" not in {r[1] for r in con.execute(f"PRAGMA table_info({table})")}:
             con.execute(f"ALTER TABLE {table} ADD COLUMN del_batch TEXT")
