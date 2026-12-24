@@ -11,8 +11,9 @@ jobs:
       - shell: pwsh
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          gh api repos/ggml-org/whisper.cpp/releases/tags/v1.9.6 -q '.published_at,.author.login,(.assets[]|"\(.name) \(.size) \(.digest)")'
-          curl.exe -sSfL -o w.zip https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.6/whisper-bin-x64.zip
+          gh api 'repos/ggml-org/whisper.cpp/releases?per_page=15' -q '.[]|"\(.tag_name) \(.published_at) pre=\(.prerelease) n=\(.assets|length) \([.assets[]|select(.name=="whisper-bin-x64.zip")|"\(.size) \(.digest)"]|join(","))"'
+          $tag = gh api 'repos/ggml-org/whisper.cpp/releases?per_page=30' -q '[.[]|select(.prerelease==false)|select(any(.assets[];.name=="whisper-bin-x64.zip"))][0].tag_name'; "PAKAI $tag"
+          curl.exe -sSfL -o w.zip https://github.com/ggml-org/whisper.cpp/releases/download/$tag/whisper-bin-x64.zip
           (Get-FileHash w.zip).Hash.ToLower()
           Expand-Archive w.zip w; Get-ChildItem -Recurse w | % { "$($_.Length) $($_.FullName)" }
       - shell: pwsh
@@ -20,7 +21,7 @@ jobs:
         run: |
           (Get-CimInstance Win32_Processor).Name; $env:NUMBER_OF_PROCESSORS
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
-          "VS $vs"; Get-ChildItem "$vs\VC\Redist\MSVC" -Recurse -Filter *.dll | ? FullName -match '\\x64\\' | % { "$($_.Length) $($_.FullName)" }
+          "VS $vs"; 
           $db = Get-ChildItem "$vs\VC\Tools\MSVC" -Recurse -Filter dumpbin.exe | ? FullName -match 'x64\\x64' | select -First 1
           Get-ChildItem -Recurse w -Include whisper-cli.exe,whisper.dll,ggml*.dll | % { "== $($_.Name)"; & $db.FullName /nologo /dependents $_.FullName | ? { $_ -match '\.dll' } }
       - shell: pwsh
