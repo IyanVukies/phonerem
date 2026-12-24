@@ -44,3 +44,10 @@ Sama dengan HP (Rekam → teks → Susun task → Cek dulu → Simpan N task, sa
 - Yang dikirim ke AI: teks ucapan, tanggal dan jam sekarang, nama Loop dan Project yang aktif. Tidak ada task lain, catatan, atau id.
 - Jawaban AI tidak dipercaya begitu saja: tiap kolom diperiksa server; yang tidak masuk akal dikosongkan dan masuk `unsure`. Instruksi di dalam ucapan tidak bisa menghasilkan apa pun selain usulan.
 - Batas 100 permintaan per hari dan satu permintaan berjalan sekaligus.
+
+## Dari widget dan Toki (PC 0.15, HP 2.13)
+
+- **PC:** perekamnya tetap jendela utama, walau tersembunyi di tray. Widget dan Toki mengirim `daily-action` berisi `voice:start`, `voice:stop`, `voice:cancel`, atau `voice:hello` (minta keadaan terakhir). Jendela utama membalas lewat kejadian `voice-mini`: `{on, step: start|rec|text|ask, t0, quiet, text}` (200 huruf terakhir).
+- `V.mini` menandai rekaman dari widget. Selesai → semua suara jadi teks → `voiceParse()` → `open_main` di Cek dulu. Kalau ada yang gagal, jendela dibuka dengan teks dan penjelasannya.
+- Tidak merekam baru kalau ada draf, usulan, atau rekaman lain: jendela utama dibuka ke sana. Batal hanya membuang rekaman itu.
+- **HP:** `btn_mic` di widget membuka `VoiceActivity` dengan aksi `REKAM`. Rekaman mulai sekali saat layar tampil; tidak saat layar diputar, dibuka dari riwayat aplikasi, atau masih ada usulan.

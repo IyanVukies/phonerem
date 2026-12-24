@@ -32,8 +32,12 @@
             android:orientation="horizontal" android:gravity="center" android:background="@drawable/w_btn_outline">
             <ImageView android:layout_width="15dp" android:layout_height="15dp" android:src="@drawable/ic_w_bell_off" android:tint="@color/w_btn_ink" android:importantForAccessibility="no" />
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp"
-                android:text="Lewati dering ini" android:textSize="13sp" android:textStyle="bold" android:textColor="@color/w_btn_ink" />
+                android:text="Lewati dering ini" android:maxLines="1" android:ellipsize="end" android:textSize="13sp" android:textStyle="bold" android:textColor="@color/w_btn_ink" />
         </LinearLayout>
+        <FrameLayout android:id="@+id/btn_mic" android:layout_width="44dp" android:layout_height="44dp" android:layout_marginStart="8dp"
+            android:background="@drawable/w_btn_outline" android:contentDescription="Catat suara">
+            <ImageView android:layout_width="18dp" android:layout_height="18dp" android:layout_gravity="center" android:src="@drawable/ic_t_mic" android:tint="@color/w_btn_ink" android:importantForAccessibility="no" />
+        </FrameLayout>
         <FrameLayout android:id="@+id/btn_open" android:layout_width="44dp" android:layout_height="match_parent" android:layout_marginStart="8dp"
             android:background="@drawable/w_btn_accent" android:contentDescription="Buka aplikasi">
             <ImageView android:layout_width="18dp" android:layout_height="18dp" android:layout_gravity="center" android:src="@drawable/ic_w_chevron" android:tint="#FFFFFF" android:importantForAccessibility="no" />

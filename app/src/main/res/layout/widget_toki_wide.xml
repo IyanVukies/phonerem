@@ -15,4 +15,8 @@
         <Chronometer android:id="@+id/ch_timer" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:visibility="gone"
             android:textSize="15sp" android:textStyle="bold" android:textColor="@color/w_label" />
     </LinearLayout>
+    <FrameLayout android:id="@+id/btn_mic" android:layout_width="40dp" android:layout_height="40dp" android:layout_marginStart="10dp"
+        android:background="@drawable/w_btn_outline" android:contentDescription="Catat suara">
+        <ImageView android:layout_width="18dp" android:layout_height="18dp" android:layout_gravity="center" android:src="@drawable/ic_t_mic" android:tint="@color/w_btn_ink" android:importantForAccessibility="no" />
+    </FrameLayout>
 </LinearLayout>

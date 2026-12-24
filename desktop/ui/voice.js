@@ -1,7 +1,7 @@
 "use strict";
 /* Catat suara: rekam → teks → Susun task → Cek dulu → Simpan. Logikanya di speech.js, pengenal suaranya di voice.rs. Kontrak: docs/suara.md.
    V.d = draf (teks, usulan) yang tersimpan per akun sampai disimpan atau dibuang. Rekaman tetap jalan walau pindah halaman. */
-const V = { d: null, key: "", pc: null, ai: null, rec: null, starting: 0, queue: [], busy: false, dl: null, ask: null, err: null, micErr: "", open: null, from: "today" };
+const V = { d: null, key: "", pc: null, ai: null, rec: null, starting: 0, queue: [], busy: false, dl: null, ask: null, err: null, micErr: "", open: null, from: "today", mini: false };
 const PC_VOICE = () => !!(TAURI && navigator.mediaDevices && window.AudioWorkletNode);
 const mb = (n) => Math.round(n / 1e6), mic = (cmd, args) => TAURI.invoke("voice_" + cmd, args);
 
@@ -38,14 +38,15 @@ const recTime = (r) => { const s = Math.floor((Date.now() - r.t0) / 1000); retur
 function recTick(r) {
   const s = (Date.now() - r.t0) / 1000; for (const id of ["vc-time", "vc-side"]) { const e = document.getElementById(id); if (e) e.textContent = recTime(r); }
   if (Date.now() - r.last > 5000) return recStop("Mikrofon berhenti mengirim suara. Coba rekam lagi.");
-  const q = document.getElementById("vc-quiet"); if (q) q.hidden = r.cut.heard || s < 5;
+  const q = document.getElementById("vc-quiet"); if (q) q.hidden = r.cut.heard || s < 5; if (V.mini) miniTell();
   if (s >= Speech.LIMIT) recStop("Sudah 10 menit, rekamannya dihentikan. Tekan Rekam untuk menambah.");
 }
 function recStop(why = "") {
   V.starting = 0; const r = V.rec; if (!r) return;
-  V.rec = null; clearInterval(r.timer); r.stream.getTracks().forEach((t) => t.stop()); r.ctx.close().catch(() => {});
-  voiceQueue(r, r.cut.flush()); V.micErr = why || (r.cut.heard ? "" : "Tidak ada suara yang terdengar. Cek mikrofonnya, lalu coba lagi."); voicePaint(); render();
+  V.rec = null; recClose(r);
+  voiceQueue(r, r.cut.flush()); V.micErr = why || (r.cut.heard ? "" : "Tidak ada suara yang terdengar. Cek mikrofonnya, lalu coba lagi."); voicePaint(); render(); miniNext();
 }
+const recClose = (r) => { clearInterval(r.timer); r.stream.getTracks().forEach((t) => t.stop()); r.ctx.close().catch(() => {}); };
 function voiceQueue(r, parts) { if (!parts.length) return; V.queue.push(...parts.map((pcm) => ({ pcm, d: r.d, key: r.key }))); voicePump(); }
 /** Satu per satu. Yang gagal tetap di antrean sampai Coba lagi. */
 async function voicePump() {
@@ -62,7 +63,7 @@ async function voicePump() {
     }
     voicePaint();
   }
-  V.busy = false; voicePaint();
+  V.busy = false; voicePaint(); miniNext();
 }
 function voiceAppend({ d, key }, s) {
   d.text = Speech.join(d.text, s); if (d === V.d) { // kursor dan bagian yang sedang dibetulkan tidak bergeser
@@ -70,6 +71,33 @@ function voiceAppend({ d, key }, s) {
   voiceKeep(d, key);
 }
 const voiceDrop = () => { V.queue = []; if (V.err && V.err.go === voicePump) V.err = null; mic("cancel").catch(() => {}); voicePaint(); };
+
+/* ------------------------------------------------------------------ dari widget dan Toki
+   Yang merekam tetap jendela ini (boleh tersembunyi); widget hanya mengirim perintah dan menampilkan keadaannya. Jendela baru dibuka untuk Cek dulu atau kalau ada yang perlu dibaca. */
+let miniLast = "";
+function miniTell(again) {
+  if (!TAURI) return;
+  const r = V.rec, s = V.mini ? { on: true, step: V.starting || V.mini === "wait" ? "start" : r ? "rec" : V.ask ? "ask" : "text", t0: r ? r.t0 : 0, quiet: !!r && !r.cut.heard && Date.now() - r.t0 > 5000, text: V.d.text.slice(-200) } : { on: false }, j = JSON.stringify(s);
+  if (again || j !== miniLast) { miniLast = j; window.__TAURI__.event.emit("voice-mini", s); }
+}
+function miniOpen() { const e = V.micErr; V.mini = false; UI.modalEl = null; openVoice(); V.micErr = e; voicePaint(); miniTell(); if (TAURI) TAURI.invoke("open_main").catch(() => {}); }
+async function miniStart() {
+  if (V.mini) return miniTell(true);
+  if (!S.token) { TAURI.invoke("open_main").catch(() => {}); return; }
+  const d = voiceDraft(), busy = V.rec || V.starting || V.busy || V.queue.length || V.ask; if (!busy) { V.mini = "wait"; miniTell(); V.pc = null; await voiceStatus(); if (!V.mini) return; }
+  if (busy || !V.pc || !V.pc.model || d.text.trim() || d.items.length) return miniOpen(); // ada draf lama, atau pengenal suaranya belum diunduh: lanjut di jendela utama
+  V.mini = true; miniTell(); await recStart(); if (V.mini && !V.rec) miniOpen();
+}
+/** Dipanggil tiap satu tahap selesai: teks lengkap → susun → buka Cek dulu. */
+function miniNext() {
+  if (!V.mini || V.rec || V.starting || V.busy || V.ask) return;
+  if (V.err || V.queue.length || !V.d.text.trim()) miniOpen(); else voiceParse().then(() => { if (V.mini) miniOpen(); });
+}
+function miniCancel() {
+  if (!V.mini) return miniTell(true);
+  V.mini = false; const r = V.rec; V.starting = 0; V.rec = null; if (r) recClose(r); if (V.ask) voiceStopAsk(); voiceDrop(); V.micErr = ""; voiceClear(); voicePaint(); miniTell(); render();
+}
+const miniAction = (k) => ({ start: miniStart, stop: () => (V.mini && V.rec ? recStop() : miniTell(true)), cancel: miniCancel, hello: () => miniTell(true) }[k] || (() => {}))();
 
 /* ------------------------------------------------------------------ pengenal suara (model) */
 const voiceStatus = () => (PC_VOICE() ? mic("status").then((x) => { V.pc = x || { engine: false }; }, () => { V.pc = { engine: false }; }).then(voicePaint) : null);
@@ -88,7 +116,7 @@ function voiceInit() {
   document.addEventListener("mouseup", () => setTimeout(() => { if (V.later) voicePaint(); }, 0));
   if (!TAURI) return;
   window.__TAURI__.event.listen("voice-dl", ({ payload: [got, all] }) => { if (!V.dl) return; Object.assign(V.dl, { got, all }); for (const e of document.querySelectorAll(".vc-dl")) { e.querySelector("i").style.width = (got / all) * 100 + "%"; e.querySelector("span").textContent = dlText(); } });
-  window.__TAURI__.event.listen("main-hidden", () => recStop("Rekaman dihentikan karena jendela Timeloo ditutup."));
+  window.__TAURI__.event.listen("main-hidden", () => V.mini || recStop("Rekaman dihentikan karena jendela Timeloo ditutup."));
 }
 const dlBar = () => h("div", { class: "vc-dl" }, h("div", { class: "ms-bar" }, h("i", { style: { width: (V.dl.got / V.dl.all) * 100 + "%", background: "var(--ok)" } })), h("span", { class: "muted small" }, dlText()));
 function voiceSettings() {
@@ -134,6 +162,7 @@ function voiceView() {
   voicePaint(true); return voiceBox;
 }
 function voicePaint(force) {
+  if (V.mini) miniTell();
   if (!V.d || (force !== true && UI.view !== "voice")) return;
   if (force !== true && Date.now() - (UI.down || 0) < 1500) { V.later = true; return; } // tombol sedang ditekan: jangan ganti elemennya
   V.later = false; const now = V.d.step === "check" && V.d.items.length ? "check" : "text"; if (now === "check" && voiceBox.dataset.step === now && typing()) return; // jangan ganti kolom yang sedang diketik

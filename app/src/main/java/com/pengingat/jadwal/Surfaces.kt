@@ -55,6 +55,12 @@ object Surfaces {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
+    /** Tombol mikrofon: layar Catat suara dan langsung merekam. Kembali = ke Home, seperti pintasan ikonnya. */
+    private fun RemoteViews.mic(ctx: Context) = setOnClickPendingIntent(R.id.btn_mic, PendingIntent.getActivities(
+        ctx, 6, arrayOf(Intent(ctx, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), Intent(ctx, VoiceActivity::class.java).setAction(VoiceActivity.RECORD)),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    ))
+
     private fun openAlarm(ctx: Context): PendingIntent = PendingIntent.getActivity(
         ctx, 4, Intent(ctx, AlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -266,6 +272,7 @@ object Surfaces {
         if (next != null && st.nextToday) {
             val (num, unit) = countdown(next, now)
             return RemoteViews(pkg, R.layout.widget_next).apply {
+                mic(ctx)
                 setTextViewText(R.id.tv_label, if (next.isSnooze) "DERING DITUNDA" else "PENGINGAT BERIKUTNYA")
                 setTextViewText(R.id.tv_title, next.title)
                 setTextViewText(R.id.tv_time, eventTime(next))
@@ -279,6 +286,7 @@ object Surfaces {
             }
         }
         return RemoteViews(pkg, R.layout.widget_empty).apply {
+            mic(ctx)
             setTextViewText(R.id.tv_sub, emptySub(next, now))
             setOnClickPendingIntent(R.id.w_root, openMain(ctx))
         }
@@ -299,6 +307,7 @@ object Surfaces {
         }
         val next = st.next
         if (next != null && st.nextToday) return RemoteViews(pkg, R.layout.widget_s_next).apply {
+            mic(ctx)
             setTextViewText(R.id.tv_label, if (next.isSnooze) "Ditunda" else "Berikutnya")
             setTextViewText(R.id.tv_time, if (next.lead < 0) "Hari ini" else hm(next.begin))
             setTextViewText(R.id.tv_title, next.title)
@@ -306,6 +315,7 @@ object Surfaces {
             setOnClickPendingIntent(R.id.w_root, openMain(ctx))
         }
         return RemoteViews(pkg, R.layout.widget_s_empty).apply {
+            mic(ctx)
             setTextViewText(R.id.tv_sub, if (next == null) "2 hari ke depan kosong" else emptySub(next, now, short = true))
             setOnClickPendingIntent(R.id.w_root, openMain(ctx))
         }
@@ -327,6 +337,7 @@ object Surfaces {
         if (next != null && st.nextToday) {
             val (num, unit) = countdown(next, now)
             return RemoteViews(pkg, R.layout.widget_l1_next).apply {
+                mic(ctx)
                 setTextViewText(R.id.tv_title, next.title)
                 setTextViewText(R.id.tv_sub, "${if (next.lead < 0) "Seharian" else hm(next.begin)} · berdering ${hm(next.triggerAt)}")
                 setTextViewText(R.id.tv_num, num)
@@ -335,6 +346,7 @@ object Surfaces {
             }
         }
         return RemoteViews(pkg, R.layout.widget_l1_empty).apply {
+            mic(ctx)
             setTextViewText(R.id.tv_sub, emptySub(next, now, short = true))
             setOnClickPendingIntent(R.id.w_root, openMain(ctx))
         }
@@ -370,6 +382,7 @@ object Surfaces {
     private fun buildLarge(ctx: Context, st: WState, now: Long): RemoteViews {
         if (st.ringing.isNotEmpty() || st.warn) return buildMedium(ctx, st, now)
         val rv = RemoteViews(ctx.packageName, R.layout.widget_xl)
+        rv.mic(ctx)
         val today = dayStart(now)
         val (allDay, timedAll) = dayEvents(ctx, today)
         val (_, tomorrowTimed) = dayEvents(ctx, today + 24 * HOUR)
@@ -521,7 +534,7 @@ object Surfaces {
         RemoteViews(ctx.packageName, if (wide) R.layout.widget_toki_wide else R.layout.widget_toki).apply {
             setImageViewResource(R.id.iv_toki, m.img)
             setContentDescription(R.id.iv_toki, "Toki: ${m.label.lowercase()}")
-            if (wide) setTextViewText(R.id.tv_label, m.label)
+            if (wide) { setTextViewText(R.id.tv_label, m.label); mic(ctx) }
             setTextViewText(R.id.tv_title, if (wide) m.title else m.label.lowercase().replaceFirstChar { it.uppercase() })
             val sub = if (wide) m.sub else m.title
             setTextViewText(R.id.tv_sub, sub)

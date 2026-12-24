@@ -45,6 +45,24 @@ function focusBtn(taskId, title) {
     onclick: () => T && T.invoke("pomo_start", { taskId, title }) }, `▶ Fokus ${m}`);
 }
 
+/* Catat suara dari widget. Perekamnya jendela utama (voice.js, bagian "dari widget dan Toki"). */
+let vm = { on: false };
+const MIC = '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>';
+const recTime = () => { const s = Math.max(0, Math.floor((Date.now() - vm.t0) / 1000)); return `${Math.floor(s / 60)}.${pad(s % 60)}`; };
+/** Dengan tulisan kalau ruangnya ada, selain itu ikon saja. */
+const micBtn = (cls, label) => h("button", { class: cls, title: "Catat suara: ngomong, lalu dicek dulu sebelum disimpan", "aria-label": "Catat suara", onclick: () => daily("voice:start") }, h("span", { class: "w-mic", svg: SV(MIC) }), label || null);
+const winBtns = () => [h("button", { class: "w-x", title: "Kecilkan jadi Toki", "aria-label": "Kecilkan jadi Toki", onclick: () => T && T.invoke("widget_to_pet") }, "▾"),
+  h("button", { class: "w-x", title: "Sembunyikan widget (bisa dimunculkan lagi dari ikon tray)", "aria-label": "Sembunyikan widget", onclick: () => T && T.invoke("hide_widget") }, "✕")];
+function renderVoice(S) {
+  const rec = vm.step === "rec", old = document.getElementById("w-rec"), title = { start: "MENYALAKAN MIKROFON", rec: "MEREKAM ", text: "JADI TEKS", ask: "MENYUSUN TASK" }[vm.step];
+  const say = vm.text ? (vm.text.length >= 200 ? "…" : "") + vm.text : vm.quiet ? "Belum ada suara yang terdengar. Cek mikrofonnya." : rec ? "Ceritakan apa saja yang harus dikerjakan. Teksnya menyusul sedikit." : "Sebentar…";
+  if (old && old.dataset.k === vm.step + say) { const t = document.getElementById("w-time"); if (t) t.textContent = recTime(); return; } // tombolnya jangan diganti saat ditekan
+  document.getElementById("w").replaceChildren(h("div", { class: "w-h", id: "w-rec", "data-k": vm.step + say }, h("i", { class: "w-dot" + (rec ? " on" : "") }), h("span", { "data-tauri-drag-region": "" }, title, rec ? h("b", { id: "w-time" }, recTime()) : null), h("div", { class: "sp", "data-tauri-drag-region": "" }), winBtns()),
+    h("div", { class: "w-say" + (vm.text ? "" : " muted"), role: "status" }, h("div", {}, say)),
+    h("div", { class: "w-cr" }, h("span", {}), h("button", { class: "w-btn", onclick: () => daily("voice:cancel") }, "Batal"), rec ? h("button", { class: "w-btn w-go", onclick: () => daily("voice:stop") }, "Selesai") : null),
+    dailyBar(S));
+}
+
 /* Baris Daily Life di bawah widget: +1 teguk, urungkan, Sleep/Wake. Aksinya dijalankan jendela utama
    (lewat event), supaya hanya ada satu penulis data dan antrean offline tetap satu. */
 const daily = (kind) => window.__TAURI__ && window.__TAURI__.event.emit("daily-action", kind);
@@ -75,8 +93,7 @@ function renderPomo(S) {
     h("img", { class: "logo", src: "logo.svg", alt: "" }),
     h("span", { "data-tauri-drag-region": "" }, (PLABEL[pomo.phase] || "FOKUS") + (pomo.paused_left_ms ? " · DIJEDA" : "")),
     h("div", { class: "sp", "data-tauri-drag-region": "" }),
-    h("button", { class: "w-x", title: "Kecilkan jadi Toki", "aria-label": "Kecilkan jadi Toki", onclick: () => T && T.invoke("widget_to_pet") }, "▾"),
-    h("button", { class: "w-x", title: "Sembunyikan widget", "aria-label": "Sembunyikan widget", onclick: () => T && T.invoke("hide_widget") }, "✕"));
+    micBtn("w-x w-hm"), winBtns());
   document.getElementById("w").replaceChildren(head,
     h("div", { class: "w-t", style: { fontSize: "34px", fontVariantNumeric: "tabular-nums" }, onclick: openMain }, mmss(left)),
     h("div", { class: "w-m" }, t ? t.title : (pomo.title || "Fokus umum")),
@@ -92,6 +109,7 @@ function renderPomo(S) {
 function render() {
   let S = {};
   try { S = JSON.parse(localStorage.getItem("pengingat")) || {}; } catch { /* kosong */ }
+  if (vm.on && S.token) { renderVoice(S); return; }
   if (pomo && pomo.active && S.token) { renderPomo(S); return; }
   const now = new Date(), blocks = Object.values(S.blocks || {}).sort((a, b) => a.start_ts - b.start_ts);
   // sesi milik task yang sudah Selesai tidak ditampilkan lagi (sama seperti di HP)
@@ -102,15 +120,14 @@ function render() {
     h("img", { class: "logo", src: "logo.svg", alt: "" }),
     h("span", { "data-tauri-drag-region": "" }, next && next.start_ts * 1000 <= now ? "SEKARANG" : "BERIKUTNYA"),
     h("div", { class: "sp", "data-tauri-drag-region": "" }),
-    h("button", { class: "w-x", title: "Kecilkan jadi Toki", "aria-label": "Kecilkan jadi Toki", onclick: () => T && T.invoke("widget_to_pet") }, "▾"),
-    h("button", { class: "w-x", title: "Sembunyikan widget (bisa dimunculkan lagi dari ikon tray)", "aria-label": "Sembunyikan widget", onclick: () => T && T.invoke("hide_widget") }, "✕"));
+    winBtns());
   const kids = [head];
   if (!S.token) {
     kids.push(h("div", { class: "w-e" }, "Buka aplikasi Timeloo dan masuk dulu."));
   } else if (ask && !(next && next.start_ts * 1000 <= now)) {
     // sesi sudah lewat tapi belum ditandai selesai: tanya sekali di sini
     const bs = new Date(ask.block.start_ts * 1000), be = new Date(ask.block.end_ts * 1000);
-    head.children[1].textContent = "SUDAH?";
+    head.children[1].textContent = "SUDAH?"; head.insertBefore(micBtn("w-x w-hm"), head.children[3]);
     kids.push(h("div", { class: "w-t", title: "Buka aplikasi", onclick: openMain }, ask.task.title),
       h("div", { class: "w-m" }, `Jadwalnya ${when(bs)} ${hm(bs)}–${hm(be)}`),
       h("div", { class: "w-cr" },
@@ -120,7 +137,7 @@ function render() {
     if (next) kids.push(h("div", { class: "w-l" }, h("div", {}, h("b", {}, hm(new Date(next.start_ts * 1000))),
       h("span", {}, `${when(new Date(next.start_ts * 1000))} · ${((S.tasks || {})[next.task_id] || {}).title || next.title || "Blok waktu"}`))));
   } else if (chase && !(next && next.start_ts * 1000 <= now)) {
-    head.children[1].textContent = "TAGIH";
+    head.children[1].textContent = "TAGIH"; head.insertBefore(micBtn("w-x w-hm"), head.children[3]);
     kids.push(h("div", { class: "w-t", title: "Buka aplikasi", onclick: () => daily("chase:" + chase.id) }, Stale.chaseTitle(chase)),
       h("div", { class: "w-m" }, `Menunggu ${chase.waiting_for || "balasan"}`),
       h("div", { class: "w-cr" },
@@ -129,7 +146,7 @@ function render() {
         h("button", { class: "w-btn", title: "Tanya lagi 3 jam lagi", onclick: () => { Stale.later("chase:" + chase.id); render(); } }, "Nanti")));
   } else if (!next) {
     kids.push(h("div", { class: "w-t", onclick: openMain }, "Tidak ada jadwal"), h("div", { class: "w-e" }, "Buka Calendar untuk menjadwalkan task."));
-    if (S.token) kids.push(h("div", { class: "w-cr" }, h("span", {}), focusBtn(null, "")));
+    if (S.token) kids.push(h("div", { class: "w-cr" }, h("span", {}), micBtn("w-btn", "Catat"), focusBtn(null, "")));
   } else {
     const t = (S.tasks || {})[next.task_id], p = t && (S.projects || {})[t.project_id];
     const bs = new Date(next.start_ts * 1000), be = new Date(next.end_ts * 1000), live = bs <= now;
@@ -140,6 +157,7 @@ function render() {
       h("div", { class: "w-cr" },
         h("div", { class: "w-c" + (live ? " live" : "") }, live ? `Berlangsung · sisa ${dur(be - now)}` : `Mulai dalam ${dur(bs - now)}`),
         // sesi Kerja sedang berjalan → fokus untuk task itu; acara (Pengingat) → tanpa tombol; selain itu fokus umum
+        micBtn("w-btn w-ico"),
         live && t ? (Stale.isWork(t) ? focusBtn(t.id, t.title) : null) : focusBtn(null, "")));
     const rest = upcoming.slice(1).filter((b) => sameDay(new Date(b.start_ts * 1000), now)).slice(0, 3);
     if (rest.length) kids.push(h("div", { class: "w-l" }, rest.map((b) => {
@@ -154,9 +172,10 @@ window.addEventListener("storage", render);
 if (T) {
   T.invoke("pomo_state").then((p) => { pomo = p; render(); }).catch(() => {});
   window.__TAURI__.event.listen("pomo", (e) => { pomo = e.payload; render(); });
-  setInterval(() => { if (pomo && pomo.active) render(); }, 1000);
+  Promise.resolve(window.__TAURI__.event.listen("voice-mini", (e) => { vm = e.payload || { on: false }; render(); })).then(() => daily("voice:hello")); // halaman dimuat ulang di tengah rekaman
+  setInterval(() => { if (vm.on || (pomo && pomo.active)) render(); }, 1000);
 }
 const alive = () => { if (T) T.invoke("surface_alive").catch(() => {}); }; // dipantau penjaga di main.rs
-setInterval(() => { render(); alive(); }, 20_000);
+setInterval(() => { render(); alive(); if (vm.on) daily("voice:hello"); }, 20_000);
 render();
 alive();

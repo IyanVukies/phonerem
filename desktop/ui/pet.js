@@ -14,6 +14,7 @@ const ANIM = {
   level_up:  { row: 5, frames: 5, ms: 120 },
   tidur:     { row: 6, frames: 4, ms: 420 },
   istirahat: { row: 7, frames: 8, ms: 400 }, // ocha setelah fokus
+  mencatat:  { row: 3, frames: 4, ms: 160 }, // Catat suara: pose menulis yang sama, tanpa bar waktu
 };
 let SCALE = 3, CELL = 40 * SCALE; // diubah lewat Settings › Ukuran Toki (0.75× / 1× / 1.5×)
 const SOON_MIN = 10;
@@ -27,7 +28,7 @@ const hm = (d) => `${pad(d.getHours())}.${pad(d.getMinutes())}`;
 const isoDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const short = (s, n = 22) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
-let ringing = null, pomo = null;
+let ringing = null, pomo = null, vm = { on: false }; // vm = Catat suara yang dimulai dari widget/Toki (voice.js)
 const pomoActive = () => !!(pomo && pomo.active);
 let state = "santai", info = { title: "", text: "" }, frac = 0;
 
@@ -53,6 +54,10 @@ function compute() {
   frac = 0;
   if (!S.token) return ["tidur", { title: "Belum masuk", text: "Buka Timeloo lalu masuk dulu." }];
   if (ringing) return ["berdering", { title: short(ringing.title), text: "Waktunya! Cek jendela dering." }];
+  if (vm.on) {
+    const s = Math.max(0, Math.floor((nowMs - vm.t0) / 1000)), title = { start: "Menyalakan mikrofon", rec: vm.quiet ? "Belum terdengar" : `Merekam ${Math.floor(s / 60)}.${pad(s % 60)}`, text: "Jadi teks…", ask: "Menyusun task…" }[vm.step];
+    return ["mencatat", { title, text: "", voice: vm.step, key: "v" + vm.step }];
+  }
   const asleep = Object.values(S.sleep || {}).find((r) => r.wake_ts == null);
   if (asleep) return ["tidur", { title: "Sedang tidur…", text: `sejak ${hm(new Date((asleep.actual_sleep_ts ?? asleep.sleep_ts) * 1000))} · klik kanan › Wake` }];
   if (next && minsTo <= SOON_MIN) return ["siap", { title: short(title(next)), text: `${minsTo} mnt lagi!` }];
@@ -108,7 +113,10 @@ function paintBubble() {
   if (info.key) {
     const q = document.createElement("div"); q.className = "q";
     const btn = (label, fn) => { const b = document.createElement("button"); b.textContent = label; b.onclick = fn; q.append(b); };
-    if (info.chase) {
+    if (info.voice) {
+      if (info.voice === "rec") btn("Selesai", () => daily("voice:stop"));
+      btn("Batal", () => daily("voice:cancel"));
+    } else if (info.chase) {
       const id = info.chase.id;
       btn("Sudah", () => daily("got:" + id)); btn("Tagih", () => daily("chase:" + id));
       btn("Nanti", () => { Stale.later("chase:" + id); refresh(); });
@@ -136,6 +144,7 @@ async function refresh() {
   state = s; info = i;
   // pertanyaan "sudah?" tampil terus sampai dijawab; digambar ulang hanya kalau isinya berganti
   if (isAsk !== wasAsk) { if (isAsk) { clearTimeout(bubbleTimer); paintBubble(); el.bubble.classList.add("show"); } else { paintBubble(); if (!hover) el.bubble.classList.remove("show"); } }
+  if (info.voice && isAsk === wasAsk) { const b = el.bubble.querySelector("b"); if (b) b.textContent = info.title; } // hanya jamnya, tombolnya jangan diganti saat ditekan
   if (changed) frame = 0;
   el.bar.style.display = state === "fokus" ? "block" : "none";
   el.fill.style.width = `${Math.round(frac * 100)}%`;
@@ -146,6 +155,7 @@ async function refresh() {
 }
 
 // ------------------------------------------------------------------ interaksi: klik = widget, seret = pindah
+const tap = () => (vm.on && vm.step === "rec" ? daily("voice:stop") : invoke("pet_to_widget")); // sedang merekam: klik = selesai
 let down = null;
 el.toki.addEventListener("mousedown", (e) => {
   if (e.button !== 0) return;
@@ -159,16 +169,17 @@ window.addEventListener("mousemove", (e) => {
   }
 });
 window.addEventListener("mouseup", () => {
-  if (down && !down.moved) invoke("pet_to_widget");
+  if (down && !down.moved) tap();
   down = null;
 });
-el.toki.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") invoke("pet_to_widget"); });
+el.toki.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") tap(); });
 el.toki.addEventListener("mouseenter", () => { hover = true; showBubble(); });
 el.toki.addEventListener("mouseleave", () => { hover = false; if (!info.key) el.bubble.classList.remove("show"); });
 window.addEventListener("contextmenu", (e) => { e.preventDefault(); el.menu.classList.toggle("show"); if (!info.key) el.bubble.classList.remove("show"); });
 window.addEventListener("mousedown", (e) => { if (!el.menu.contains(e.target)) el.menu.classList.remove("show"); }, true);
 window.addEventListener("blur", () => el.menu.classList.remove("show"));
 const daily = (kind) => T && T.event.emit("daily-action", kind);
+document.getElementById("m-voice").onclick = () => { el.menu.classList.remove("show"); daily(vm.on ? "voice:stop" : "voice:start"); };
 document.getElementById("m-focus").onclick = () => {
   el.menu.classList.remove("show");
   if (pomoActive()) invoke("pomo_stop"); else invoke("pomo_start", { taskId: null, title: "" });
@@ -188,7 +199,9 @@ window.addEventListener("storage", refresh);
 if (T) T.event.listen("toki-scale", (e) => applyScale(e.payload));
 invoke("toki_size").then((k) => { if (k) applyScale(k); });
 if (T) T.event.listen("pomo", refresh);
-setInterval(() => { if (pomo && pomo.active) refresh(); }, 1000);
+if (T) Promise.resolve(T.event.listen("voice-mini", (e) => { vm = e.payload || { on: false }; refresh(); })).then(() => daily("voice:hello"));
+setInterval(() => { if (vm.on || (pomo && pomo.active)) refresh(); }, 1000);
+setInterval(() => { if (vm.on) daily("voice:hello"); }, 20_000);
 setInterval(refresh, 5000);
 refresh();
 requestAnimationFrame(tick);

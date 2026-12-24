@@ -223,10 +223,10 @@ function pushAlarms() {
   TAURI.invoke("set_alarms", { alarms }).catch(() => {});
 }
 /** Token habis: data dan antrean tetap disimpan, alarm tetap berbunyi, tinggal masuk lagi. */
-function expire() { recStop(); S.token = ""; S.expired = true; save(); pushAlarms(); UI.open = null; render(true); }
+function expire() { recStop(); V.mini = false; miniTell(); S.token = ""; S.expired = true; save(); pushAlarms(); UI.open = null; render(true); }
 /** Keluar sendiri: data lokal dibersihkan, yang belum terkirim tetap menunggu akun ini masuk lagi. */
 async function logout() {
-  recStop(); if (V.queue.length) voiceDrop();
+  miniCancel(); recStop(); if (V.queue.length) voiceDrop();
   await api("POST", "/v1/auth/logout").catch(() => {});
   const q = Store.unsent(S); S = blank({ server: S.server, user: S.user, v9: S.v9, rep: S.rep, q });
   save(); pushAlarms(); UI.open = null; UI.modalEl = null; hideUndo(); render(true);
@@ -1201,7 +1201,8 @@ const dayName = (ts) => { const d = new Date(ts * 1000); return `${HARI[d.getDay
 // --- aksi cepat dari widget / Toki (lewat event Tauri, dijalankan di jendela utama)
 function dailyAction(kind) {
   if (!S.token) return;
-  if (kind === "sip") addSip();
+  if (kind.startsWith("voice:")) miniAction(kind.slice(6));
+  else if (kind === "sip") addSip();
   else if (kind === "undo") undoSip();
   else if (kind === "sleep") sleepToggle();
   else if (/^(got|chase):/.test(kind)) { // jawaban tagihan dari Toki / widget

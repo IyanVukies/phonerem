@@ -97,6 +97,39 @@ class VoiceTest : TestKit() {
         a.onRequestPermissionsResult(7, arrayOf(Manifest.permission.RECORD_AUDIO), intArrayOf(PackageManager.PERMISSION_DENIED)); has(root(a), "tetap bisa diketik"); has(root(a), "Buka izin aplikasi"); edit(a).setText("ketik"); has(root(a), "Susun task")
     }
 
+    // ------------------------------------------------------------------ tombol di widget
+
+    private fun tapped() = android.content.Intent(ctx, VoiceActivity::class.java).setAction(VoiceActivity.RECORD)
+    @Test fun tombolWidgetLangsungMerekam() {
+        val c = Robolectric.buildActivity(VoiceActivity::class.java, tapped()).setup(); settle(); val a = c.get(); assertEquals(1, mic.starts.size); has(root(a), "Selesai"); mic.ev!!.partial("beli tinta")
+        c.pause(); c.resume(); settle(); assertEquals("kembali ke layar tidak merekam sendiri", 1, mic.starts.size); assertEquals("beli tinta", Voice.load(ctx).text)
+        c.pause(); c.newIntent(tapped()); c.resume(); settle(); assertEquals("ditekan lagi saat layarnya sudah terbuka", 2, mic.starts.size)
+        val b = android.os.Bundle(); c.pause().saveInstanceState(b); Robolectric.buildActivity(VoiceActivity::class.java, tapped()).create(b).start().restoreInstanceState(b).resume().visible(); settle(); assertEquals("layar diputar", 2, mic.starts.size)
+    }
+    @Test fun tombolWidgetTidakMenimpaUsulanDanTidakJalanDariRiwayat() {
+        Robolectric.buildActivity(VoiceActivity::class.java, tapped().addFlags(android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)).setup(); settle(); assertEquals(0, mic.starts.size)
+        propose(); val a = Robolectric.buildActivity(VoiceActivity::class.java, tapped()).setup().get(); settle(); assertEquals(0, mic.starts.size); has(root(a), "Cek dulu")
+        shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(Manifest.permission.RECORD_AUDIO); Voice.save(ctx, Voice.Draft())
+        val d = Robolectric.buildActivity(VoiceActivity::class.java, tapped()).setup().get(); settle(); assertNotNull("izin ditanya", shadowOf(d).lastRequestedPermission); assertEquals(0, mic.starts.size)
+    }
+    /** Semua widget yang punya tombolnya: digambar di ukuran biasa, tombolnya membuka layar suara di atas Home. */
+    @Test fun widgetPunyaTombolMikrofon() {
+        val now = System.currentTimeMillis(); val r = Reminder("k", now + 47 * 60_000, 1, now + 57 * 60_000, "Bimbingan tesis dengan Pak Dosen", "Lab Sistem Produksi", 10, end = now + 117 * 60_000)
+        val cls = Class.forName("com.pengingat.jadwal.Surfaces\$WState"); val con = cls.declaredConstructors[0].apply { isAccessible = true }
+        fun st(n: Reminder?) = con.newInstance(emptyList<Reminder>(), emptyList<String>(), true, listOfNotNull(n), n, n != null)
+        val act = Robolectric.buildActivity(android.app.Activity::class.java).setup().get(); val dp = ctx.resources.displayMetrics.density
+        for ((fn, w, hh) in listOf(Triple("buildMedium", 360, 170), Triple("buildMedium", 250, 150), Triple("buildSmall", 172, 170), Triple("buildSmall", 150, 150), Triple("buildSlim", 360, 72), Triple("buildSlim", 250, 60), Triple("buildLarge", 360, 380))) for (n in listOf(r, null)) {
+            val m = Surfaces::class.java.getDeclaredMethod(fn, android.content.Context::class.java, cls, Long::class.javaPrimitiveType).apply { isAccessible = true }
+            val rv = m.invoke(Surfaces, ctx, st(n), now) as android.widget.RemoteViews; val v = rv.apply(act, android.widget.FrameLayout(act)); val name = "widget_mic_${fn}_${w}_${if (n == null) "kosong" else "ada"}"
+            v.measure(View.MeasureSpec.makeMeasureSpec((w * dp).toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec((hh * dp).toInt(), View.MeasureSpec.EXACTLY)); v.layout(0, 0, v.measuredWidth, v.measuredHeight); shot(v, name)
+            val b = v.findViewById<View>(R.id.btn_mic); assertNotNull(name, b); assertEquals("Catat suara", b.contentDescription); val box = android.graphics.Rect(); assertTrue(name, b.getGlobalVisibleRect(box) || b.width > 0)
+            var x = 0; var y = 0; var q: View = b; while (q !== v) { x += q.left; y += q.top; q = q.parent as View }
+            assertTrue("$name keluar: $x,$y", x >= 0 && y >= 0 && x + b.width <= v.width && y + b.height <= v.height && b.width >= 32 * dp)
+            val app = shadowOf(RuntimeEnvironment.getApplication()); while (app.nextStartedActivity != null) Unit
+            b.performClick(); settle(); val seen = generateSequence { app.nextStartedActivity ?: shadowOf(act).nextStartedActivity }.toList(); assertTrue("$name: $seen", seen.any { it.component?.className == VoiceActivity::class.java.name && it.action == VoiceActivity.RECORD })
+        }
+    }
+
     // ------------------------------------------------------------------ jawaban server
 
     @Test fun jawabanAnehTidakMembuatMacet() {
