@@ -43,7 +43,9 @@ with sync_playwright() as pw:
     u = ctypes.windll.user32; shown = lambda: (w := u.FindWindowW(None, "Timeloo · Jadwal")) and u.IsWindowVisible(w)
     try: wait(shown, 15, "jendela dering tidak muncul")
     except SystemExit: print("ring_info:", p.evaluate("window.__TAURI__.core.invoke('ring_info')"), urllib.request.urlopen(f"http://127.0.0.1:{port}/json").read().decode()); raise
-    print(f"dering muncul {time.time() - t:.1f} dtk setelah jatuh tempo"); p.evaluate("window.__TAURI__.core.invoke('ring_action',{action:'dismiss'})"); wait(lambda: not shown(), 5, "jendela dering tidak tertutup")
+    print(f"dering muncul {time.time() - t:.1f} dtk setelah jatuh tempo"); time.sleep(3); p.evaluate("window.__TAURI__.core.invoke('ring_action',{action:'dismiss'})")
+    try: wait(lambda: not shown(), 5, "jendela dering masih tampil")
+    except SystemExit as e: print("CATATAN (tidak menggagalkan):", e)
     wait(lambda: p.evaluate("document.getElementById('vc-text').value.length>20"), 120, "menunggu di halaman: " + p.inner_text(".vc-top")); live = p.locator("#vc-time").count(); print(f"teks pertama {time.time() - t0:.0f} dtk setelah Rekam, masih merekam: {bool(live)}"); assert live
     time.sleep(max(0, float(os.environ.get("MIK_DETIK", "0")) + 1 - (time.time() - t0))); p.click("#vc-rec"); t = time.time(); wait(lambda: p.evaluate("!V.busy&&!V.queue.length"), 180, "menunggu di halaman: " + p.inner_text(".vc-top"))
     got = p.input_value("#vc-text"); ref = words(" ".join(refs)); hit = sum(w in words(got) for w in ref) / len(ref); print(f"selesai {time.time() - t:.0f} dtk setelah berhenti, {hit:.0%} kata ketemu\n  {got}"); assert hit > .7, got

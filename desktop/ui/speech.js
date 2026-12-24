@@ -57,6 +57,8 @@ const Speech = (() => {
     s = s.replace(/(\S.{1,80}?)(?:[\s,.]+\1){3,}/gi, "$1");
     return !/[\p{L}\p{N}]/u.test(s) || GHOST.test(s) ? "" : s;
   }
+  /** Teks yang belum ikut disusun: tambahan di belakang, atau semuanya kalau bagian lamanya diubah. */
+  const rest = (now, sent) => { const a = now.trim(), b = (sent || "").trim(); return a.startsWith(b) ? a.slice(b.length).trim() : a; };
   const join = (a, b) => (!b ? a : a && !/\s$/.test(a) ? `${a} ${b}` : a + b);
 
   /* ---- waktu ---- */
@@ -109,7 +111,7 @@ const Speech = (() => {
   /** Draf dari disk: bentuknya diperiksa, supaya draf rusak tidak membuat layarnya gagal. */
   function draft(o) {
     const ok = (x) => x && typeof x.k === "string" && typeof x.title === "string" && Array.isArray(x.unsure) && (!x.repeat || x.repeat.freq) && (x.date === null || isDate(x.date));
-    return { text: typeof (o && o.text) === "string" ? o.text : "", note: text(o && o.note, 300), step: o && o.step === "check" ? "check" : "text", items: Array.isArray(o && o.items) ? o.items.filter(ok) : [] };
+    return { text: typeof (o && o.text) === "string" ? o.text : "", sent: text(o && o.sent, 1) ? o.sent : "", note: text(o && o.note, 300), step: o && o.step === "check" ? "check" : "text", items: Array.isArray(o && o.items) ? o.items.filter(ok) : [] };
   }
 
   /** Tanda "Cek" yang kolomnya memang ada di kartu itu. */
@@ -137,6 +139,6 @@ const Speech = (() => {
       return out;
     });
   }
-  return { RATE, FRAME, MAX_TEXT, LIMIT, UNSURE, splitter, batch, tidy, join, clock, isDate, span, first, clean, draft, marks, problem, ops };
+  return { RATE, FRAME, MAX_TEXT, LIMIT, UNSURE, splitter, batch, tidy, rest, join, clock, isDate, span, first, clean, draft, marks, problem, ops };
 })();
 if (typeof module !== "undefined") module.exports = Speech;

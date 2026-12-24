@@ -12,7 +12,7 @@ function voiceDraft() {
   return V.d;
 }
 function voiceKeep(d = V.d, k = V.key) { try { if (d.text || d.items.length) localStorage.setItem(k, JSON.stringify(d)); else localStorage.removeItem(k); } catch { toast("Penyimpanan penuh. Draf suara hanya ada selama aplikasi terbuka."); } }
-const voiceClear = () => { Object.assign(V.d, { text: "", items: [], note: "", step: "text" }); V.err = null; V.open = null; voiceArea.value = ""; voiceKeep(); };
+const voiceClear = (left = "") => { Object.assign(V.d, { text: left, sent: "", items: [], note: "", step: "text" }); V.err = null; V.open = null; voiceArea.value = left; voiceKeep(); };
 
 /* ------------------------------------------------------------------ rekam */
 const MIC_ERR = { NotAllowedError: "Mikrofon tidak diizinkan. Buka Settings Windows, Privacy & security, Microphone, lalu izinkan aplikasi desktop.", NotFoundError: "Tidak ada mikrofon yang terpasang.", NotReadableError: "Mikrofon tidak bisa dipakai. Mungkin sedang dipakai aplikasi lain." };
@@ -85,6 +85,7 @@ function voiceInit() {
   voiceBox = h("div", { class: "vc" }); vcTop = h("section", { class: "vc-top" }); vcFoot = h("div", { class: "vc-foot" });
   voiceArea = h("textarea", { class: "input", id: "vc-text", maxlength: null, spellcheck: "false", "aria-label": "Teks ucapan", placeholder: "Teks ucapanmu muncul di sini. Bisa juga diketik atau ditempel.",
     oninput: (e) => { const had = !!V.d.text.trim(); V.d.text = e.target.value; voiceKeep(); if (had !== !!V.d.text.trim()) voicePaint(); } });
+  document.addEventListener("mouseup", () => setTimeout(() => { if (V.later) voicePaint(); }, 0));
   if (!TAURI) return;
   window.__TAURI__.event.listen("voice-dl", ({ payload: [got, all] }) => { if (!V.dl) return; Object.assign(V.dl, { got, all }); for (const e of document.querySelectorAll(".vc-dl")) { e.querySelector("i").style.width = (got / all) * 100 + "%"; e.querySelector("span").textContent = dlText(); } });
   window.__TAURI__.event.listen("main-hidden", () => recStop("Rekaman dihentikan karena jendela Timeloo ditutup."));
@@ -107,7 +108,7 @@ async function voiceParse() {
   try {
     const r = await api("POST", "/v1/voice/parse", { text }, S.server, { ms: 75_000, stop: me.stop }); if (V.ask !== me) return;
     const c = Speech.clean(r, S, Date.now(), () => Store.newId("")); d.note = c.note;
-    if (c.items.length) { d.items = c.items; d.step = "check"; V.open = null; document.querySelector(".main")?.scrollTo(0, 0); } else { d.items = []; V.err = { msg: c.note || "Tidak ada pekerjaan yang ketemu di teks itu." }; }
+    if (c.items.length) { d.items = c.items; d.sent = text; d.step = "check"; V.open = null; document.querySelector(".main")?.scrollTo(0, 0); } else { d.items = []; V.err = { msg: c.note || "Tidak ada pekerjaan yang ketemu di teks itu." }; }
     voiceKeep(); V.ai = "";
   } catch (e) {
     if (V.ask !== me) return;
@@ -134,7 +135,8 @@ function voiceView() {
 }
 function voicePaint(force) {
   if (!V.d || (force !== true && UI.view !== "voice")) return;
-  const now = V.d.step === "check" && V.d.items.length ? "check" : "text"; if (now === "check" && voiceBox.dataset.step === now && typing()) return; // jangan ganti kolom yang sedang diketik
+  if (force !== true && Date.now() - (UI.down || 0) < 1500) { V.later = true; return; } // tombol sedang ditekan: jangan ganti elemennya
+  V.later = false; const now = V.d.step === "check" && V.d.items.length ? "check" : "text"; if (now === "check" && voiceBox.dataset.step === now && typing()) return; // jangan ganti kolom yang sedang diketik
   voiceBox.dataset.step = now;
   if (now === "check") swapKids(voiceBox, ...checkView().filter(Boolean)); else textView();
 }
@@ -223,8 +225,9 @@ function itemRepeat(it) {
 }
 const saveBtn = () => { const n = V.d.items.filter((x) => x.on).length; return h("button", { type: "button", class: "btn primary", id: "vc-save", disabled: !n, onclick: voiceSave }, `Simpan ${n} task`); };
 function checkView() {
-  const d = V.d;
-  return [h("div", { class: "head" }, h("h1", {}, "Cek dulu")), h("p", { class: "sub" }, `${d.items.length} usulan dari ucapanmu. Belum ada yang tersimpan.${d.note ? " " + d.note : ""}`),
+  const d = V.d, left = Speech.rest(d.text, d.sent);
+  return [h("div", { class: "head" }, h("h1", {}, "Cek dulu")), h("p", { class: "sub" }, `${d.items.length} usulan dari ucapanmu. Belum ada yang tersimpan.${left ? " Teks yang ditambahkan terakhir belum disusun dan tetap jadi draf." : ""}`),
+    d.note ? h("div", { class: "vc-err" }, d.note) : null,
     h("div", { class: "vc-list" }, d.items.map(itemCard)),
     h("div", { class: "vc-foot stick" }, h("div", { class: "row" }, h("button", { type: "button", class: "btn", onclick: () => { d.step = "text"; V.open = null; voiceKeep(); voicePaint(); } }, "Kembali ke teks"), h("span", { class: "grow" }), saveBtn()))];
 }
@@ -233,9 +236,9 @@ function voiceSave() {
   const d = V.d, now = Date.now(), list = d.items.filter((x) => x.on); if (d.step !== "check" || !list.length) return;
   const bad = list.find((x) => Speech.problem(x, now)); if (bad) { V.open = bad.k; voicePaint(); toast(`“${clip(bad.title || "Tanpa judul")}”: ${Speech.problem(bad, now)}`); document.querySelector(".vc-card.open")?.scrollIntoView({ block: "nearest" }); return; }
   const old = JSON.parse(JSON.stringify(d)), waits = list.some((x) => x.waiting) && S.v9 === false; if (waits && !planOk()) return;
-  closePop(); const ops = Speech.ops(list, S, now); voiceClear(); UI.view = V.from === "voice" ? "today" : V.from;
-  undoToast(`${list.length} task disimpan`, write(ops), () => { // kembali ke Cek dulu, dengan id baru karena yang lama sudah dihapus
-    if (V.d !== d || d.text || d.items.length) return;
+  closePop(); const ops = Speech.ops(list, S, now), left = Speech.rest(d.text, d.sent); voiceClear(left); UI.view = V.from === "voice" ? "today" : V.from;
+  undoToast(`${list.length} task disimpan${left ? ". Teks tambahannya masih jadi draf" : ""}`, write(ops), () => { // kembali ke Cek dulu, dengan id baru karena yang lama sudah dihapus
+    if (V.d !== d || d.text !== left || d.items.length) return;
     Object.assign(d, old, { items: old.items.map((x) => ({ ...x, k: Store.newId("") })) }); voiceKeep(); UI.view = "voice";
   });
   render(true);

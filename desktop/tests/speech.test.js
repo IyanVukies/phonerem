@@ -67,8 +67,16 @@ const tests = {
     const n = t.length; St.enqueue(s, Sp.ops(l, s, NOW), NOW); assert.equal(Object.keys(s.tasks).length, n); // dikirim dua kali: tidak dobel
     St.undo(s, h, null); assert.deepEqual([Object.keys(s.tasks).length, Object.keys(s.blocks).length, Object.keys(s.repeats).length, s.q.length], [0, 0, 0, 0]);
   },
+  "teks yang ditambahkan sesudah disusun tidak dianggap sudah disimpan"() {
+    assert.equal(Sp.rest("Besok rapat. ", "Besok rapat."), ""); assert.equal(Sp.rest("Besok rapat. Beli tinta.", "Besok rapat."), "Beli tinta."); assert.equal(Sp.rest("Lusa rapat.", "Besok rapat."), "Lusa rapat."); assert.equal(Sp.rest("Baru", ""), "Baru");
+  },
+  "berulang sampai hari ini yang jamnya sudah lewat: diminta dicek, tidak pernah mulai sesudah batasnya"() {
+    const R = { freq: "day", every: 1, days: [], month_day: null, time: "09:00", start_date: D(0), until: D(0) }, a = one({ repeat: R }); assert.equal(Sp.first(a, NOW), null); assert.match(Sp.problem(a, NOW), /Tidak ada tanggal/);
+    const ok = one({ repeat: { ...R, time: "11:00" } }), b = Sp.ops([ok], S(), NOW)[2].b; assert.deepEqual([b.start_date, b.until], [D(0), D(0)]); assert.equal(one({ repeat: { ...R, start_date: D(2), until: D(1) } }).repeat, null);
+    const c = one({ repeat: { ...R, until: D(1) } }), e = Sp.ops([c], S(), NOW)[2].b; assert.deepEqual([e.start_date, e.until], [D(1), D(1)]);
+  },
   "Loop yang hilang sebelum disimpan dilepas"() { const s = S(), a = one({ plan_id: "P1" }); delete s.plans.P1; assert.deepEqual([Sp.ops([a], s, NOW)[0].b.project_id, Sp.ops([a], s, NOW)[0].b.plan_id], ["L1", null]); },
-  "draf rusak dari disk tidak dipakai"() { assert.deepEqual(Sp.draft({ text: 5, items: [{}, null, { k: "a" }] }), { text: "", note: "", step: "text", items: [] }); const a = one({}); assert.deepEqual(Sp.draft(JSON.parse(JSON.stringify({ text: "x", step: "check", items: [a] }))).items, [a]); },
+  "draf rusak dari disk tidak dipakai"() { assert.deepEqual(Sp.draft({ text: 5, items: [{}, null, { k: "a" }] }), { text: "", sent: "", note: "", step: "text", items: [] }); const a = one({}); assert.deepEqual(Sp.draft(JSON.parse(JSON.stringify({ text: "x", step: "check", items: [a] }))).items, [a]); },
 };
 for (const [n, f] of Object.entries(tests)) { try { f(); } catch (e) { console.error("GAGAL " + n); throw e; } }
 console.log(`speech: ok (${Object.keys(tests).length})`);
