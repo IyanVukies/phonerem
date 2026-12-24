@@ -1,42 +1,64 @@
 name: Desktop Windows
+
 on:
+  push:
+    branches: [main]
+    paths: ["desktop/**", ".github/workflows/desktop.yml"]
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   windows:
     runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
     steps:
       - uses: actions/checkout@v4
-      - shell: pwsh
-        env: { GH_TOKEN: "${{ github.token }}" }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+          key: timeloo-v1
+      - run: npm install
+      - name: Whisper lokal (versi dan sha256 dikunci)
+        shell: pwsh
+        run: ./whisper.ps1
+      - run: npx tauri build
+      - name: Tes start (widget selalu muncul)
+        shell: pwsh
+        run: pwsh tests/start.ps1 -Exe (Resolve-Path src-tauri/target/release/timeloo.exe)
+      - name: Tes suara (program, model, dan ucapan asli)
+        shell: pwsh
         run: |
-          gh api 'repos/ggml-org/whisper.cpp/releases?per_page=15' -q '.[]|"\(.tag_name) \(.published_at) pre=\(.prerelease) n=\(.assets|length) \([.assets[]|select(.name=="whisper-bin-x64.zip")|"\(.size) \(.digest)"]|join(","))"'
-          $tag = gh api 'repos/ggml-org/whisper.cpp/releases?per_page=30' -q '[.[]|select(.prerelease==false)|select(any(.assets[];.name=="whisper-bin-x64.zip"))][0].tag_name'; "PAKAI $tag"
-          curl.exe -sSfL -o w.zip https://github.com/ggml-org/whisper.cpp/releases/download/$tag/whisper-bin-x64.zip
-          (Get-FileHash w.zip).Hash.ToLower()
-          Expand-Archive w.zip w; Get-ChildItem -Recurse w | % { "$($_.Length) $($_.FullName)" }
-      - shell: pwsh
-        if: always()
+          python tests/suara_klip.py "$env:RUNNER_TEMP/klip"; if ($LASTEXITCODE) { exit 1 }
+          $env:SUARA_CLI = (Resolve-Path src-tauri/target/release/whisper/whisper-cli.exe).Path
+          $env:SUARA_DIR = "$env:RUNNER_TEMP/Suara Tégar ひ"; $env:SUARA_KLIP = "$env:RUNNER_TEMP/klip"
+          "$((Get-CimInstance Win32_Processor).Name), $env:NUMBER_OF_PROCESSORS core"
+          cargo test --release --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol --example suara -- --nocapture --test-threads=1
+      - name: Tes aplikasi terpasang (mikrofon tiruan)
+        shell: pwsh
         run: |
-          (Get-CimInstance Win32_Processor).Name; $env:NUMBER_OF_PROCESSORS
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
-          "VS $vs"; 
-          $db = Get-ChildItem "$vs\VC\Tools\MSVC" -Recurse -Filter dumpbin.exe | ? FullName -match 'x64\\x64' | select -First 1
-          Get-ChildItem -Recurse w -Include whisper-cli.exe,whisper.dll,ggml*.dll | % { "== $($_.Name)"; & $db.FullName /nologo /dependents $_.FullName | ? { $_ -match '\.dll' } }
-      - shell: pwsh
-        if: always()
-        run: |
-          curl.exe -sSfL -o m.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin
-          (Get-FileHash m.bin).Hash.ToLower()
-          curl.exe -sSfL -o d.tsv https://huggingface.co/datasets/google/fleurs/resolve/main/data/id_id/dev.tsv
-          curl.exe -sSfL -o d.tgz https://huggingface.co/datasets/google/fleurs/resolve/main/data/id_id/audio/dev.tar.gz
-          tar xzf d.tgz; $f = Get-ChildItem dev/*.wav | sort Name | select -First 3
-          $cli = (Get-ChildItem -Recurse w -Filter whisper-cli.exe).FullName
-          $big = Split-Path $cli
-          foreach ($x in $f) { (Select-String -Path d.tsv -SimpleMatch $x.Name).Line.Split("`t")[2]
-            foreach ($t in 2,4) { $s = Get-Date; & $cli -m m.bin -f $x.FullName -l id -t $t -nt -np 2>err.txt; "t=$t $(((Get-Date)-$s).TotalSeconds) s exit $LASTEXITCODE" } }
-          Get-Content err.txt | select -Last 30
-          Get-ChildItem $big -Filter ggml-cpu-*.dll | ? Name -notmatch 'haswell|x64|sse42|sandybridge|alderlake' | Remove-Item
-          $s = Get-Date; & $cli -m m.bin -f $f[0].FullName -l id -t 4 -nt 2>err.txt; "tanpa AVX512 $(((Get-Date)-$s).TotalSeconds) s"; Get-Content err.txt | select -First 40
-          tar cjf klip.tbz ($f | % { "dev/" + $_.Name })
+          Get-Process timeloo -ErrorAction Ignore | Stop-Process -Force
+          $i = Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe | Select-Object -First 1
+          "Installer {0}: {1:n1} MB" -f $i.Name, ($i.Length / 1MB)
+          Start-Process $i.FullName -ArgumentList "/S" -Wait
+          $dir = "$env:LOCALAPPDATA\Timeloo"; Get-ChildItem $dir -Recurse -File | Format-Table Length, FullName -AutoSize
+          foreach ($f in "whisper-cli.exe", "whisper.dll", "ggml-cpu-alderlake.dll", "vcomp140.dll", "LICENSE-whisper.cpp.txt") { if (-not (Test-Path "$dir\whisper\$f")) { throw "$f tidak ikut terpasang" } }
+          pip install -q playwright psutil
+          $k = "$env:RUNNER_TEMP/klip"; $env:PYTHONIOENCODING = "utf-8"; $env:MIK_DETIK = ((Get-Item "$k/mik/mik.wav").Length / 32000).ToString([cultureinfo]::InvariantCulture)
+          python tests/suara_windows.py "$dir\timeloo.exe" "$k/mik/mik.wav" (Get-Content "$k/1.txt" -Raw -Encoding utf8) (Get-Content "$k/2.txt" -Raw -Encoding utf8)
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Timeloo-Windows-Installer
+          path: desktop/src-tauri/target/release/bundle/nsis/*.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Timeloo-exe
+          path: desktop/src-tauri/target/release/timeloo.exe

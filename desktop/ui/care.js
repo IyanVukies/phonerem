@@ -15,9 +15,9 @@ function netBanner() {
 /* ------------------------------------------------------------------ Urungkan (10 detik) */
 let undoTimer = null;
 function hideUndo() { clearTimeout(undoTimer); document.getElementById("undo").classList.remove("show"); }
-function undoToast(msg, hnd) {
+function undoToast(msg, hnd, after) {
   const el = document.getElementById("undo");
-  const btn = h("button", { onclick: () => { hideUndo(); Store.undo(S, hnd, Queue.inflight); UI.open = S.tasks[UI.open] ? UI.open : null; applied(); render(true); toast("Dikembalikan."); } }, "Urungkan");
+  const btn = h("button", { onclick: () => { hideUndo(); Store.undo(S, hnd, Queue.inflight); if (after) after(); UI.open = S.tasks[UI.open] ? UI.open : null; applied(); render(true); toast("Dikembalikan."); } }, "Urungkan");
   el.replaceChildren(h("span", {}, msg), btn); el.classList.add("show");
   clearTimeout(undoTimer); undoTimer = setTimeout(hideUndo, 10_000);
 }

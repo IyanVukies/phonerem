@@ -104,12 +104,12 @@ const waitIds = () => Object.values(S.tasks).filter(Stale.isWaiting).map((t) => 
 const dayLoads = (extra = [], except) => Plan.loads([...Object.values(S.blocks).filter((b) => b.id !== except), ...extra], waitIds());
 /** Menit jadi angka jam tanpa satuan: 330 → "5,5". */
 const jamN = (m) => String(Math.round(m / 6) / 10).replace(".", ",");
-/** Sesi baru membuat harinya lewat batas → { text, alt }; alt = hari terdekat berikutnya di jam yang sama yang muat dan kosong. */
-function capCheck(start, min, except) {
+/** Sesi baru membuat harinya lewat batas (more = sesi lain yang belum tersimpan) → { text, alt }; alt = hari terdekat berikutnya di jam yang sama yang muat dan kosong. */
+function capCheck(start, min, except, more = []) {
   const o = cicilOpts(), date = isoDate(start), cap = Plan.cap(date, o); if (!cap) return null;
-  const at = (d) => ({ task_id: null, start_ts: d / 1000, end_ts: d / 1000 + min * 60 }), had = dayLoads([], except), used = had[date] || 0, total = dayLoads([at(start)], except)[date] || 0; if (total <= cap) return null;
+  const at = (d) => ({ task_id: null, start_ts: d / 1000, end_ts: d / 1000 + min * 60 }), had = dayLoads(more, except), used = had[date] || 0, total = dayLoads([...more, at(start)], except)[date] || 0; if (total <= cap) return null;
   let alt = null;
-  for (let i = 1; i <= 14 && !alt; i++) { const d = addDays(start, i), k = isoDate(d), c = Plan.cap(k, o), x = at(d); if (d > new Date() && (!c || (dayLoads([x], except)[k] || 0) <= c) && !clashes(x.start_ts, x.end_ts, except).length) alt = d; }
+  for (let i = 1; i <= 14 && !alt; i++) { const d = addDays(start, i), k = isoDate(d), c = Plan.cap(k, o), x = at(d); if (d > new Date() && (!c || (dayLoads([...more, x], except)[k] || 0) <= c) && !clashes(x.start_ts, x.end_ts, except).length && !more.some((m) => m.start_ts < x.end_ts && x.start_ts < m.end_ts)) alt = d; }
   return { alt, text: `${used ? `${fmtDate(date)} sudah ${jam(used)}. Dengan ini` : `Dengan ini ${fmtDate(date)}`} jadi ${jamN(total)} dari ${jamN(cap)} jam.` };
 }
 /** Peringatan di dalam dialog atau panel. get() → [mulai, menit, kecuali] atau null; move(Date) memindah pilihannya. */

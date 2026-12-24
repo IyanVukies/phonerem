@@ -1,0 +1,43 @@
+"""Aplikasi yang TERPASANG di Windows, dengan mikrofon tiruan berisi ucapan asli: unduh model dari layarnya, rekam, teks muncul, dering tetap bunyi.
+   python suara_windows.py <timeloo.exe> <mik.wav> <teks1> <teks2>"""
+import os, re, subprocess, sys, time
+from pathlib import Path
+import psutil
+from playwright.sync_api import sync_playwright
+
+exe, wav, *refs = sys.argv[1:]; port = 9333
+env = dict(os.environ, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-port={port} --use-fake-device-for-media-stream --use-file-for-fake-audio-capture={Path(wav).resolve()}%noloop")
+app = subprocess.Popen([exe], env=env); words = lambda s: re.findall(r"\w+", s.lower())
+kids = lambda: [q for q in psutil.process_iter(["name"]) if q.info["name"] == "whisper-cli.exe"]
+
+
+def wait(f, sec, what):
+    end = time.time() + sec
+    while time.time() < end:
+        try:
+            v = f()
+            if v: return v
+        except Exception: pass
+        time.sleep(.1)
+    raise SystemExit("GAGAL: " + what)
+
+
+with sync_playwright() as pw:
+    br = wait(lambda: pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}"), 60, "WebView2 tidak bisa disambung")
+    pages = lambda: [p for c in br.contexts for p in c.pages]
+    p = wait(lambda: next((p for p in pages() if p.url.rstrip("/").endswith("tauri.localhost") or p.url.endswith("index.html")), None), 30, "halaman utama")
+    p.evaluate("()=>{localStorage.setItem('pengingat',JSON.stringify({schema:6,server:'http://localhost:9',token:'x',user:'uji'}))}"); p.reload(); p.wait_for_selector(".side")
+    p.keyboard.press("Control+Shift+M"); p.wait_for_selector("#vc-rec"); print("layar:", p.inner_text(".vc-top").replace("\n", " | "), p.url)
+    if "Unduh" in p.inner_text("#vc-rec"):
+        t = time.time(); p.click("#vc-rec"); p.wait_for_function("document.getElementById('vc-rec')?.innerText==='Rekam'", timeout=300_000); print(f"model diunduh dari aplikasi {time.time() - t:.0f} dtk")
+    t0 = time.time(); p.click("#vc-rec"); wait(lambda: p.locator("#vc-time").count(), 15, "mikrofon tidak menyala: " + p.inner_text(".vc-top")); print("mikrofon menyala tanpa pertanyaan izin")
+    k = wait(lambda: kids(), 60, "pengenal suara tidak jalan"); prio = k[0].nice(); print("prioritas proses:", prio); assert prio == psutil.BELOW_NORMAL_PRIORITY_CLASS
+    # dering jatuh tempo tepat saat merekam dan mengubah suara jadi teks
+    t = time.time(); p.evaluate("()=>window.__TAURI__.core.invoke('set_alarms',{alarms:[{key:'uji',title:'Uji dering',subtitle:'x',start_ms:Date.now()+6e5,end_ms:Date.now()+9e5,ring_at_ms:Date.now(),kind:'reminder'}]})")
+    ring = wait(lambda: next((q for q in pages() if q.url.endswith("ring.html")), None), 15, "jendela dering tidak muncul"); print(f"dering muncul {time.time() - t:.1f} dtk setelah jatuh tempo"); assert "Uji dering" in ring.inner_text("body"); ring.evaluate("window.__TAURI__.core.invoke('ring_action',{action:'dismiss'})")
+    p.wait_for_function("document.getElementById('vc-text').value.length>20", timeout=120_000); live = p.locator("#vc-time").count(); print(f"teks pertama {time.time() - t0:.0f} dtk setelah Rekam, masih merekam: {bool(live)}"); assert live
+    time.sleep(max(0, float(os.environ.get("MIK_DETIK", "0")) + 1 - (time.time() - t0))); p.click("#vc-rec"); t = time.time(); p.wait_for_function("!V.busy&&!V.queue.length", timeout=180_000)
+    got = p.input_value("#vc-text"); ref = words(" ".join(refs)); hit = sum(w in words(got) for w in ref) / len(ref); print(f"selesai {time.time() - t:.0f} dtk setelah berhenti, {hit:.0%} kata ketemu\n  {got}"); assert hit > .7, got
+    # keluar saat pengenal sedang jalan: proses anaknya ikut mati
+    p.evaluate("()=>{window.__TAURI__.core.invoke('voice_transcribe',new Uint8Array(32000*20).map((_,i)=>i%7)).catch(()=>{})}"); wait(kids, 10, "pengenal kedua"); app.kill(); wait(lambda: not kids(), 5, "whisper-cli tertinggal setelah aplikasi mati"); print("whisper-cli ikut berhenti")
+print("SUARA OK")

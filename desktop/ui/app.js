@@ -67,6 +67,7 @@ function swapKids(el, ...kids) {
 }
 const ICON = {
   search: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>',
+  mic: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
   chat: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l2.2-3.1A8 8 0 1 1 21 12z"/></svg>',
   bell: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFF5EA" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
   today: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>',
@@ -146,17 +147,17 @@ function mix(hex, other, amt) {
 
 /* ------------------------------------------------------------------ server */
 const apiErr = (msg, status) => Object.assign(new Error(msg), { status });
-async function api(method, path, body, server = S.server) {
+/** o: { ms: batas waktu, stop: AbortController untuk membatalkan }. Galat karena batas waktu ditandai late. */
+async function api(method, path, body, server = S.server, o = {}) {
   const headers = { "Content-Type": "application/json" };
   if (S.token) headers.Authorization = "Bearer " + S.token;
   if (method === "PUT") { method = "POST"; headers["X-HTTP-Method-Override"] = "PUT"; } // CORS server tidak mengizinkan PUT langsung
-  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 25_000);
-  let res, d;
+  const stop = o.stop || new AbortController(); let res, d, late = false; const timer = setTimeout(() => { late = true; stop.abort(); }, o.ms || 25_000);
   try {
     res = await fetch(server.replace(/\/$/, "") + path, { method, headers, signal: stop.signal, body: body === undefined ? undefined : JSON.stringify(body) });
     if (res.ok) return res.status === 204 ? null : await res.json().catch((e) => { if (res.status === 202) return null; throw e; });
     d = await res.json().then((x) => x.detail, (e) => { if (stop.signal.aborted) throw e; }); // isi jawaban juga kena batas waktu
-  } catch { throw apiErr("Tidak bisa menghubungi server. Cek koneksi internet.", 0); } finally { clearTimeout(timer); }
+  } catch { throw Object.assign(apiErr("Tidak bisa menghubungi server. Cek koneksi internet.", 0), { late }); } finally { clearTimeout(timer); }
   if (res.status === 401 && S.token && path !== "/v1/auth/login") { expire(); throw apiErr("Sesi berakhir, silakan masuk lagi.", 401); }
   if (!d && res.status < 500 && ![401, 408, 429].includes(res.status)) throw apiErr("Jawaban ini bukan dari server Timeloo. Dicoba lagi nanti.", 502); // proxy/portal wifi: jangan buang antrean
   if (Array.isArray(d)) d = d.map((x) => x.msg).join(", ");
@@ -222,9 +223,10 @@ function pushAlarms() {
   TAURI.invoke("set_alarms", { alarms }).catch(() => {});
 }
 /** Token habis: data dan antrean tetap disimpan, alarm tetap berbunyi, tinggal masuk lagi. */
-function expire() { S.token = ""; S.expired = true; save(); pushAlarms(); UI.open = null; render(true); }
+function expire() { recStop(); S.token = ""; S.expired = true; save(); pushAlarms(); UI.open = null; render(true); }
 /** Keluar sendiri: data lokal dibersihkan, yang belum terkirim tetap menunggu akun ini masuk lagi. */
 async function logout() {
+  recStop(); if (V.queue.length) voiceDrop();
   await api("POST", "/v1/auth/logout").catch(() => {});
   const q = Store.unsent(S); S = blank({ server: S.server, user: S.user, v9: S.v9, rep: S.rep, q });
   save(); pushAlarms(); UI.open = null; UI.modalEl = null; hideUndo(); render(true);
@@ -350,7 +352,7 @@ function loginView() {
 }
 
 function shell() {
-  const views = { today: todayView, projects: projectsView, loop: loopView, plan: planView, review: reviewView, calendar: calendarView, daily: dailyView, settings: settingsView, trash: trashView };
+  const views = { today: todayView, projects: projectsView, loop: loopView, plan: planView, review: reviewView, calendar: calendarView, daily: dailyView, settings: settingsView, trash: trashView, voice: voiceView };
   if (!views[UI.view]) UI.view = "today";
   return h("div", { class: "shell" }, sidebar(), h("div", { class: "body" }, netBanner(), h("main", { class: "main" }, views[UI.view]())));
 }
@@ -367,6 +369,7 @@ function sidebar() {
   return h("nav", { class: "side", "aria-label": "Navigasi" },
     h("div", { class: "brand" }, h("img", { class: "logo", src: "logo.svg", alt: "" }), h("img", { class: "wordmark", src: "wordmark.svg", alt: "Timeloo" })),
     h("button", { class: "nav find-btn", onclick: searchModal }, icon("search"), h("span", { class: "grow" }, "Cari"), h("kbd", {}, "Ctrl K")),
+    h("button", { class: "nav" + (UI.view === "voice" ? " on" : "") + (V.rec ? " live" : ""), "aria-current": UI.view === "voice" ? "page" : null, title: "Catat suara (Ctrl+Shift+M)", onclick: openVoice }, icon("mic"), h("span", { class: "grow" }, "Catat suara"), V.rec ? h("span", { id: "vc-side", title: "Sedang merekam" }, recTime(V.rec)) : null),
     nav("today", "Today"), nav("projects", "Projects"), nav("calendar", "Calendar"), nav("daily", "Daily Life"),
     h("div", { class: "side-h" }, "LOOP"),
     projects().map(loop), loop(null),
@@ -1369,7 +1372,7 @@ function settingsView() {
       srow("1 teguk ≈", "Estimasi pribadi, bukan ukuran pasti. Catatan lama tidak ikut berubah.", prefNum("hydration.ml_per_sip", mlPerSip(), 1, 500, "ml")),
       srow("Target hidrasi harian", "Preferensi pribadi, bukan rekomendasi medis.", prefNum("hydration.target_ml", targetMl(), 100, 10000, "ml")),
     ]),
-    capSettings(), cicilSettings(), backupGroup(),
+    capSettings(), cicilSettings(), voiceSettings(), backupGroup(),
     sgroup("About", [
       srow(`Timeloo untuk Windows${UI.version ? " v" + UI.version : ""}`, `Server ${S.server.replace(/^https?:\/\//, "")} · masuk sebagai ${S.user}`,
         h("button", { class: "btn danger", onclick: () => logout() }, "Keluar")),
@@ -1402,6 +1405,7 @@ if (TAURI) {
 /* ------------------------------------------------------------------ keyboard & mulai */
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && S.token) { e.preventDefault(); if (!UI.modalEl) searchModal(); }
+  else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "m" && S.token) { e.preventDefault(); if (!UI.modalEl && !e.repeat) voiceKey(); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n" && S.token) {
     e.preventDefault(); if (UI.view !== "loop") { UI.view = "loop"; UI.project = null; } UI.open = null; if (loopMode() === "summary") setLoopMode("board"); UI.focus = "quick-todo"; render(true);
   } else if (e.key === "Enter" && e.target.matches && e.target.matches(".tl-row, .lrow, .attn-row")) e.target.click();
@@ -1418,6 +1422,6 @@ window.addEventListener("focus", beat); window.addEventListener("online", beat);
 setInterval(beat, 20_000);
 setInterval(pushAlarms, 60_000); // jendela 2 hari ikut maju walau offline atau token habis
 setInterval(() => { if (UI.view !== "loop") render(); }, 60_000); // garis "sekarang" ikut bergerak
-render(true);
+voiceInit(); render(true);
 pushAlarms();
 if (S.token) beat();

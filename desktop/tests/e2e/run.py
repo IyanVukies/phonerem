@@ -510,9 +510,98 @@ def server_lama(br, a, d):
     x.end("server_lama")
 
 
+# ------------------------------------------------------------------ Catat suara
+# Mikrofon ditiru dengan osilator (nada = bicara, diam = jeda); voice_* di Rust ditiru: tiap potongan dijawab kalimat berikutnya.
+VOICE = """(o)=>{const T=window.__TAURI__.core,old=T.invoke;window.__v=Object.assign({engine:true,model:true,part:0,size:190085487,say:[],heard:[],wait:0,fail:null,mic:null,cancel:0},o);
+T.invoke=async(c,a)=>{const v=window.__v;if(!c.startsWith('voice_'))return old(c,a);window.__calls.push([c,a instanceof Uint8Array?a.length:a]);
+ if(c==='voice_status')return {engine:v.engine,model:v.model,part:v.part,size:v.size};
+ if(c==='voice_download'){v.stop=false;for(let g=v.part;g<=v.size;g+=v.size/8){await new Promise(r=>setTimeout(r,v.slow||30));if(v.stop)throw 'batal';v.part=g;if(v.dlfail&&g>v.size/3){const m=v.dlfail;v.dlfail=null;throw m}window.__on['voice-dl']({payload:[g,v.size]})}v.part=0;v.model=true;return null}
+ if(c==='voice_download_cancel'){v.stop=true;return null} if(c==='voice_remove'){v.model=false;return null} if(c==='voice_cancel'){v.cancel++;v.kill&&v.kill('batal');return null}
+ if(c==='voice_transcribe'){v.heard.push(a.length/32000);await new Promise((r,x)=>{v.kill=x;setTimeout(r,v.wait)});if(v.fail){const m=v.fail;v.fail=null;throw m}return v.say.shift()??''}};
+navigator.mediaDevices.getUserMedia=async()=>{const v=window.__v;if(v.mic)throw new DOMException('x',v.mic);const c=new AudioContext(),g=c.createGain(),d=c.createMediaStreamDestination(),s=c.createOscillator();g.gain.value=0;s.frequency.value=220;s.connect(g).connect(d);s.start();v.talk=(on)=>{g.gain.value=on?.4:0};v.track=d.stream.getAudioTracks()[0];return d.stream}}"""
+ITEM = lambda **k: {"title": "x", "notes": "", "project_id": None, "plan_id": None, "kind": "reminder", "priority": 2, "estimate_min": 60, "due": None, "start": None, "repeat": None, "waiting": None, "unsure": [], "quote": "", **k}
+
+
+def voice_app(br, **o):
+    x = App(br, stub=True); x.p.evaluate(VOICE, o); return x
+
+
+def suara(br, a, d):
+    """Rekam sampai tersimpan: teks bertahap, usulan dicek, satu Urungkan. Endpoint ditiru."""
+    L = d["L"]; mon = 7 - TODAY.weekday(); a("POST", "/v1/blocks", {"task_id": d["k"], "start": at(mon, 9), "end": at(mon, 13)}); x = voice_app(br, say=["Besok rapat.", "Revisi bab tiga."]); p = x.p; st = {"n": 0, "code": 200, "wait": 0}
+    items = [ITEM(title="Rapat TMMIN", project_id=L["Lab"], plan_id=d["plan"], start=day(mon) + "T10:00", estimate_min=90, unsure=["start", "estimate"], quote="senin jam sepuluh rapat TMMIN"),
+             ITEM(title="Revisi bab 3", kind="work", project_id=L["Tesis"], start=day(mon) + "T14:00", estimate_min=180, due=day(mon + 4), priority=1, quote="revisi bab tiga paling lambat jumat"),
+             ITEM(title="Olahraga", repeat={"freq": "week", "every": 1, "days": [1, 4], "month_day": None, "time": "06:00", "start_date": day(0), "until": None}, estimate_min=45, quote="tiap senin kamis olahraga jam enam"),
+             ITEM(title="Data suplai", project_id=L["OnG"], waiting={"for": "Pak Budi", "what": "data suplai", "chase": day(5)}, unsure=["waiting"], quote="nunggu data suplai dari Pak Budi"),
+             ITEM(title="<img src=x onerror=window.__x=1>", project_id="palsu", quote="<b>x</b>")]
+    def reply(r):
+        st["n"] += 1; st["body"] = r.request.post_data_json
+        if not st["wait"]: r.fulfill(status=st["code"], json={"items": items, "note": ""} if st["code"] == 200 else {"detail": st["msg"]}, headers={"Access-Control-Allow-Origin": "*"})
+    x.cx.route("**/v1/voice/status", lambda r: r.fulfill(json={"ready": True, "model": "m", "host": "h"}, headers={"Access-Control-Allow-Origin": "*"})); x.cx.route("**/v1/voice/parse", lambda r: reply(r) if r.request.method == "POST" else r.continue_())
+    n0 = len(a.rows("tasks")); p.keyboard.press("Control+Shift+M"); p.wait_for_timeout(200); x.shots("suara-kosong"); chk("Ctrl+Shift+M membuka layar, Rekam siap ditekan", p.evaluate("document.activeElement.id") == "vc-rec" and p.inner_text("#vc-rec") == "Rekam", p.inner_text(".main"))
+    p.keyboard.press("Enter"); p.wait_for_selector("#vc-time"); p.evaluate("__v.talk(true)"); p.wait_for_timeout(2500); x.shots("suara-rekam"); p.evaluate("__v.talk(false)"); p.wait_for_function("document.getElementById('vc-text').value==='Besok rapat.'", timeout=6000); chk("teks muncul selagi merekam", p.locator("#vc-time").count() == 1)
+    x.nav("Today"); chk("pindah halaman: rekaman jalan, tampak di sidebar", p.locator("#vc-side").count() == 1); x.shot("suara-sidebar"); p.keyboard.press("Control+Shift+M"); p.evaluate("__v.talk(true)"); p.wait_for_timeout(1200); p.keyboard.press("Control+Shift+M")
+    p.wait_for_function("document.getElementById('vc-text').value==='Besok rapat. Revisi bab tiga.'", timeout=6000); h_ = x.S("__v.heard"); chk("sunyinya tidak ikut dikirim", len(h_) == 2 and h_[0] < 3.6 and h_[1] < 2.2 and p.evaluate("__v.track.readyState") == "ended", h_)
+    p.locator("#vc-text").click(); p.keyboard.press("Control+End"); p.keyboard.type(" Selesai."); x.shots("suara-teks"); p.reload(); p.wait_for_timeout(500); p.evaluate(VOICE, {}); p.locator(".nav", has_text="Catat suara").click(); chk("teks tetap ada setelah aplikasi ditutup", p.input_value("#vc-text") == "Besok rapat. Revisi bab tiga. Selesai.", p.input_value("#vc-text"))
+    # galat: pesan server, Coba lagi, dibatalkan
+    st.update(code=502, msg="Saldo AI habis. Isi dulu di situs penyedianya."); p.click("#vc-parse"); p.wait_for_selector(".vc-err"); x.shots("suara-galat"); chk("galat terbaca, teks tetap", "Saldo AI habis" in p.inner_text(".vc-err") and p.input_value("#vc-text") != ""); st.update(code=200, wait=1)
+    p.locator(".vc-err .btn").click(); p.wait_for_timeout(200); x.shot("suara-menyusun"); p.locator(".vc-foot .btn", has_text="Batal").click(); p.wait_for_timeout(1300); chk("dibatalkan: tidak pindah layar", p.locator("#vc-parse").count() == 1 and "Catat suara" in p.inner_text("h1")); st["wait"] = 0
+    p.click("#vc-parse"); p.wait_for_selector(".vc-card"); t = p.inner_text(".vc"); x.shots("suara-cek"); chk("teks yang dikirim", st["body"] == {"text": "Besok rapat. Revisi bab tiga. Selesai."}, st["body"])
+    chk("kartu lengkap", all(s in t for s in ("Rapat TMMIN", "Lab, Lab TPS", "Cek: durasi, waktu", "Bentrok dengan “Rapikan laporan tubes PBS”", "jadi 7 dari 6 jam", "Tiap Sen dan Kam, 06.00", "Menunggu data suplai dari Pak Budi", "Simpan 5 task", "“revisi bab tiga paling lambat jumat”")), t)
+    chk("isi dari server tidak dijalankan", x.S("window.__x") is None and p.locator(".vc img").count() == 0 and "Cek: Loop" in t); chk("belum ada yang tersimpan", len(a.rows("tasks")) == n0 and x.S("S.q.length") == 0)
+    # ubah: tanda Cek hilang, jam yang sudah lewat ditolak
+    c = p.locator(".vc-card").nth(0); c.locator(".btn", has_text="Ubah").click(); x.shots("suara-ubah"); c = p.locator(".vc-card.open"); c.locator("input[id^=vc-est]").fill("30"); chk("tanda Cek hilang begitu diubah", "Cek: waktu" in c.inner_text() and "durasi" not in c.locator(".hchip").inner_text(), c.inner_text()); c.locator("input[id^=vc-time]").fill("13.30"); chk("semua tanda hilang, bentrok ikut dihitung ulang", c.locator(".hchip,.clash-note").count() == 0, c.inner_text())
+    c.locator("input[id^=vc-title]").fill("Rapat TMMIN bulanan"); p.locator(".pick-btn[aria-label=Loop]").click(); p.locator(".menu-item", has_text="Kuliah").click(); c.locator(".btn", has_text="Tutup").click(); chk("ringkasan ikut", "Rapat TMMIN bulanan" in p.inner_text(".vc-card >> nth=0") and "Kuliah" in p.inner_text(".vc-card >> nth=0"))
+    c = p.locator(".vc-card").nth(1); c.locator(".cap-box .btn").click(); chk("kapasitas: pindah hari dari kartu", p.locator(".cap-box").count() == 0, p.inner_text(".vc")); c.locator(".btn", has_text="Ubah").click(); c.locator("input[id^=vc-time]").fill("xx"); p.click("#vc-save"); p.wait_for_timeout(100); chk("jam salah: tidak disimpan", "Isi jamnya" in p.inner_text(".vc-card.open") and x.S("S.q.length") == 0); c.locator("input[id^=vc-time]").fill("14:00")
+    c = p.locator(".vc-card").nth(2); c.locator(".btn", has_text="Ubah").click(); p.locator(".vc-card.open button[aria-label=Ulangi]").click(); x.shots("suara-ulangi"); p.locator(".modal .days7 .pill", has_text="Rab").click(); p.locator(".modal .btn.primary").click(); chk("ubah pengulangan", "Tiap Sen, Rab, dan Kam" in p.inner_text(".vc-card.open button[aria-label=Ulangi]"), p.inner_text(".vc-card.open")); x.shot("suara-ubah-ulangi")
+    c = p.locator(".vc-card").nth(3); c.locator(".btn", has_text="Ubah").click(); x.shot("suara-ubah-menunggu"); p.locator(".vc-card.open .btn", has_text="Tutup").click()
+    p.locator(".vc-card").nth(4).locator(".btn", has_text="Buang").click(); chk("Buang", "Simpan 4 task" in p.inner_text("#vc-save")); x.undo(); chk("Buang bisa diurungkan", "Simpan 5 task" in p.inner_text("#vc-save")); p.locator(".vc-card").nth(4).locator(".check").uncheck(); chk("tidak dicentang = tidak ikut", "Simpan 4 task" in p.inner_text("#vc-save"))
+    p.reload(); p.wait_for_timeout(500); p.evaluate(VOICE, {}); p.keyboard.press("Control+Shift+M"); p.wait_for_timeout(200); chk("usulan yang sudah dicek tetap ada setelah aplikasi ditutup", "Rapat TMMIN bulanan" in p.inner_text(".vc") and "Simpan 4 task" in p.inner_text("#vc-save"), p.inner_text(".main"))
+    # simpan: klik dua kali, satu Urungkan
+    p.evaluate("()=>{const b=document.getElementById('vc-save');b.click();b.click()}"); p.wait_for_timeout(150); x.shot("suara-tersimpan"); chk("satu bar Urungkan", "4 task disimpan" in p.inner_text("#undo")); x.idle(); s = a.rows("tasks"); by = lambda t: [v for v in s.values() if v["title"] == t]
+    r = by("Rapat TMMIN bulanan"); b = [v for v in a.rows("blocks").values() if r and v["task_id"] == r[0]["id"]]; chk("task & sesi di server, tidak dobel", len(r) == 1 and r[0]["project_id"] == L["Kuliah"] and len(b) == 1 and b[0]["start"][:16] == day(mon) + "T13:30" and b[0]["end_ts"] - b[0]["start_ts"] == 1800, (r, b))
+    w = by("Data suplai"); chk("menunggu tersimpan", any(v["waiting_for"] == "Pak Budi" and v["chase"] == day(5) for v in w), w); rp = a.one("repeats", title="Olahraga"); chk("berulang tersimpan, lokal = server", rp and p.evaluate(REP, rp["id"]) == srv_rep(a, rp["id"]), rp); chk("yang tidak dicentang tidak tersimpan", not any("<img" in v["title"] for v in s.values())); chk("alarm ikut terpasang", x.S("__calls.filter(c=>c[0]==='set_alarms').length") > 0)
+    x.undo(); x.idle(); chk("satu Urungkan membatalkan semuanya", len(a.rows("tasks")) == n0 and a.one("repeats", title="Olahraga") is None, len(a.rows("tasks")) - n0); chk("kembali ke Cek dulu", "Cek dulu" in p.inner_text("h1") and "Simpan 4 task" in p.inner_text("#vc-save")); p.click("#vc-save"); x.idle(); chk("disimpan lagi setelah diurungkan", len(a.rows("tasks")) > n0 and a.one("tasks", title="Rapat TMMIN bulanan") is not None)
+    p.keyboard.press("Control+Shift+M"); chk("draf bersih setelah disimpan", p.input_value("#vc-text") == "" and x.S("Object.keys(localStorage).filter(k=>k.startsWith('timeloo.suara')).length") == 0); x.end("suara")
+
+
+def suara_sulit(br, a, d):
+    """Unduhan, mikrofon bermasalah, pengenal gagal, server lama, AI belum dipasang, offline, ketikan selagi merekam."""
+    x = voice_app(br, model=False, dlfail="Unduhan terputus. Cek internet, lalu lanjutkan.", slow=60); p = x.p; H = {"Access-Control-Allow-Origin": "*"}; top = lambda: p.inner_text(".vc-top")
+    x.cx.route("**/v1/voice/status", lambda r: r.fulfill(json={"ready": False, "model": None, "host": None}, headers=H)); p.keyboard.press("Control+Shift+M"); p.wait_for_timeout(250); x.shots("suara-unduh"); chk("belum diunduh: ditawarkan, tidak mulai sendiri", "Unduh (190 MB)" in top() and not any(c[0] == "voice_download" for c in x.S("__calls")), top()); chk("AI belum dipasang dijelaskan", "AI belum dipasang" in p.inner_text(".vc-foot"), p.inner_text(".vc-foot"))
+    p.fill("#vc-text", "Bayar listrik"); chk("mengetik tetap bisa", p.locator("#vc-parse").is_enabled()); p.click("#vc-rec"); p.wait_for_timeout(130); x.shot("suara-mengunduh"); p.wait_for_function("document.querySelector('.vc-top').innerText.includes('terputus')"); chk("unduhan terputus: lanjutkan", "Lanjutkan unduhan" in top(), top()); x.shots("suara-lanjutkan")
+    p.click("#vc-rec"); p.wait_for_timeout(100); p.click("#vc-rec"); p.wait_for_timeout(200); chk("unduhan dibatalkan", "Lanjutkan unduhan" in top() and "terputus" not in top(), top()); p.click("#vc-rec"); p.wait_for_function("document.getElementById('vc-rec').innerText==='Rekam lagi'"); chk("selesai diunduh: langsung bisa merekam", x.S("V.pc.model"))
+    for e, s in (("NotAllowedError", "tidak diizinkan"), ("NotFoundError", "Tidak ada mikrofon"), ("NotReadableError", "aplikasi lain")): p.evaluate("(e)=>{__v.mic=e}", e); p.click("#vc-rec"); p.wait_for_timeout(120); chk(f"mikrofon {e}", s in top(), top())
+    x.shots("suara-mikrofon"); p.evaluate("()=>{__v.mic=null;__v.say=['Satu.','Dua.'];__v.fail='Pengenal suara gagal (kode 1).'}"); p.click("#vc-rec"); p.wait_for_selector("#vc-time"); p.wait_for_timeout(5700); x.shot("suara-sunyi"); chk("diberi tahu kalau sunyi", p.locator("#vc-quiet").is_visible())
+    p.evaluate("__v.talk(true)"); p.wait_for_timeout(1000); p.click("#vc-rec"); p.wait_for_selector(".vc-err"); chk("pengenal gagal: suaranya disimpan untuk dicoba lagi", "kode 1" in p.inner_text(".vc-err")); p.locator(".vc-err .btn").click(); p.wait_for_function("document.getElementById('vc-text').value==='Bayar listrik Satu.'", timeout=4000)
+    # dicabut, dan mengetik selagi teks bertambah
+    p.evaluate("__v.wait=700"); p.click("#vc-rec"); p.wait_for_selector("#vc-time"); p.evaluate("__v.talk(true)"); p.wait_for_timeout(900); p.evaluate("()=>{const t=__v.track;t.stop();t.dispatchEvent(new Event('ended'))}"); p.wait_for_timeout(80); p.locator("#vc-text").click(); p.keyboard.press("Control+Home"); p.keyboard.type("Jangan lupa "); p.wait_for_function("document.getElementById('vc-text').value.endsWith('Dua.')", timeout=4000); p.keyboard.type("juga ")
+    chk("mikrofon dicabut: yang terekam tetap diproses, ketikan tidak terganggu", p.input_value("#vc-text") == "Jangan lupa juga Bayar listrik Satu. Dua." and "terputus" in top(), (p.input_value("#vc-text"), top()))
+    p.click("#vc-rec"); p.wait_for_selector("#vc-time"); p.evaluate("__on['main-hidden']()"); chk("jendela ditutup: mikrofon mati", x.S("V.rec") is None and p.evaluate("__v.track.readyState") == "ended"); p.evaluate("__v.wait=3000"); p.click("#vc-rec"); p.wait_for_selector("#vc-time"); p.evaluate("__v.talk(true)"); p.wait_for_timeout(800); p.click("#vc-rec"); p.wait_for_timeout(100); x.shot("suara-proses"); p.click("#vc-rec"); chk("Hentikan memutus pengenal", x.S("__v.cancel") == 1 and p.locator("#vc-parse").is_enabled())
+    # galat server
+    for code, js, s in ((404, {"detail": "Not Found"}, "Server perlu di-update"), (409, {"detail": "AI belum dipasang di server"}, "AI belum dipasang"), (504, {"detail": "AI tidak menjawab. Coba lagi."}, "AI tidak menjawab"), (200, {"items": [], "note": "Isinya cuma cerita, tidak ada pekerjaan."}, "cuma cerita"), (200, ["ngawur"], "Tidak ada pekerjaan")):
+        x.cx.unroute("**/v1/voice/parse"); x.cx.route("**/v1/voice/parse", (lambda code, js: lambda r: r.fulfill(status=code, json=js, headers=H) if r.request.method == "POST" else r.continue_())(code, js)); p.click("#vc-parse"); p.wait_for_timeout(250); chk(f"balasan {code} dijelaskan: {s}", s in p.inner_text(".vc-err") and p.input_value("#vc-text") != "", p.inner_text(".vc-foot"))
+    x.offline(True); p.click("#vc-parse"); p.wait_for_timeout(300); chk("offline: teks tetap, bisa dicoba lagi", "Cek koneksi" in p.inner_text(".vc-err") and "Coba lagi" in p.inner_text(".vc-err")); x.offline(False)
+    p.evaluate("()=>{const t='kata '.repeat(3000);V.d.text=t;document.getElementById('vc-text').value=t}"); p.click("#vc-parse"); chk("teks terlalu panjang", "paling banyak 12.000" in p.inner_text(".vc-err"), p.inner_text(".vc-foot")); p.locator(".vc-foot .btn", has_text="Hapus").click(); chk("Hapus", p.input_value("#vc-text") == ""); x.undo(); chk("Hapus bisa diurungkan", p.input_value("#vc-text").startswith("kata"))
+    x.nav("Settings"); g = p.locator(".sgroup", has_text="Pengenal suara"); g.scroll_into_view_if_needed(); x.shots("suara-settings"); g.locator(".btn", has_text="Hapus").click(); p.wait_for_timeout(200); chk("hapus pengenal suara", "Unduh (190 MB)" in g.inner_text() and not x.S("__v.model"), g.inner_text()); x.end("suara_sulit")
+
+
+def suara_server(br, a, d):
+    """Server asli dengan AI tiruan: ucapan sampai jadi task."""
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    out = {"items": [{"title": "Rapat vendor", "loop": "L2", "project": "P1", "kind": "reminder", "priority": 2, "estimate_min": 60, "start": day(2) + "T10:00", "unsure": ["start"], "quote": "lusa jam sepuluh rapat vendor"}, {"title": "Setor tugas", "loop": "L1", "kind": "work", "due": day(3), "estimate_min": 30},
+                     {"title": "Lari pagi", "repeat": {"freq": "week", "every": 1, "days": [2, 6], "time": "06:00"}}, {"title": "Kabar vendor", "waiting": {"for": "Vendor", "what": "harga", "chase": day(4)}}], "note": ""}; seen = []
+    class H(BaseHTTPRequestHandler):
+        def do_POST(s): seen.append(s.rfile.read(int(s.headers["Content-Length"])).decode()); b = json.dumps({"choices": [{"message": {"content": json.dumps(out)}}]}).encode(); s.send_response(200); s.send_header("Content-Length", str(len(b))); s.end_headers(); s.wfile.write(b)
+        def log_message(s, *a): pass
+    x = voice_app(br); p = x.p; p.keyboard.press("Control+Shift+M"); p.wait_for_timeout(400); chk("server asli tanpa AI", "AI belum dipasang" in p.inner_text(".vc-foot"), p.inner_text(".vc-foot")); p.fill("#vc-text", "lusa jam sepuluh rapat vendor"); p.click("#vc-parse"); p.wait_for_selector(".vc-err .btn"); chk("409 asli", "pasang-ai.sh" in p.inner_text(".vc-err"))
+    w = HTTPServer(("127.0.0.1", 0), H); threading.Thread(target=w.serve_forever, daemon=True).start(); (DIR / "ai.json").write_text(json.dumps({"url": f"http://127.0.0.1:{w.server_port}", "key": "k", "model": "tiruan"})); n0 = len(a.rows("tasks")); p.locator(".vc-err .btn").click(); p.wait_for_selector(".vc-card"); t = p.inner_text(".vc"); x.shots("suara-asli"); chk("usulan dari server asli", "Lab, Lab TPS" in t and "Cek: waktu" in t and "Tiap Sel dan Sab, 06.00" in t and "Menunggu harga dari Vendor" in t and "lusa jam sepuluh" in seen[0], t); chk("menyusun tidak menulis apa pun", len(a.rows("tasks")) == n0)
+    p.click("#vc-save"); x.idle(); s = a.one("tasks", title="Rapat vendor"); rp = a.one("repeats", title="Lari pagi"); chk("tersimpan", s and s["plan_id"] == d["plan"] and rp and p.evaluate(REP, rp["id"]) == srv_rep(a, rp["id"]) and a.one("tasks", title="Kabar vendor")["chase"] == day(4)); w.shutdown(); x.end("suara_server")
+
+
 def main():
     global DIR
-    want = sys.argv[1:]; all_ = [layar, milestone_selesai, buat, konflik, offline, pulih, ketahanan, tagih, tinjau, cadangan, hari_ini, today_sulit, berulang, berulang_offline, kapasitas, angka, lama_tetap, server_09, server_lama]
+    want = sys.argv[1:]; all_ = [layar, milestone_selesai, buat, konflik, offline, pulih, ketahanan, tagih, tinjau, cadangan, hari_ini, today_sulit, berulang, berulang_offline, kapasitas, angka, suara, suara_sulit, suara_server, lama_tetap, server_09, server_lama]
     try:
         PROCS.append(subprocess.Popen([sys.executable, "-m", "http.server", str(WEB), "-d", str(ROOT / "desktop/ui")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)); time.sleep(.8)
         with sync_playwright() as pw:
