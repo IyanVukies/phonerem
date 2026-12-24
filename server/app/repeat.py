@@ -207,6 +207,36 @@ def revive(con, tid: str) -> None:
         _unhide(con, t, db.next_rev(con))
 
 
+def reopen(con, id_: str | None, ch: dict, table: str = "tasks") -> None:
+    """Dari perangkat offline: pengulangan yang keburu terlewat digeser (atau diberi sesi) ke hari ini atau nanti, atau menunggu orang.
+    Dihidupkan dulu supaya perubahannya tidak ditolak; settle() lalu melepasnya seperti saat ganti hari."""
+    start = int(datetime.fromisoformat(today() + "T00:00:00+07:00").timestamp())
+    if not id_ or not (ch.get("chase") or (ch.get("start") and store.parse_dt(ch["start"]).timestamp() >= start)):
+        return
+    if table == "blocks":
+        b = store.find(con, "blocks", id_)
+        id_ = b["task_id"] if b else "rt-" + id_[3:] if id_.startswith("rb-") else None
+    t = recover(con, id_) if id_ else None
+    if t and t["deleted"] and t["missed"]:
+        _unhide(con, t, db.next_rev(con))
+
+
+def settle(con, tid: str | None) -> None:
+    """Setelah satu pengulangan diubah. Kembali persis seperti aturannya (mis. Urungkan) = ikut aturan lagi; yang harinya sudah lewat tapi masih dipakai dilepas."""
+    t = store.find(con, "tasks", tid)
+    rep = store.find(con, "repeats", t["repeat_id"]) if t and not t["deleted"] and t["status"] != "done" else None
+    if rep is None or rep["deleted"]:
+        return
+    d = t["repeat_date"]
+    if t["repeat_own"] and not t["milestone_id"] and not _differs(t, {k: v for k, v in _fields(rep, d).items() if v is not None or k != "estimate_min"}):
+        bs = [store.row(b) for b in con.execute("SELECT * FROM blocks WHERE task_id = ? AND deleted = 0", (tid,)).fetchall()] if rep["time"] else []
+        want = {k: v for k, v in _session(rep, d).items() if k not in ("start", "end")} if rep["time"] else {}
+        if len(bs) == bool(rep["time"]) and not any(_differs(b, want) for b in bs):
+            store._write(con, "tasks", tid, {"repeat_own": 0}, db.next_rev(con))
+    if d < today() and not rep["paused"] and _held(con, tid, today()):
+        _miss(con, rep, [(tid, d)], today(), lambda: db.next_rev(con))
+
+
 def _differs(cur: dict, want: dict) -> dict:
     return {k: x for k, x in want.items() if cur[k] != x}
 
@@ -344,6 +374,8 @@ def _adopt(con, rep: dict, task_id: str) -> None:
     ds = dates(rep, a, add(a, 800))
     if not ds:
         raise HTTPException(422, "tidak ada tanggal yang cocok dengan aturan ini")
+    if dates(rep, rep["start_date"], add(a, -1)):  # baru terkirim setelah harinya lewat: tetap task biasa, jangan mewakili tanggal lain
+        return
     v = {k: x for k, x in _fields(rep, ds[0]).items() if x is not None or k not in ("estimate_min", "plan_id")}
     if rep["plan_id"] is None and t["plan_id"]:
         v["plan_id"] = None
