@@ -94,6 +94,7 @@ object Pomodoro {
     // ------------------------------------------------------------------ aksi
 
     fun start(ctx: Context, taskId: String?, title: String) {
+        hush(ctx)
         val now = System.currentTimeMillis()
         val keepCount = state(ctx).let { if (it.active && it.taskId == taskId) it.done else 0 }
         begin(ctx, State(Phase.WORK, taskId, title, now, now + minutesOf(ctx, Phase.WORK) * MIN, -1, keepCount))
