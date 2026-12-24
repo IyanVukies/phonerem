@@ -115,6 +115,7 @@ class RingService : Service(), TextToSpeech.OnInitListener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_RING -> {
+                Dictation.hush() // lepas mikrofon dulu supaya suaranya tidak terganggu
                 val incoming = Reminder.listFromJson(intent.getStringExtra(EXTRA))
                 incoming.forEach { r -> if (current.none { it.key == r.key }) current += r }
                 goForeground()

@@ -626,8 +626,14 @@ class Flow(ctx: Context) : ViewGroup(ctx) {
     override fun checkLayoutParams(p: LayoutParams) = p is MarginLayoutParams
 }
 
+fun EditText.changed(run: (String) -> Unit) = addTextChangedListener(object : android.text.TextWatcher {
+    override fun afterTextChanged(x: android.text.Editable?) = run(x.toString())
+    override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+    override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+})
+
 /** Isian "Menunggu siapa / apa / tagih kapan" di detail task. */
-class WaitBox(s: Screen, private val t: Cloud.Task) {
+class WaitBox(s: Screen, private val t: Cloud.Task, private val onEdit: () -> Unit = {}) {
     private val today = Cloud.day()
     private var chase = t.chase ?: Plan.addWorkdays(today, Plan.CHASE_WORKDAYS)
     private val who: EditText; private val what: EditText
@@ -641,9 +647,10 @@ class WaitBox(s: Screen, private val t: Cloud.Task) {
             holder.removeAllViews()
             val std = listOf(Plan.addDays(today, 1), Plan.addWorkdays(today, Plan.CHASE_WORKDAYS))
             val days = (std + chase).distinct().sorted()
-            s.choice(holder, days.map { it to if (it == std[0]) "Besok" else prettyDay(it) } + ("" to "Pilih"), chase) { if (it.isEmpty()) s.pickDate(chase) { d -> if (d != null) chase = d; paint() } else chase = it }
+            s.choice(holder, days.map { it to if (it == std[0]) "Besok" else prettyDay(it) } + ("" to "Pilih"), chase) { if (it.isEmpty()) s.pickDate(chase) { d -> if (d != null) chase = d; paint(); onEdit() } else { chase = it; onEdit() } }
         }
         paint()
+        for (e in listOf(who, what)) e.changed { onEdit() }
     }
     /** null = tidak ada yang berubah. */
     fun changes(): JSONObject? {

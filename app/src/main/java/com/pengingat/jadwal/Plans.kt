@@ -45,12 +45,12 @@ object Plans {
     fun loads(ctx: Context, blocks: List<Cloud.Block> = Cloud.blocks(ctx), tasks: List<Cloud.Task> = Cloud.tasks(ctx), skip: String? = null) =
         Plan.loads(blocks.filter { it.id != skip }.map { Plan.B(it.taskId, it.startTs, it.endTs) }, tasks.filter { it.waiting }.map { it.id }.toSet())
 
-    /** Sesi baru membuat hari itu lewat kapasitas? null = tidak. */
-    fun over(ctx: Context, at: Long, minutes: Int, skip: String? = null): Plan.Over? {
-        val d = Cloud.day(at); val start = ((at - atMs(d, 0)) / 60_000).toInt(); val o = opts(ctx); val load = loads(ctx, skip = skip)
+    /** Sesi baru membuat hari itu lewat kapasitas? null = tidak. [extra]: sesi lain yang belum tersimpan. */
+    fun over(ctx: Context, at: Long, minutes: Int, skip: String? = null, extra: List<Cloud.Block> = emptyList()): Plan.Over? {
+        val d = Cloud.day(at); val start = ((at - atMs(d, 0)) / 60_000).toInt(); val o = opts(ctx); val load = loads(ctx, Cloud.blocks(ctx) + extra, skip = skip)
         if (Plan.over(d, start, minutes, o, load, emptyList()) == null) return null // biasanya berhenti di sini, tanpa membaca kalender HP
         val to = atMs(Plan.addDays(d, 16), 0)
-        return Plan.over(d, start, minutes, o, load, Cloud.blocks(ctx).filter { it.id != skip && it.endTs * 1000 > at && it.startTs * 1000 < to }.flatMap { split(it.startTs * 1000, it.endTs * 1000) } + calendar(ctx, at, to))
+        return Plan.over(d, start, minutes, o, load, (Cloud.blocks(ctx) + extra).filter { it.id != skip && it.endTs * 1000 > at && it.startTs * 1000 < to }.flatMap { split(it.startTs * 1000, it.endTs * 1000) } + calendar(ctx, at, to))
     }
     private fun calendar(ctx: Context, from: Long, to: Long): List<Plan.Busy> = try {
         val cals = Prefs(ctx).calendarIds

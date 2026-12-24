@@ -59,9 +59,6 @@ class ScreensTest : TestKit() {
         val m = Robolectric.buildActivity(MainActivity::class.java).setup().get(); settle(); has(root(m), "Data dan cadangan"); look(root(m), "pengaturan")
         assertEquals("masalah tata letak:\n" + bad.joinToString("\n"), 0, bad.size)
     }
-    /** Status project dihitung di thread lain: tunggu sampai layarnya ikut berubah. */
-    private fun until(what: String, ok: () -> Boolean) { val t0 = System.currentTimeMillis(); while (!ok()) { assertTrue("terlalu lama: $what", System.currentTimeMillis() - t0 < 10_000); Thread.sleep(30); settle() } }
-
     /** Minggu malam dan Senin project dibahas di Tinjauan: tandai sudah ditinjau supaya tes ini tidak tergantung hari. */
     private fun sudahDitinjau() { for (p in listOf("tps", "prop", "fs")) Plans.reviewed(ctx, p) }
 
@@ -190,6 +187,33 @@ class ScreensTest : TestKit() {
         settle(); s.stop(); s = FakeServer(repeats = false); seed(s); Cloud.clearCache(ctx); login(s.url); sync(); assertEquals(9, Cloud.api(ctx))
         val a = home(); a.openTask(task("meja")); tap(root(dialog()), "Ulangi: Tidak"); assertEquals("Server perlu di-update supaya task bisa diulang.", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
         edits(root(dialog()))[0].setText("Rapikan"); save(dialog()); assertEquals("Rapikan", s.db.get("tasks", "meja")!!.getString("title")); assertEquals(0, Cloud.pending(ctx)); assertEquals("", Cloud.notice(ctx))
+    }
+
+    /** Catat suara: tiap keadaan layarnya, dari kosong sampai tersimpan. */
+    private fun voiceTour() {
+        val mic = FakeSpeech(); Voice.speech = { mic }; shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        val a0 = home(); look(root(a0), "header_mikrofon"); a0.startActivity(Intent(ctx, VoiceActivity::class.java)); shadowOf(a0).nextStartedActivity
+        val a = Robolectric.buildActivity(VoiceActivity::class.java).setup().get(); settle(); has(root(a), "Suara diproses layanan suara HP ini."); look(root(a), "suara_kosong")
+        tap(root(a), "Rekam"); mic.ev!!.result("besok malam aku mau revisi bab 3 sekitar dua jam"); org.robolectric.shadows.ShadowLooper.idleMainLooper(12, java.util.concurrent.TimeUnit.SECONDS); mic.ev!!.partial("terus tiap Jumat sore kirim laporan"); settle()
+        has(root(a), "Merekam 00.12"); has(root(a), "revisi bab 3 sekitar dua jam terus tiap Jumat"); look(root(a), "suara_merekam"); tap(root(a), "Selesai"); look(root(a), "suara_berhenti"); mic.ev!!.result("terus tiap Jumat sore kirim laporan mingguan ke klien, dan aku masih menunggu data suplai dari Pak Budi"); settle(); look(root(a), "suara_teks")
+        val go = java.util.concurrent.CountDownLatch(1); s.voice = { go.await(); 504 to """{"detail":"AI tidak menjawab dalam 60 detik."}""" }
+        tap(root(a), "Susun task"); has(root(a), "Menyusun task"); look(root(a), "suara_menyusun"); go.countDown(); until("galat") { texts(root(a)).contains("Coba lagi") }; has(root(a), "AI tidak menjawab dalam 60 detik."); look(root(a), "suara_galat")
+        s.block("lain", "stok", day(2), 1200, 60); sync(); s.voice = { 200 to VoiceTest.reply(::day).toString() }; tap(root(a), "Coba lagi"); until("usulan") { texts(root(a)).contains("Cek dulu") }
+        for (x in listOf("Revisi bab 3", "Proposal tesis · Kerja", "Cek: waktu, durasi", "Bentrok dengan “Program update stok”, 1 jam.", "↻ Tiap Jum, 16.00", "Menunggu Pak Budi: data suplai", "Kepentingan tinggi", "Simpan 4 task")) has(root(a), x); look(root(a), "suara_cek")
+        tap(root(a), "Revisi bab 3"); look(root(dialog()), "suara_ubah"); tap(root(dialog()), "Selesai"); tap(root(a), "Data suplai pabrik"); has(root(dialog()), "Menunggu siapa"); look(root(dialog()), "suara_ubah_menunggu"); tap(root(dialog()), "Selesai")
+        tap(root(a), "Kirim laporan mingguan"); has(root(dialog()), "Tiap Jum, 16.00"); look(root(dialog()), "suara_ubah_ulang"); tap(root(dialog()), "Selesai")
+        tap(root(a), "Buang"); has(root(a), "“Revisi bab 3” dibuang"); has(root(a), "Simpan 3 task"); look(root(a), "suara_dibuang"); tap(root(a), "Simpan 3 task"); settle(); has(root(a), "3 task disimpan"); has(root(a), "Urungkan"); look(root(a), "suara_tersimpan")
+        tap(root(a), "Urungkan"); settle(); has(root(a), "Diurungkan"); look(root(a), "suara_diurungkan"); fine()
+    }
+    @Test fun suara411() = voiceTour()
+    @Test @Config(qualifiers = "w360dp-h1100dp-xhdpi") fun suara360() { tag = "360"; voiceTour() }
+    @Test @Config(qualifiers = "w360dp-h1100dp-xhdpi") fun suara360HurufBesar() { tag = "360x13"; RuntimeEnvironment.setFontScale(1.3f); voiceTour() }
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi") fun suaraLayarPendek() { tag = "360x640x13"; RuntimeEnvironment.setFontScale(1.3f); voiceTour() }
+
+    @Test @Config(qualifiers = "w360dp-h1100dp-xhdpi") fun suaraTanpaMikrofonAtauServerLama() {
+        tag = "360x13"; RuntimeEnvironment.setFontScale(1.3f); Voice.speech = { null }; s.voice = null
+        val a = Robolectric.buildActivity(VoiceActivity::class.java).setup().get(); until("status") { texts(root(a)).any { it.startsWith("Server perlu di-update") } }
+        has(root(a), "HP ini tidak punya layanan suara."); look(root(a), "suara_tanpa_mikrofon"); fine()
     }
 
     private fun sunday() = Calendar.getInstance().apply { while (get(Calendar.DAY_OF_WEEK) != Calendar.SUNDAY) add(Calendar.DAY_OF_YEAR, -1); set(Calendar.HOUR_OF_DAY, 19) }.timeInMillis
