@@ -1,0 +1,104 @@
+{
+ "tz": "Asia/Jakarta",
+ "monday": "2026-12-21",
+ "projects": [
+  {
+   "id": "T",
+   "name": "Tesis"
+  },
+  {
+   "id": "L",
+   "name": "Lab"
+  }
+ ],
+ "tasks": [
+  {
+   "id": "1",
+   "project_id": "T",
+   "status": "done",
+   "done_at": 1797786000000
+  },
+  {
+   "id": "2",
+   "project_id": "L",
+   "status": "done",
+   "done_at": 1798390740000
+  },
+  {
+   "id": "3",
+   "project_id": "L",
+   "status": "done",
+   "done_at": 1798390800000
+  },
+  {
+   "id": "4",
+   "project_id": "T",
+   "status": "done",
+   "done_at": 1797735600000
+  },
+  {
+   "id": "5",
+   "project_id": null,
+   "status": "todo",
+   "done_at": null
+  },
+  {
+   "id": "6",
+   "project_id": "HILANG",
+   "status": "done",
+   "done_at": 1797908400000
+  }
+ ],
+ "focus": [
+  {
+   "task_id": "1",
+   "end_ts": 1797908400,
+   "minutes": 25
+  },
+  {
+   "task_id": "2",
+   "end_ts": 1797994800,
+   "minutes": 50
+  },
+  {
+   "task_id": "5",
+   "end_ts": 1797998400,
+   "minutes": 60
+  },
+  {
+   "task_id": null,
+   "end_ts": 1798084800,
+   "minutes": 30
+  },
+  {
+   "task_id": "6",
+   "end_ts": 1798088400,
+   "minutes": 5
+  },
+  {
+   "task_id": "1",
+   "end_ts": 1797785940,
+   "minutes": 40
+  }
+ ],
+ "expect": {
+  "done": 3,
+  "done_prev": 1,
+  "focus_min": 170,
+  "focus_prev": 40,
+  "loops": [
+   {
+    "id": "L",
+    "minutes": 50
+   },
+   {
+    "id": "T",
+    "minutes": 25
+   },
+   {
+    "id": null,
+    "minutes": 95
+   }
+  ]
+ }
+}

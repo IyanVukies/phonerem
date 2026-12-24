@@ -1,0 +1,341 @@
+{
+ "dates": [
+  {
+   "name": "tiap hari",
+   "rule": {
+    "every": 1,
+    "until": null,
+    "skips": "",
+    "freq": "day",
+    "start_date": "2026-12-24"
+   },
+   "from": "2026-12-20",
+   "to": "2026-12-27",
+   "expect": [
+    "2026-12-24",
+    "2026-12-25",
+    "2026-12-26",
+    "2026-12-27"
+   ]
+  },
+  {
+   "name": "tiap 3 hari dengan sampai",
+   "rule": {
+    "every": 3,
+    "until": "2027-01-02",
+    "skips": "",
+    "freq": "day",
+    "start_date": "2026-12-24"
+   },
+   "from": "2026-12-24",
+   "to": "2027-01-10",
+   "expect": [
+    "2026-12-24",
+    "2026-12-27",
+    "2026-12-30",
+    "2027-01-02"
+   ]
+  },
+  {
+   "name": "tiap Senin dan Kamis",
+   "rule": {
+    "every": 1,
+    "until": null,
+    "skips": "",
+    "freq": "week",
+    "days": [
+     1,
+     4
+    ],
+    "start_date": "2026-12-24"
+   },
+   "from": "2026-12-24",
+   "to": "2027-01-05",
+   "expect": [
+    "2026-12-24",
+    "2026-12-28",
+    "2026-12-31",
+    "2027-01-04"
+   ]
+  },
+  {
+   "name": "Minggu, dua minggu sekali, minggu dihitung Senin-Minggu",
+   "rule": {
+    "every": 2,
+    "until": null,
+    "skips": "",
+    "freq": "week",
+    "days": [
+     0
+    ],
+    "start_date": "2026-12-24"
+   },
+   "from": "2026-12-24",
+   "to": "2027-01-31",
+   "expect": [
+    "2026-12-27",
+    "2027-01-10",
+    "2027-01-24"
+   ]
+  },
+  {
+   "name": "lewati satu tanggal",
+   "rule": {
+    "every": 1,
+    "until": null,
+    "skips": "2027-01-01",
+    "freq": "week",
+    "days": [
+     5
+    ],
+    "start_date": "2026-12-25"
+   },
+   "from": "2026-12-24",
+   "to": "2027-01-15",
+   "expect": [
+    "2026-12-25",
+    "2027-01-08",
+    "2027-01-15"
+   ]
+  },
+  {
+   "name": "tanggal 31 jatuh di hari terakhir",
+   "rule": {
+    "every": 1,
+    "until": null,
+    "skips": "",
+    "freq": "month",
+    "month_day": 31,
+    "start_date": "2027-01-01"
+   },
+   "from": "2027-01-01",
+   "to": "2027-04-30",
+   "expect": [
+    "2027-01-31",
+    "2027-02-28",
+    "2027-03-31",
+    "2027-04-30"
+   ]
+  },
+  {
+   "name": "tiap 3 bulan",
+   "rule": {
+    "every": 3,
+    "until": null,
+    "skips": "",
+    "freq": "month",
+    "month_day": 5,
+    "start_date": "2026-12-24"
+   },
+   "from": "2026-12-24",
+   "to": "2027-12-31",
+   "expect": [
+    "2027-03-05",
+    "2027-06-05",
+    "2027-09-05",
+    "2027-12-05"
+   ]
+  },
+  {
+   "name": "mulai setelah jendela",
+   "rule": {
+    "every": 1,
+    "until": null,
+    "skips": "",
+    "freq": "day",
+    "start_date": "2027-02-01"
+   },
+   "from": "2026-12-24",
+   "to": "2027-01-06",
+   "expect": []
+  }
+ ],
+ "label": [
+  {
+   "rule": {
+    "freq": "day",
+    "every": 1,
+    "time": null
+   },
+   "text": "Tiap hari"
+  },
+  {
+   "rule": {
+    "freq": "day",
+    "every": 1,
+    "time": "07:30"
+   },
+   "text": "Tiap hari, 07.30"
+  },
+  {
+   "rule": {
+    "freq": "day",
+    "every": 3,
+    "time": "07:00"
+   },
+   "text": "Tiap 3 hari, 07.00"
+  },
+  {
+   "rule": {
+    "freq": "week",
+    "every": 1,
+    "days": [
+     0
+    ],
+    "time": "19:00"
+   },
+   "text": "Tiap Min, 19.00"
+  },
+  {
+   "rule": {
+    "freq": "week",
+    "every": 1,
+    "days": [
+     4,
+     1
+    ],
+    "time": "19:00"
+   },
+   "text": "Tiap Sen dan Kam, 19.00"
+  },
+  {
+   "rule": {
+    "freq": "week",
+    "every": 1,
+    "days": [
+     1,
+     2,
+     3,
+     4,
+     5
+    ],
+    "time": null
+   },
+   "text": "Tiap hari kerja"
+  },
+  {
+   "rule": {
+    "freq": "week",
+    "every": 1,
+    "days": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "time": null
+   },
+   "text": "Tiap hari"
+  },
+  {
+   "rule": {
+    "freq": "week",
+    "every": 2,
+    "days": [
+     1,
+     3,
+     5
+    ],
+    "time": "08:00"
+   },
+   "text": "Tiap 2 minggu di Sen, Rab, dan Jum, 08.00"
+  },
+  {
+   "rule": {
+    "freq": "month",
+    "every": 1,
+    "month_day": 5,
+    "time": null
+   },
+   "text": "Tiap bulan tanggal 5"
+  },
+  {
+   "rule": {
+    "freq": "month",
+    "every": 1,
+    "month_day": 31,
+    "time": null
+   },
+   "text": "Tiap akhir bulan"
+  },
+  {
+   "rule": {
+    "freq": "month",
+    "every": 3,
+    "month_day": 10,
+    "time": "09:00",
+    "until": "2027-06-30"
+   },
+   "text": "Tiap 3 bulan tanggal 10, 09.00, sampai 30 Jun 2027"
+  }
+ ],
+ "visible": {
+  "today": "2026-12-24",
+  "tasks": [
+   {
+    "id": "a1",
+    "repeat_id": "A",
+    "repeat_date": "2026-12-17",
+    "status": "todo"
+   },
+   {
+    "id": "a2",
+    "repeat_id": "A",
+    "repeat_date": "2026-12-24",
+    "status": "todo"
+   },
+   {
+    "id": "a3",
+    "repeat_id": "A",
+    "repeat_date": "2026-12-31",
+    "status": "todo"
+   },
+   {
+    "id": "b1",
+    "repeat_id": "B",
+    "repeat_date": "2026-12-20",
+    "status": "done"
+   },
+   {
+    "id": "b2",
+    "repeat_id": "B",
+    "repeat_date": "2026-12-27",
+    "status": "todo"
+   },
+   {
+    "id": "b3",
+    "repeat_id": "B",
+    "repeat_date": "2027-01-03",
+    "status": "todo"
+   },
+   {
+    "id": "c1",
+    "repeat_id": "C",
+    "repeat_date": "2026-12-21",
+    "status": "todo"
+   },
+   {
+    "id": "c2",
+    "repeat_id": "C",
+    "repeat_date": "2026-12-28",
+    "status": "todo"
+   },
+   {
+    "id": "x",
+    "repeat_id": null,
+    "repeat_date": null,
+    "status": "todo"
+   }
+  ],
+  "visible": [
+   "a2",
+   "b1",
+   "b2",
+   "c1",
+   "x"
+  ]
+ }
+}

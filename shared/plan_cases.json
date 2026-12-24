@@ -1,37 +1,583 @@
 {
-  "add_workdays": [["2026-12-23", 3, "2026-12-28"], ["2026-12-25", 1, "2026-12-28"], ["2026-12-26", 1, "2026-12-28"]],
-  "spread": [["2026-12-23", "2027-02-15", 3, ["2027-01-10", "2027-01-28", "2027-02-15"]], ["2026-12-23", "2026-12-23", 2, ["2026-12-23", "2026-12-23"]]],
-  "effort": [
-    {"name": "8 dari 20 jam", "estimate": 1200, "now": 1000000,
-     "tasks": [{"id": "a", "done": true, "waiting": false, "estimate_min": 480}, {"id": "b", "done": false, "waiting": false, "estimate_min": 120}, {"id": "w", "done": false, "waiting": true, "estimate_min": 60}],
-     "blocks": [{"task_id": "b", "start_ts": 1100000, "end_ts": 1107200}, {"task_id": "w", "start_ts": 1100000, "end_ts": 1103600}],
-     "expect": {"progress_min": 480, "need_min": 720, "scheduled_min": 120, "unscheduled_min": 600}},
-    {"name": "sesi lewat dihitung, tidak melebihi estimasi", "estimate": 60, "now": 1000000,
-     "tasks": [{"id": "a", "done": false, "waiting": false, "estimate_min": 120}], "blocks": [{"task_id": "a", "start_ts": 900000, "end_ts": 907200}],
-     "expect": {"progress_min": 60, "need_min": 0, "scheduled_min": 0, "unscheduled_min": 0}}
+ "add_workdays": [
+  [
+   "2026-12-23",
+   3,
+   "2026-12-28"
   ],
-  "suggest": [
-    {"name": "Prototipe RFID muat", "need": 720, "from": "2026-12-24", "to": "2027-01-15", "opts": {}, "busy": [], "fits": true, "short_min": 0,
-     "sessions": [["2026-12-24", 1140, 120], ["2026-12-26", 540, 120], ["2026-12-28", 1140, 120], ["2026-12-30", 1140, 120], ["2026-12-31", 1140, 120], ["2027-01-02", 540, 120]]},
-    {"name": "bentrok: geser per 30 menit, hari penuh dilewati", "need": 180, "from": "2026-12-26", "to": "2027-01-02", "opts": {},
-     "busy": [{"date": "2026-12-26", "start": 540, "end": 640}, {"date": "2026-12-28", "start": 1200, "end": 1290}],
-     "fits": true, "short_min": 0, "sessions": [["2026-12-26", 660, 120], ["2026-12-30", 1140, 60]]},
-    {"name": "Integrasi kurang 8 jam", "need": 1440, "from": "2027-01-16", "to": "2027-01-29", "opts": {}, "busy": [], "fits": false, "short_min": 480, "capacity_min": 960}
+  [
+   "2026-12-25",
+   1,
+   "2026-12-28"
   ],
-  "options": [
-    {"name": "Integrasi: tiga jalan keluar", "need": 1440, "from": "2027-01-16", "to": "2027-01-29", "opts": {}, "busy": [], "earliest": "2027-01-03",
-     "expect": [{"kind": "earlier", "from": "2027-01-04"}, {"kind": "longer", "len": 180}, {"kind": "later", "target": "2027-02-04"}]}
-  ],
-  "health": [
-    {"name": "aman", "today": "2026-12-23", "now": 10000000, "p": {"created_ts": 9000000, "tasks": [{"id": "a"}], "blocks": [{"task_id": "a", "start_ts": 10050000, "end_ts": 10057200}], "milestones": []}, "state": "aman", "codes": [], "next": 10050000},
-    {"name": "baru dibuat belum macet", "today": "2026-12-23", "now": 10000000, "p": {"created_ts": 9500000, "tasks": [], "blocks": [], "milestones": []}, "state": "aman", "codes": [], "next": null},
-    {"name": "macet 9 hari", "today": "2026-12-23", "now": 10000000, "p": {"created_ts": 1, "tasks": [{"id": "a"}], "blocks": [{"task_id": "a", "start_ts": 9210000, "end_ts": 9217200}], "milestones": []}, "state": "macet", "codes": ["stuck"], "next": null},
-    {"name": "macet menang atas cek", "today": "2026-12-23", "now": 10000000, "p": {"created_ts": 1, "tasks": [], "blocks": [], "milestones": [{"id": "m", "target": "2026-12-20"}]}, "state": "macet", "codes": ["stuck", "late"], "next": null},
-    {"name": "jam kurang", "today": "2026-12-23", "now": 10000000, "p": {"created_ts": 1, "tasks": [{"id": "a"}], "blocks": [{"task_id": "a", "start_ts": 10050000, "end_ts": 10057200}], "milestones": [{"id": "m", "target": "2027-01-29", "short_min": 480}, {"id": "ok", "target": "2026-12-01", "done": true}]}, "state": "cek", "codes": ["short"], "next": 10050000},
-    {"name": "semua menunggu", "today": "2026-12-23", "now": 10000000, "p": {"created_ts": 1, "tasks": [{"id": "a", "waiting": true, "chase_count": 1}, {"id": "b", "done": true, "done_ts": 5}], "blocks": [], "milestones": []}, "state": "tunggu", "codes": [], "next": null},
-    {"name": "dua kali tagih tanpa balasan", "today": "2026-12-23", "now": 10000000, "p": {"created_ts": 1, "tasks": [{"id": "a", "waiting": true, "chase_count": 2}], "blocks": [], "milestones": []}, "state": "cek", "codes": ["no_reply"], "next": null},
-    {"name": "jeda", "today": "2026-12-23", "now": 10000000, "p": {"created_ts": 1, "paused_until": "2027-01-04", "tasks": [], "blocks": [], "milestones": []}, "state": "jeda", "codes": [], "next": null},
-    {"name": "jeda berakhir di tanggalnya", "today": "2027-01-04", "now": 10000000, "p": {"created_ts": 1, "paused_until": "2027-01-04", "tasks": [], "blocks": [], "milestones": []}, "state": "macet", "codes": ["stuck"], "next": null},
-    {"name": "selesai", "today": "2026-12-23", "now": 10000000, "p": {"created_ts": 1, "done": true, "tasks": [], "blocks": [], "milestones": []}, "state": "selesai", "codes": [], "next": null}
+  [
+   "2026-12-26",
+   1,
+   "2026-12-28"
   ]
+ ],
+ "spread": [
+  [
+   "2026-12-23",
+   "2027-02-15",
+   3,
+   [
+    "2027-01-10",
+    "2027-01-28",
+    "2027-02-15"
+   ]
+  ],
+  [
+   "2026-12-23",
+   "2026-12-23",
+   2,
+   [
+    "2026-12-23",
+    "2026-12-23"
+   ]
+  ]
+ ],
+ "effort": [
+  {
+   "name": "8 dari 20 jam",
+   "estimate": 1200,
+   "now": 1000000,
+   "tasks": [
+    {
+     "id": "a",
+     "done": true,
+     "waiting": false,
+     "estimate_min": 480
+    },
+    {
+     "id": "b",
+     "done": false,
+     "waiting": false,
+     "estimate_min": 120
+    },
+    {
+     "id": "w",
+     "done": false,
+     "waiting": true,
+     "estimate_min": 60
+    }
+   ],
+   "blocks": [
+    {
+     "task_id": "b",
+     "start_ts": 1100000,
+     "end_ts": 1107200
+    },
+    {
+     "task_id": "w",
+     "start_ts": 1100000,
+     "end_ts": 1103600
+    }
+   ],
+   "expect": {
+    "progress_min": 480,
+    "need_min": 720,
+    "scheduled_min": 120,
+    "unscheduled_min": 600
+   }
+  },
+  {
+   "name": "sesi lewat dihitung, tidak melebihi estimasi",
+   "estimate": 60,
+   "now": 1000000,
+   "tasks": [
+    {
+     "id": "a",
+     "done": false,
+     "waiting": false,
+     "estimate_min": 120
+    }
+   ],
+   "blocks": [
+    {
+     "task_id": "a",
+     "start_ts": 900000,
+     "end_ts": 907200
+    }
+   ],
+   "expect": {
+    "progress_min": 60,
+    "need_min": 0,
+    "scheduled_min": 0,
+    "unscheduled_min": 0
+   }
+  }
+ ],
+ "suggest": [
+  {
+   "name": "Prototipe RFID muat",
+   "need": 720,
+   "from": "2026-12-24",
+   "to": "2027-01-15",
+   "opts": {},
+   "busy": [],
+   "fits": true,
+   "short_min": 0,
+   "sessions": [
+    [
+     "2026-12-24",
+     1140,
+     120
+    ],
+    [
+     "2026-12-26",
+     540,
+     120
+    ],
+    [
+     "2026-12-28",
+     1140,
+     120
+    ],
+    [
+     "2026-12-30",
+     1140,
+     120
+    ],
+    [
+     "2026-12-31",
+     1140,
+     120
+    ],
+    [
+     "2027-01-02",
+     540,
+     120
+    ]
+   ]
+  },
+  {
+   "name": "bentrok: geser per 30 menit, hari penuh dilewati",
+   "need": 180,
+   "from": "2026-12-26",
+   "to": "2027-01-02",
+   "opts": {},
+   "busy": [
+    {
+     "date": "2026-12-26",
+     "start": 540,
+     "end": 640
+    },
+    {
+     "date": "2026-12-28",
+     "start": 1200,
+     "end": 1290
+    }
+   ],
+   "fits": true,
+   "short_min": 0,
+   "sessions": [
+    [
+     "2026-12-26",
+     660,
+     120
+    ],
+    [
+     "2026-12-30",
+     1140,
+     60
+    ]
+   ]
+  },
+  {
+   "name": "Integrasi kurang 8 jam",
+   "need": 1440,
+   "from": "2027-01-16",
+   "to": "2027-01-29",
+   "opts": {},
+   "busy": [],
+   "fits": false,
+   "short_min": 480,
+   "capacity_min": 960
+  }
+ ],
+ "options": [
+  {
+   "name": "Integrasi: tiga jalan keluar",
+   "need": 1440,
+   "from": "2027-01-16",
+   "to": "2027-01-29",
+   "opts": {},
+   "busy": [],
+   "earliest": "2027-01-03",
+   "expect": [
+    {
+     "kind": "earlier",
+     "from": "2027-01-04"
+    },
+    {
+     "kind": "longer",
+     "len": 180
+    },
+    {
+     "kind": "later",
+     "target": "2027-02-04"
+    }
+   ]
+  }
+ ],
+ "health": [
+  {
+   "name": "aman",
+   "today": "2026-12-23",
+   "now": 10000000,
+   "p": {
+    "created_ts": 9000000,
+    "tasks": [
+     {
+      "id": "a"
+     }
+    ],
+    "blocks": [
+     {
+      "task_id": "a",
+      "start_ts": 10050000,
+      "end_ts": 10057200
+     }
+    ],
+    "milestones": []
+   },
+   "state": "aman",
+   "codes": [],
+   "next": 10050000
+  },
+  {
+   "name": "baru dibuat belum macet",
+   "today": "2026-12-23",
+   "now": 10000000,
+   "p": {
+    "created_ts": 9500000,
+    "tasks": [],
+    "blocks": [],
+    "milestones": []
+   },
+   "state": "aman",
+   "codes": [],
+   "next": null
+  },
+  {
+   "name": "macet 9 hari",
+   "today": "2026-12-23",
+   "now": 10000000,
+   "p": {
+    "created_ts": 1,
+    "tasks": [
+     {
+      "id": "a"
+     }
+    ],
+    "blocks": [
+     {
+      "task_id": "a",
+      "start_ts": 9210000,
+      "end_ts": 9217200
+     }
+    ],
+    "milestones": []
+   },
+   "state": "macet",
+   "codes": [
+    "stuck"
+   ],
+   "next": null
+  },
+  {
+   "name": "macet menang atas cek",
+   "today": "2026-12-23",
+   "now": 10000000,
+   "p": {
+    "created_ts": 1,
+    "tasks": [],
+    "blocks": [],
+    "milestones": [
+     {
+      "id": "m",
+      "target": "2026-12-20"
+     }
+    ]
+   },
+   "state": "macet",
+   "codes": [
+    "stuck",
+    "late"
+   ],
+   "next": null
+  },
+  {
+   "name": "jam kurang",
+   "today": "2026-12-23",
+   "now": 10000000,
+   "p": {
+    "created_ts": 1,
+    "tasks": [
+     {
+      "id": "a"
+     }
+    ],
+    "blocks": [
+     {
+      "task_id": "a",
+      "start_ts": 10050000,
+      "end_ts": 10057200
+     }
+    ],
+    "milestones": [
+     {
+      "id": "m",
+      "target": "2027-01-29",
+      "short_min": 480
+     },
+     {
+      "id": "ok",
+      "target": "2026-12-01",
+      "done": true
+     }
+    ]
+   },
+   "state": "cek",
+   "codes": [
+    "short"
+   ],
+   "next": 10050000
+  },
+  {
+   "name": "semua menunggu",
+   "today": "2026-12-23",
+   "now": 10000000,
+   "p": {
+    "created_ts": 1,
+    "tasks": [
+     {
+      "id": "a",
+      "waiting": true,
+      "chase_count": 1
+     },
+     {
+      "id": "b",
+      "done": true,
+      "done_ts": 5
+     }
+    ],
+    "blocks": [],
+    "milestones": []
+   },
+   "state": "tunggu",
+   "codes": [],
+   "next": null
+  },
+  {
+   "name": "dua kali tagih tanpa balasan",
+   "today": "2026-12-23",
+   "now": 10000000,
+   "p": {
+    "created_ts": 1,
+    "tasks": [
+     {
+      "id": "a",
+      "waiting": true,
+      "chase_count": 2
+     }
+    ],
+    "blocks": [],
+    "milestones": []
+   },
+   "state": "cek",
+   "codes": [
+    "no_reply"
+   ],
+   "next": null
+  },
+  {
+   "name": "jeda",
+   "today": "2026-12-23",
+   "now": 10000000,
+   "p": {
+    "created_ts": 1,
+    "paused_until": "2027-01-04",
+    "tasks": [],
+    "blocks": [],
+    "milestones": []
+   },
+   "state": "jeda",
+   "codes": [],
+   "next": null
+  },
+  {
+   "name": "jeda berakhir di tanggalnya",
+   "today": "2027-01-04",
+   "now": 10000000,
+   "p": {
+    "created_ts": 1,
+    "paused_until": "2027-01-04",
+    "tasks": [],
+    "blocks": [],
+    "milestones": []
+   },
+   "state": "macet",
+   "codes": [
+    "stuck"
+   ],
+   "next": null
+  },
+  {
+   "name": "selesai",
+   "today": "2026-12-23",
+   "now": 10000000,
+   "p": {
+    "created_ts": 1,
+    "done": true,
+    "tasks": [],
+    "blocks": [],
+    "milestones": []
+   },
+   "state": "selesai",
+   "codes": [],
+   "next": null
+  }
+ ],
+ "suggest_cap": [
+  {
+   "name": "hari penuh dilewati",
+   "need": 240,
+   "from": "2026-12-28",
+   "to": "2027-01-02",
+   "opts": {
+    "cap_weekday": 360,
+    "cap_weekend": 360
+   },
+   "busy": [],
+   "load": {
+    "2026-12-28": 300,
+    "2026-12-30": 240
+   },
+   "fits": true,
+   "short_min": 0,
+   "capacity_min": 360,
+   "sessions": [
+    [
+     "2026-12-30",
+     1140,
+     120
+    ],
+    [
+     "2026-12-31",
+     1140,
+     120
+    ]
+   ]
+  },
+  {
+   "name": "tanpa batas = seperti biasa",
+   "need": 240,
+   "from": "2026-12-28",
+   "to": "2027-01-02",
+   "opts": {
+    "cap_weekday": 0,
+    "cap_weekend": 0
+   },
+   "busy": [],
+   "load": {
+    "2026-12-28": 900
+   },
+   "fits": true,
+   "short_min": 0,
+   "capacity_min": 480,
+   "sessions": [
+    [
+     "2026-12-28",
+     1140,
+     120
+    ],
+    [
+     "2026-12-30",
+     1140,
+     120
+    ]
+   ]
+  },
+  {
+   "name": "hari kosong tetap dipakai walau sesi lebih panjang dari kapasitas",
+   "need": 120,
+   "from": "2027-01-02",
+   "to": "2027-01-03",
+   "opts": {
+    "cap_weekday": 360,
+    "cap_weekend": 60
+   },
+   "busy": [],
+   "load": {},
+   "fits": true,
+   "short_min": 0,
+   "capacity_min": 120,
+   "sessions": [
+    [
+     "2027-01-02",
+     540,
+     120
+    ]
+   ]
+  },
+  {
+   "name": "akhir pekan lebih kecil, jadi kurang",
+   "need": 240,
+   "from": "2027-01-02",
+   "to": "2027-01-04",
+   "opts": {
+    "cap_weekday": 360,
+    "cap_weekend": 120
+   },
+   "busy": [],
+   "load": {
+    "2027-01-02": 30
+   },
+   "fits": false,
+   "short_min": 120,
+   "capacity_min": 120,
+   "sessions": [
+    [
+     "2027-01-04",
+     1140,
+     120
+    ]
+   ]
+  }
+ ],
+ "load": {
+  "tz": "Asia/Jakarta",
+  "waiting": [
+   "w"
+  ],
+  "blocks": [
+   {
+    "task_id": "a",
+    "start_ts": 1798423200,
+    "end_ts": 1798430400
+   },
+   {
+    "task_id": "b",
+    "start_ts": 1798426800,
+    "end_ts": 1798434000
+   },
+   {
+    "task_id": null,
+    "start_ts": 1798473600,
+    "end_ts": 1798480800
+   },
+   {
+    "task_id": "w",
+    "start_ts": 1798437600,
+    "end_ts": 1798452000
+   }
+  ],
+  "expect": {
+   "2026-12-27": 0,
+   "2026-12-28": 240,
+   "2026-12-29": 60
+  }
+ }
 }
