@@ -7,7 +7,7 @@ Satu sistem, tiga bagian yang saling sinkron:
 | Bagian | Versi terbaru | Isi |
 |---|---|---|
 | 🖥️ **PC (Windows)** | **0.14.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
-| 📱 **HP (Android)** | **2.11** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
+| 📱 **HP (Android)** | **2.12** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
 | ☁️ **Server** | **0.11.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
 
 Urutan: terbaru di atas. Semua tanggal 2026.
@@ -215,6 +215,13 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## 📱 HP (Android)
+
+### 2.12 — 24 Des · Catat suara
+- **Catat suara**: ikon mikrofon di Beranda, atau tekan lama ikon aplikasi. Bicara bebas sampai 10 menit, betulkan teksnya, lalu **Susun task**.
+- **Cek dulu** sebelum disimpan: ubah, buang, atau hilangkan centangnya. Yang ditebak AI diberi tanda "Cek: …", bentrok dan kapasitas ikut diperingatkan. Satu Urungkan untuk semuanya.
+- Teks tetap ada kalau internet putus atau AI gagal. Rekaman berhenti sendiri kalau alarm berbunyi.
+- Suara diproses layanan suara HP, dan teksnya dikirim ke AI yang dipasang di server. Perlu server 0.11.
+- Tombol Sinkron di Beranda diganti: ketuk tulisan "Sinkron" di bawah logo.
 
 ### 2.11 — 24 Des · Berulang, kapasitas, angka mingguan
 - **Task berulang, kapasitas harian, angka mingguan**: sama dengan PC 0.13.0. Alarm pengulangan tetap berbunyi tanpa internet.
