@@ -10,13 +10,28 @@ function h(tag, attrs, ...kids) {
     else if (k === "svg") el.innerHTML = v;
     else el.setAttribute(k, v);
   }
-  for (const c of kids.flat()) if (c != null && c !== false) el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  for (const c of kids.flat()) if (c != null && c !== false) el.append(...(c instanceof Node ? [c] : glyphs(c)));
   return el;
 }
 const safeColor = (c) => (/^#[0-9a-f]{6}$/i.test(c || "") ? c : "#D97757");
 const MIC = '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>';
 const SV = (d) => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 
+/* Balasan muncul huruf demi huruf seperti visual novel, usulan dan tombolnya menyusul. Klik = langsung lengkap. Waktunya dihitung dari `at`
+   (saat balasan datang), jadi widget, balon, dan mulut Toki selalu serempak, dan membuka obrolan lama tidak mengulang dari awal. */
+const STILL = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const talkMs = (text) => (STILL ? 0 : Math.min(1800, 150 + text.length * 17)); // sekitar 60 huruf per detik, paling lama 1,8 detik
+const lastSay = (vm) => { const m = (vm.log || [])[(vm.log || []).length - 1]; return vm.saved ? vm.saved.text : m && m.who === "toki" ? m.text : ""; };
+/** Masih berbicara? Dipakai juga oleh sprite Toki. */
+const talking = (vm) => !!vm.on && vm.step === "chat" && !!vm.at && Date.now() - vm.at < talkMs(lastSay(vm));
+let typeRaf = 0;
+function typeOut(el, root, at, text) {
+  cancelAnimationFrame(typeRaf); const ms = talkMs(text); if (!at || Date.now() - at >= ms) return;
+  const seen = document.createElement("span"), rest = document.createElement("span"); rest.className = "w-hide"; el.replaceChildren(seen, rest); el.setAttribute("aria-label", text); root.classList.add("typing"); // sisanya tetap makan tempat, jadi balonnya tidak melompat
+  const end = () => { cancelAnimationFrame(typeRaf); el.replaceChildren(document.createTextNode(text)); root.classList.remove("typing"); };
+  const step = () => { const n = Math.ceil(((Date.now() - at) / ms) * text.length); if (n >= text.length) return end(); seen.textContent = text.slice(0, n); rest.textContent = text.slice(n); typeRaf = requestAnimationFrame(step); };
+  root.onclick = end; step();
+}
 /* Kotak ketiknya satu elemen tetap, supaya ketikan dan fokus tidak hilang saat balasan datang. */
 let chatIn = null, chatKey = "", chatStep = "";
 const chatOff = () => { chatKey = ""; };
@@ -38,13 +53,14 @@ function chatParts(vm, rootId) {
     e ? h("div", { class: "w-err", role: "alert" }, e.msg) : null);
   const acts = (s ? [btn("Urungkan", "undo"), btn("Tutup", "close", "w-go")] : ask ? [btn("Batal", "cancel")] : e && e.go ? [btn(go[e.go] || "Coba lagi", "go:" + e.go, "w-go")] : has ? [n ? btn("Ubah", "edit") : null, btn(n ? `Simpan ${n} task` : "Simpan", "save", "w-go")] : []).filter(Boolean);
   return { fresh, log: body, input: chatIn,
-    tools: [log.length && !s ? h("button", { class: "w-x", title: "Mulai obrolan baru", "aria-label": "Mulai obrolan baru", onclick: () => daily("voice:reset") }, "↺") : null, h("button", { class: "w-x", title: "Tutup obrolan (usulannya masih ada saat dibuka lagi)", "aria-label": "Tutup obrolan", onclick: () => daily("voice:close") }, "✕")],
-    foot: [(vm.opts || []).length ? h("div", { class: "w-opts" }, vm.opts.map((o) => h("button", { class: "w-btn", onclick: () => daily("voice:say:" + o) }, o))) : null, acts.length ? h("div", { class: "w-cr" }, h("span", {}), acts) : null].filter(Boolean),
+    tools: [log.length && !s ? h("button", { class: "w-x", title: "Mulai obrolan baru", "aria-label": "Mulai obrolan baru", onclick: () => daily("voice:reset") }, GL.redo) : null, h("button", { class: "w-x", title: "Tutup obrolan (usulannya masih ada saat dibuka lagi)", "aria-label": "Tutup obrolan", onclick: () => daily("voice:close") }, GL.x)],
+    foot: [(vm.opts || []).length ? h("div", { class: "w-opts" }, vm.opts.map((o) => h("button", { class: "w-btn", onclick: () => daily("voice:say:" + o) }, o))) : null, acts.length ? h("div", { class: "w-cr w-acts" }, h("span", {}), acts) : null].filter(Boolean),
     mic: h("button", { class: "w-btn w-ico", title: "Jawab dengan suara", "aria-label": "Jawab dengan suara", disabled: ask || null, onclick: () => daily("voice:start") }, h("span", { class: "w-mic", svg: SV(MIC) })),
     /** Setelah dipasang: gulir ke yang terbaru, dan fokus kembali ke kotak ketik. */
-    settle() {
-      body.scrollTop = body.scrollHeight; const c = body.querySelector(".w-cards"), say = c && c.previousElementSibling; // kartu panjang: mulai dari balasannya
-      if (say && body.scrollHeight - say.offsetTop + body.offsetTop > body.clientHeight) body.scrollTop = say.offsetTop - body.offsetTop;
+    settle(root) {
+      const b = body.querySelectorAll(".w-b.it:not(.wait)"), say = lastSay(vm); if (root && b.length && say && vm.step === "chat") typeOut(b[b.length - 1], root, vm.at, say);
+      body.scrollTop = body.scrollHeight; const c = body.querySelector(".w-cards"), up = c && c.previousElementSibling; // kartu panjang: mulai dari balasannya
+      if (up && body.scrollHeight - up.offsetTop + body.offsetTop > body.clientHeight) body.scrollTop = up.offsetTop - body.offsetTop;
       if (had || (!log.length && !ask)) chatIn.focus();
     } };
 }

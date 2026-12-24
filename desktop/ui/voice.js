@@ -205,7 +205,7 @@ function itemWarn(it, i, edited) {
   const more = V.d.items.slice(0, i).filter((x) => x.on && !x.waiting).map((x) => ({ x, s: itemSpan(x) })).filter((y) => y.s), start = new Date(s.start_ts * 1000);
   if (conflictWarnOn()) {
     const c = clashes(s.start_ts, s.end_ts), m = more.find((y) => y.s.start_ts < s.end_ts && s.start_ts < y.s.end_ts);
-    if (c.length) out.push(h("div", { class: "clash-note" }, "⚠ " + clashText(c))); else if (m) out.push(h("div", { class: "clash-note" }, `⚠ Bentrok dengan usulan “${clip(m.x.title)}”`));
+    if (c.length) out.push(h("div", { class: "clash-note" }, `${GL.warn} ` + clashText(c))); else if (m) out.push(h("div", { class: "clash-note" }, `${GL.warn} Bentrok dengan usulan “${clip(m.x.title)}”`));
   }
   const get = () => [start, it.estimate_min, null, more.map((y) => ({ task_id: null, ...y.s }))], c = capCheck(...get());
   if (c) out.push(it.repeat ? h("div", { class: "cap-box" }, c.text) : capBox(get, (d) => { it.date = Repeat.today(d.getTime()); touch(it, "start"); edited(); }));

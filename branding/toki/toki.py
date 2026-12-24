@@ -124,6 +124,9 @@ def mouth(img, cx, y, kind="smile"):
     elif kind == "open":
         put(img, [(m, y), (m + 1, y), (m + 2, y), (m, y + 1), (m + 2, y + 1), (m, y + 2), (m + 1, y + 2), (m + 2, y + 2)], OUT)
         put(img, [(m + 1, y + 1)], DEEP)
+    elif kind == "talk":  # terbuka lebar, lebih pendek
+        put(img, [(m, y), (m + 1, y), (m + 2, y), (m - 1, y + 1), (m + 3, y + 1), (m, y + 2), (m + 1, y + 2), (m + 2, y + 2)], OUT)
+        put(img, [(m, y + 1), (m + 1, y + 1), (m + 2, y + 1)], DEEP)
     elif kind == "flat":
         put(img, [(m, y + 1), (m + 1, y + 1), (m + 2, y + 1)], OUT)
     elif kind == "wobble":
@@ -399,6 +402,9 @@ def states(with_bar=True):
         f.append(img)
     s["tidur"] = f
     s["istirahat"] = [ocha(k) for k in range(8)]
+    # ngobrol: mulut buka-tutup tidak beraturan, badan ikut sedikit, sesekali kedip
+    talk = [("open", "open", 0), ("open", "smile", 0), ("open", "talk", 1), ("open", "flat", 0), ("open", "open", 0), ("blink", "talk", 0), ("open", "smile", 1), ("open", "talk", 0)]
+    s["bicara"] = [slime(face=f, mouth_kind=m, squash=q)[0] for f, m, q in talk]
     return s
 
 
@@ -411,6 +417,7 @@ LABELS = {
     "level_up": ("Semua beres", "Level up!"),
     "tidur": ("Malam / kosong", "Rest at inn · Zzz"),
     "istirahat": ("Istirahat Pomodoro", "Nyeruput ocha"),
+    "bicara": ("Membalas obrolan", "Mulut bergerak"),
 }
 
 if __name__ == "__main__":

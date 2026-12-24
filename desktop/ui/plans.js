@@ -281,7 +281,7 @@ function healthPanel(p, info) {
   for (const x of info.ms) if (!x.m.done_at && x.m.target && x.m.target >= today() && x.m.estimate_min && !x.short) ok.push(`${x.m.title} muat sebelum ${dayMonth(x.m.target)}`);
   if (!info.tasks.some((t) => Stale.isWaiting(t) && t.chase < today())) ok.push("Tidak ada tagihan yang terlewat");
   const head = { aman: "Project ini aman", cek: "Kenapa perlu dicek", macet: "Kenapa macet", tunggu: "Sedang menunggu", jeda: "Project dijeda", selesai: "Project selesai" }[state];
-  return [h("div", { class: "drawer-h" }, h("div", { class: "grow" }, h("h2", {}, head), h("div", { class: "panel-sub" }, state === "tunggu" || state === "jeda" ? nextLine(p, info) : "Dihitung dari jadwal dan sisa jam")), h("button", { class: "x", "aria-label": "Tutup", onclick: () => { UI.pane = null; render(true); } }, "✕")),
+  return [h("div", { class: "drawer-h" }, h("div", { class: "grow" }, h("h2", {}, head), h("div", { class: "panel-sub" }, state === "tunggu" || state === "jeda" ? nextLine(p, info) : "Dihitung dari jadwal dan sisa jam")), h("button", { class: "x", "aria-label": "Tutup", onclick: () => { UI.pane = null; render(true); } }, GL.x)),
     reasons.map((r) => { const y = reasonText(p, info, r); return h("div", { class: "reason" + (r.code === "stuck" ? " bad" : "") }, h("b", {}, y.t), h("span", {}, y.d), h("button", { class: cls(), onclick: y.go }, y.b)); }),
     state === "jeda" ? h("button", { class: cls(), onclick: () => write(W("PATCH", "/v1/plans/" + p.id, { paused_until: null }, p.name)) }, "Lanjutkan sekarang") : null,
     ok.length && !["jeda", "selesai"].includes(state) ? h("div", { class: "oks" }, h("b", {}, "Yang sudah aman"), ok.map((s) => h("div", { class: "ok-row" }, h("span", { class: "circ done" }, icon("check")), h("span", {}, s)))) : null];
@@ -549,7 +549,7 @@ function linkPanel(p) {
   return [h("div", {}, h("h2", {}, "Link"), h("div", { class: "panel-sub" }, "Dibuka sekali klik")),
     h("div", { class: "links" }, list.map((n) => { const u = webUrl(n.url), host = u ? u.hostname.replace(/^www\./, "") : n.url.split(/[\\/]/).filter(Boolean).pop() || n.url;
       return h("div", { class: "link-row" }, h("button", { class: "link-b grow", title: n.url, onclick: () => openLink(n) }, icon(!u ? "folder" : /github|gitlab|bitbucket/.test(u.hostname) || !/docs|drive|claude|notion/.test(u.hostname) ? "link" : "doc"), h("span", { class: "grow" }, h("b", { class: "ellip" }, n.body || host), h("small", { class: "ellip" }, !u ? "Di laptop, klik untuk salin alamatnya" : n.body ? host : u.pathname))), unsentTag(n.id),
-        h("button", { class: "x", "aria-label": `Hapus link ${n.body || host}`, onclick: () => delNote(n) }, "✕")); }), list.length ? null : h("div", { class: "muted" }, "Belum ada link.")),
+        h("button", { class: "x", "aria-label": `Hapus link ${n.body || host}`, onclick: () => delNote(n) }, GL.x)); }), list.length ? null : h("div", { class: "muted" }, "Belum ada link.")),
     h("button", { class: "btn", onclick: () => linkModal(p) }, "Tambah link")];
 }
 function linkModal(p) {
@@ -595,7 +595,7 @@ function attentionItem({ kind, id }, cls) {
   const btn = (c, label, fn) => h("button", { class: c, onclick: stop(fn) }, label);
   if (kind === "stale") {
     const x = staleList().find((y) => y.task.id === id), b = x.block;
-    return attnRow("stale", "hour", `“${t.title}” sudah?`, `Jadwalnya ${fmtWhen(bStart(b))}–${hm(bEnd(b))}`, open, unsentTag(id), btn(cls(), "✓ Sudah", () => markDone(t)), btn("btn", "Geser", () => moveModal(t, b)));
+    return attnRow("stale", "hour", `“${t.title}” sudah?`, `Jadwalnya ${fmtWhen(bStart(b))}–${hm(bEnd(b))}`, open, unsentTag(id), btn(cls(), `${GL.ok} Sudah`, () => markDone(t)), btn("btn", "Geser", () => moveModal(t, b)));
   }
   if (kind === "chase") {
     if (UI.chaseOpen === id) return chaseCard(t, cls());
@@ -677,7 +677,7 @@ function todayView() {
       h("div", { class: "tl-time" }, h("b", {}, hm(bStart(b))), h("span", { class: "muted" }, hm(bEnd(b)))), dot(p ? p.color : "#D97757"),
       h("div", { class: "grow" }, h("div", { class: "tl-t" + (done ? " strike" : "") }, t ? t.title : b.title || "Blok waktu", repIcon(t)),
         h("div", { class: "muted" }, [plan ? plan.name : p && p.name, plan && ms && ms.title, ring].filter(Boolean).join(", ")),
-        cl.length ? h("div", { class: "clash-note" }, "⚠ " + clashText(cl)) : null),
+        cl.length ? h("div", { class: "clash-note" }, `${GL.warn} ` + clashText(cl)) : null),
       unsentTag(t ? t.id : b.id),
       act ? btnIcon(cls(), "check", "Selesai", (e) => { e.stopPropagation(); markDone(t); }) : done ? h("span", { class: "muted" }, "Selesai") : null,
       act && !past && Stale.isWork(t) ? h("button", { class: "btn", onclick: (e) => { e.stopPropagation(); pomoStart(t); } }, "Mulai fokus") : null));

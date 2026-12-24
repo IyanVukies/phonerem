@@ -104,8 +104,8 @@ const WIDGET_H: f64 = 276.0; // + baris Daily Life (teguk & tidur)
 const WIDGET_TALL: f64 = 470.0; // selama mengobrol dengan Toki
 const PET_W: f64 = 210.0;
 const PET_H: f64 = 240.0; // 40 px di bawah Toki untuk pil ketik/rekam
-const TALK_W: f64 = 330.0; // jendela Toki selama mengobrol
-const TALK_UP: f64 = 260.0; // ruang balon di atasnya
+const TALK_W: f64 = 330.0; // balon dan kotak ketik selama mengobrol
+const ASK_H: f64 = 46.0;
 
 /// Ukuran jendela Toki untuk skala tertentu: sprite 120 px × skala, ditambah ruang untuk kotak dialog.
 fn pet_size(scale: f64) -> (f64, f64) {
@@ -412,6 +412,7 @@ fn apply_surface(app: &AppHandle) {
     } else if let Some(w) = app.get_webview_window(show) {
         let _ = w.hide();
     }
+    place_room(app); // pindah ke widget atau disembunyikan: balonnya ikut hilang
 }
 
 /// Pindah widget ↔ Toki di tempat yang sama (tepi kanan atas sejajar).
@@ -711,7 +712,7 @@ fn pomo_advance(app: &AppHandle, completed: bool) {
             p.phase = if long { "long".into() } else { "break".into() };
             p.started_ms = now;
             p.ends_ms = now + m as i64 * 60_000;
-            ("🍅 Fokus selesai".to_string(), format!("{} · istirahat {} menit dimulai", name, m), p.phase.clone())
+            ("Fokus selesai".to_string(), format!("{} · istirahat {} menit dimulai", name, m), p.phase.clone())
         } else {
             p.phase = "focus".into();
             p.started_ms = now;
@@ -972,37 +973,134 @@ async fn widget_tall(app: AppHandle, on: bool) {
     }
 }
 
-/// Ruang obrolan di sekitar Toki: melebar ke dua sisi dan ke atas, Toki tetap di titik yang sama kecuali mentok tepi layar.
-#[tauri::command]
-async fn pet_room(app: AppHandle, on: bool) {
-    static MOVED: Mutex<Option<((i32, i32), (i32, i32))>> = Mutex::new(None); // (posisi semula, posisi selama mengobrol)
-    let Some(w) = app.get_webview_window("pet") else { return };
-    let ((pw, ph), sf) = (pet_size(toki_scale(&app)), w.scale_factor().unwrap_or(1.0));
-    let Ok(pos) = w.outer_position() else { return };
-    let mut moved = MOVED.lock().unwrap_or_else(|e| e.into_inner());
-    let (dx, dy) = (((TALK_W.max(pw) - pw) / 2.0 * sf) as i32, (TALK_UP * sf) as i32);
-    if on {
-        if moved.is_some() {
-            return;
-        }
-        let (mut x, mut y) = (pos.x - dx, pos.y - dy);
-        if let Ok(Some(m)) = w.current_monitor() {
-            let (p, s) = (m.position(), m.size());
-            x = x.min(p.x + s.width as i32 - (TALK_W.max(pw) * sf) as i32).max(p.x);
-            y = y.min(p.y + s.height as i32 - ((ph + TALK_UP) * sf) as i32).max(p.y);
-        }
-        *moved = Some(((pos.x, pos.y), (x, y)));
-        let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
-        let _ = w.set_size(tauri::LogicalSize::new(TALK_W.max(pw), ph + TALK_UP));
-        if w.is_visible().unwrap_or(false) {
-            let _ = w.set_focus(); // langsung bisa mengetik
-        }
-    } else if let Some((from, to)) = moved.take() {
-        // diseret selama mengobrol: ikut posisi barunya
-        let (x, y) = if (pos.x - to.0).abs() <= 2 && (pos.y - to.1).abs() <= 2 { from } else { (pos.x + dx, pos.y + dy) };
-        let _ = w.set_size(tauri::LogicalSize::new(pw, ph));
-        let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+/// Obrolan di sekitar Toki: balon (talk) dan kotak ketik (ask) adalah jendela sendiri, jadi jendela Toki tidak pernah diubah.
+struct Room {
+    on: bool,
+    panel: bool,
+    height: f64,
+    /// Balon di atas Toki? Dipertahankan selama mengobrol, kecuali tidak muat lagi.
+    up: Option<bool>,
+}
+static ROOM: Mutex<Room> = Mutex::new(Room { on: false, panel: false, height: 120.0, up: None });
+
+fn room_window(app: &AppHandle, label: &str) -> Option<tauri::WebviewWindow> {
+    if let Some(w) = app.get_webview_window(label) {
+        return Some(w);
     }
+    WebviewWindowBuilder::new(app, label, WebviewUrl::App(format!("{label}.html").into()))
+        .title(if label == "talk" { "Toki · Balon" } else { "Toki · Ketik" })
+        .inner_size(TALK_W, ASK_H)
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .focused(false)
+        .visible(false)
+        .build()
+        .map_err(|e| log_start(app, &format!("{label} gagal dibuat: {e}")))
+        .ok()
+}
+
+#[cfg(windows)]
+fn set_window_pos(w: &tauri::WebviewWindow, r: [i32; 4], flags: u32) -> bool {
+    #[link(name = "user32")]
+    extern "system" {
+        fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+    }
+    // -1 = HWND_TOPMOST, 0x10 = SWP_NOACTIVATE
+    w.hwnd().map(|h| unsafe { SetWindowPos(h.0 as isize, -1, r[0], r[1], r[2], r[3], flags | 0x0010) != 0 }).unwrap_or(false)
+}
+/// Pindah, ubah ukuran, dan tampilkan dalam satu langkah tanpa mengambil fokus (orang bisa sedang mengetik di aplikasi lain).
+fn put_window(w: &tauri::WebviewWindow, r: [i32; 4]) {
+    #[cfg(windows)]
+    if set_window_pos(w, r, 0x0040) {
+        return; // SWP_SHOWWINDOW
+    }
+    let _ = w.set_size(tauri::PhysicalSize::new(r[2] as u32, r[3] as u32));
+    let _ = w.set_position(tauri::PhysicalPosition::new(r[0], r[1]));
+    let _ = w.show();
+}
+/// Pasangan put_window: hide() milik Tauri tidak tahu jendelanya sudah tampil.
+fn drop_window(app: &AppHandle, label: &str) {
+    if let Some(w) = app.get_webview_window(label) {
+        #[cfg(windows)]
+        set_window_pos(&w, [0; 4], 0x0080 | 0x0001 | 0x0002); // SWP_HIDEWINDOW | NOSIZE | NOMOVE
+        let _ = w.hide();
+    }
+}
+fn room() -> std::sync::MutexGuard<'static, Room> {
+    ROOM.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Letakkan balon dan kotak ketik mengikuti Toki. Balon di atas kalau muat, selain itu di bawah kotak ketik.
+/// ROOM tidak pernah dikunci selama memanggil jendela: panggilan itu bisa menunggu thread utama, yang mungkin sedang masuk ke sini juga.
+fn place_room(app: &AppHandle) {
+    let (on, panel, tall, was) = {
+        let r = room();
+        (r.on, r.panel, r.height, r.up)
+    };
+    let Some(pet) = app.get_webview_window("pet").filter(|w| on && w.is_visible().unwrap_or(false)) else {
+        room().up = None;
+        drop_window(app, "talk");
+        drop_window(app, "ask");
+        return;
+    };
+    let mon = pet.current_monitor().ok().flatten().or_else(|| pet.primary_monitor().ok().flatten());
+    let (Ok(pos), Some(m)) = (pet.outer_position(), mon) else { return };
+    let sf = pet.scale_factor().unwrap_or(1.0);
+    let px = |v: f64| (v * sf).round() as i32;
+    let scale = toki_scale(app);
+    let (pw, ph) = pet_size(scale);
+    let area = m.work_area();
+    let (left, top) = (area.position.x, area.position.y);
+    let (right, bottom) = (left + area.size.width as i32, top + area.size.height as i32);
+    let x = (pos.x + px(pw / 2.0) - px(TALK_W / 2.0)).min(right - px(TALK_W)).max(left);
+    let ask_y = (pos.y + px(ph - ASK_H)).min(bottom - px(ASK_H)).max(top);
+    if let Some(w) = room_window(app, "ask") {
+        put_window(&w, [x, ask_y, px(TALK_W), px(ASK_H)]);
+    }
+    if !panel {
+        room().up = None;
+        drop_window(app, "talk");
+        return;
+    }
+    let edge = pos.y + px(ph - 54.0 - 88.0 * scale); // sedikit di atas kepala Toki
+    let (above, below, need) = (edge - top, bottom - (ask_y + px(ASK_H)), px(tall.clamp(60.0, 440.0)));
+    let up = match was {
+        Some(true) if above >= need => true,
+        Some(false) if below >= need => false,
+        _ => above >= need || above >= below,
+    };
+    let height = need.min(if up { above } else { below }).max(px(60.0));
+    room().up = Some(up);
+    let _ = app.emit("room-side", up);
+    if let Some(w) = room_window(app, "talk") {
+        put_window(&w, [x, if up { edge - height } else { ask_y + px(ASK_H) }, px(TALK_W), height]);
+    }
+}
+
+/// typing: baru dibuka lewat tombol ketik, jadi kotaknya langsung siap diketik.
+#[tauri::command]
+async fn pet_room(app: AppHandle, on: bool, panel: bool, typing: bool) {
+    {
+        let mut r = room();
+        (r.on, r.panel) = (on, panel);
+    }
+    place_room(&app);
+    if typing {
+        if let Some(w) = app.get_webview_window("ask").filter(|w| w.is_visible().unwrap_or(false)) {
+            let _ = w.set_focus();
+        }
+    }
+}
+
+/// Tinggi balon sesuai isinya, diukur halamannya.
+#[tauri::command]
+async fn talk_fit(app: AppHandle, height: f64) {
+    room().height = height;
+    place_room(&app);
 }
 
 #[tauri::command]
@@ -1221,14 +1319,17 @@ fn main() {
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(StateFlags::POSITION | StateFlags::SIZE | StateFlags::MAXIMIZED)
-                .with_denylist(&["ring"])
+                .with_denylist(&["ring", "talk", "ask"])
                 .build(),
         )
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![set_alarms, ring_info, ring_action, open_main, hide_widget, widget_to_pet, pet_to_widget, widget_tall, pet_room,
+        .invoke_handler(tauri::generate_handler![set_alarms, ring_info, ring_action, open_main, hide_widget, widget_to_pet, pet_to_widget, widget_tall, pet_room, talk_fit,
             pomo_state, pomo_start, pomo_stop, pomo_skip, pomo_pause, pomo_resume, pomo_config, pomo_take_logs, app_settings, set_setting, toki_size, surface_alive, pomo_alert_info, pomo_alert_close, open_link, save_export,
             voice_status, voice_download, voice_download_cancel, voice_remove, voice_transcribe, voice_cancel])
         .on_window_event(|w, ev| {
+            if matches!(ev, WindowEvent::Moved(_)) && w.label() == "pet" && room().on {
+                place_room(w.app_handle()); // balon ikut saat Toki diseret
+            }
             if let WindowEvent::CloseRequested { api, .. } = ev {
                 // tombol X hanya menyembunyikan; aplikasi tetap jalan di tray supaya dering tetap bunyi
                 api.prevent_close();

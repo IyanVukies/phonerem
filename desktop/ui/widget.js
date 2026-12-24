@@ -28,7 +28,7 @@ let pomo = null;
 function focusBtn(taskId, title) {
   const m = (pomo && pomo.config && pomo.config.focus_min) || 25;
   return h("button", { class: "w-btn w-go", title: taskId ? `Fokus ${m} menit untuk “${title}”` : `Fokus umum ${m} menit`,
-    onclick: () => T && T.invoke("pomo_start", { taskId, title }) }, `▶ Fokus ${m}`);
+    onclick: () => T && T.invoke("pomo_start", { taskId, title }) }, `${GL.play} Fokus ${m}`);
 }
 
 /* Catat suara dari widget. Perekamnya jendela utama (voice.js, bagian "dari widget dan Toki"). */
@@ -37,7 +37,7 @@ const recTime = () => { const s = Math.max(0, Math.floor((Date.now() - vm.t0) / 
 /** Dengan tulisan kalau ruangnya ada, selain itu ikon saja. */
 const micBtn = (cls, label) => h("button", { class: cls, title: "Ngobrol dengan Toki: ngomong, lalu cek usulannya sebelum disimpan", "aria-label": "Catat suara", onclick: () => daily(vm.kept ? "voice:type" : "voice:start") }, h("span", { class: "w-mic", svg: SV(MIC) }), label || null); // obrolan yang ditutup tanpa disimpan: buka lagi
 const winBtns = () => [h("button", { class: "w-x", title: "Kecilkan jadi Toki", "aria-label": "Kecilkan jadi Toki", onclick: () => T && T.invoke("widget_to_pet") }, "▾"),
-  h("button", { class: "w-x", title: "Sembunyikan widget (bisa dimunculkan lagi dari ikon tray)", "aria-label": "Sembunyikan widget", onclick: () => T && T.invoke("hide_widget") }, "✕")];
+  h("button", { class: "w-x", title: "Sembunyikan widget (bisa dimunculkan lagi dari ikon tray)", "aria-label": "Sembunyikan widget", onclick: () => T && T.invoke("hide_widget") }, GL.x)];
 /** Jendela ditinggikan selama mengobrol, lalu kembali (main.rs menjaga supaya tidak keluar layar). */
 let tall = false;
 function setTall(on) { if (on !== tall) { tall = on; if (T) T.invoke("widget_tall", { on }).catch(() => {}); } }
@@ -55,7 +55,7 @@ function renderVoice(S) {
 function renderChat() {
   const c = chatParts(vm, "w-chat"); if (!c) return;
   document.getElementById("w").replaceChildren(h("div", { class: "w-h", id: "w-chat" }, h("img", { class: "logo", src: "logo.svg", alt: "" }), h("span", { "data-tauri-drag-region": "" }, "TOKI"), h("div", { class: "sp", "data-tauri-drag-region": "" }), c.tools),
-    c.log, ...c.foot, h("div", { class: "w-inp" }, c.input, c.mic)); c.settle();
+    c.log, ...c.foot, h("div", { class: "w-inp" }, c.input, c.mic)); c.settle(document.getElementById("w"));
 }
 
 /* Baris Daily Life di bawah widget: +1 teguk, urungkan, Sleep/Wake. Aksinya dijalankan jendela utama
@@ -69,7 +69,7 @@ function dailyBar(S) {
   const asleep = Object.values(S.sleep || {}).find((r) => r.wake_ts == null);
   return h("div", { class: "w-d" },
     h("span", { class: "w-di", svg: SV('<path d="M12 3c3 4 6 7 6 11a6 6 0 0 1-12 0c0-4 3-7 6-11z"/>') }),
-    h("span", { title: `≈ ${ml} / ${tgt} ml` }, h("b", {}, String(sips)), ml >= tgt ? " ✓" : ""),
+    h("span", { title: `≈ ${ml} / ${tgt} ml` }, h("b", {}, String(sips)), ml >= tgt ? ` ${GL.ok}` : ""),
     h("div", { class: "w-dbar", "aria-hidden": "true" }, h("i", { style: { width: `${Math.min(100, Math.round((ml / tgt) * 100))}%` } })),
     h("button", { class: "w-btn", title: "+1 teguk", "aria-label": "Tambah satu teguk", onclick: () => daily("sip") }, "+1"),
     h("button", { class: "w-x", title: "Urungkan teguk terakhir", "aria-label": "Urungkan teguk terakhir", disabled: !sips || null, onclick: () => daily("undo") }, "↶"),
@@ -78,7 +78,7 @@ function dailyBar(S) {
     h("button", { class: "w-btn" + (asleep ? " on" : ""), title: asleep ? "Akhiri sesi tidur" : "Mulai sesi tidur", onclick: () => daily("sleep") }, asleep ? "Wake" : "Sleep"));
 }
 const mmss = (ms) => { const x = Math.max(0, Math.round(ms / 1000)); return `${pad(Math.floor(x / 60))}:${pad(x % 60)}`; };
-const PLABEL = { focus: "FOKUS 🍅", break: "ISTIRAHAT", long: "ISTIRAHAT PANJANG" };
+const PLABEL = { focus: "FOKUS", break: "ISTIRAHAT", long: "ISTIRAHAT PANJANG" };
 
 function renderPomo(S) {
   const t = (S.tasks || {})[pomo.task_id];
@@ -96,7 +96,7 @@ function renderPomo(S) {
       h("button", { class: "w-btn", onclick: () => T && T.invoke(pomo.paused_left_ms ? "pomo_resume" : "pomo_pause") }, pomo.paused_left_ms ? "Lanjut" : "Jeda"),
       h("button", { class: "w-btn", onclick: () => T && T.invoke("pomo_skip") }, "Lewati"),
       h("button", { class: "w-btn", onclick: () => T && T.invoke("pomo_stop") }, "Berhenti"),
-      h("span", { style: { marginLeft: "auto", alignSelf: "center" } }, "🍅".repeat(Math.min(pomo.done, 6)))),
+      h("span", { style: { marginLeft: "auto", alignSelf: "center" } }, GL.tomat.repeat(Math.min(pomo.done, 6)))),
     dailyBar(S));
 }
 
@@ -127,7 +127,7 @@ function render() {
     kids.push(h("div", { class: "w-t", title: "Buka aplikasi", onclick: openMain }, ask.task.title),
       h("div", { class: "w-m" }, `Jadwalnya ${when(bs)} ${hm(bs)}–${hm(be)}`),
       h("div", { class: "w-cr" },
-        h("button", { class: "w-btn w-go", onclick: () => daily("done:" + ask.task.id) }, "✓ Sudah"),
+        h("button", { class: "w-btn w-go", onclick: () => daily("done:" + ask.task.id) }, `${GL.ok} Sudah`),
         h("button", { class: "w-btn", onclick: () => daily("move:" + ask.task.id) }, "Geser"),
         h("button", { class: "w-btn", title: "Tanya lagi 3 jam lagi", onclick: () => { Stale.later(ask.block.id); render(); } }, "Nanti")));
     if (next) kids.push(h("div", { class: "w-l" }, h("div", {}, h("b", {}, hm(new Date(next.start_ts * 1000))),

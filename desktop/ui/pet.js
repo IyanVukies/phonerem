@@ -14,6 +14,7 @@ const ANIM = {
   level_up:  { row: 5, frames: 5, ms: 120 },
   tidur:     { row: 6, frames: 4, ms: 420 },
   istirahat: { row: 7, frames: 8, ms: 400 }, // ocha setelah fokus
+  bicara:    { row: 8, frames: 8, ms: 95 },  // membalas obrolan, selama hurufnya muncul
   mencatat:  { row: 3, frames: 4, ms: 160 }, // Catat suara: pose menulis yang sama, tanpa bar waktu
 };
 let SCALE = 3, CELL = 40 * SCALE; // diubah lewat Settings › Ukuran Toki (0.75× / 1× / 1.5×)
@@ -55,7 +56,7 @@ function compute() {
   if (!S.token) return ["tidur", { title: "Belum masuk", text: "Buka Timeloo lalu masuk dulu." }];
   if (ringing) return ["berdering", { title: short(ringing.title), text: "Waktunya! Cek jendela dering." }];
   if (vm.on && vm.step === "ask") return ["mencatat", { title: "Toki mikir…", text: "" }];
-  if (vm.on && vm.step === "chat") return ["santai", { title: "", text: "" }]; // diajak ngobrol: jangan tidur
+  if (vm.on && vm.step === "chat") return [talking(vm) ? "bicara" : vm.saved && nowMs - vm.at < 3000 ? "level_up" : "santai", { title: "", text: "" }]; // diajak ngobrol: jangan tidur
   if (vm.on) {
     const s = Math.max(0, Math.floor((nowMs - vm.t0) / 1000)), title = { start: "Menyalakan mikrofon", rec: vm.quiet ? "Belum terdengar" : `Merekam ${Math.floor(s / 60)}.${pad(s % 60)}`, text: "Jadi teks…" }[vm.step];
     return ["mencatat", { title, text: "", voice: vm.step, key: "v" + vm.step }];
@@ -67,7 +68,7 @@ function compute() {
     const left = pomo.paused_left_ms || pomo.ends_ms - nowMs, total = Math.max(1, pomo.ends_ms - pomo.started_ms);
     const mm = `${pad(Math.floor(Math.max(0, left) / 60000))}:${pad(Math.floor(Math.max(0, left) / 1000) % 60)}`;
     const name = short((S.tasks || {})[pomo.task_id]?.title || pomo.title || "Fokus umum");
-    if (pomo.phase === "focus") { frac = Math.max(0, Math.min(1, left / total)); return ["fokus", { title: `🍅 ${name}`, text: `Fokus · ${mm}` }]; }
+    if (pomo.phase === "focus") { frac = Math.max(0, Math.min(1, left / total)); return ["fokus", { title: name, text: `Fokus · ${mm}` }]; }
     return ["istirahat", { title: "Istirahat dulu~", text: `${mm} · lalu ${name}` }];
   }
   if (live && !Stale.isWork((S.tasks || {})[live.task_id])) { // acara: Toki santai, bukan mode juken
@@ -97,7 +98,7 @@ function applyScale(k) {
   const f = [0.75, 1, 1.5].includes(Number(k)) ? Number(k) : 1;
   SCALE = 3 * f; CELL = 40 * SCALE;
   Object.assign(el.toki.style, { width: CELL + "px", height: CELL + "px", marginLeft: -CELL / 2 + "px",
-    backgroundSize: `${320 * SCALE}px ${320 * SCALE}px` });
+    backgroundSize: `${320 * SCALE}px ${360 * SCALE}px` });
 }
 
 let frame = 0, last = 0;
@@ -124,7 +125,7 @@ function paintBubble() {
       btn("Nanti", () => { Stale.later("chase:" + id); refresh(); });
     } else {
       const { task, block } = info.ask;
-      btn("✓ Sudah", () => daily("done:" + task.id)); btn("Geser", () => daily("move:" + task.id));
+      btn("Sudah", () => daily("done:" + task.id)); btn("Geser", () => daily("move:" + task.id));
       btn("Nanti", () => { Stale.later(block.id); refresh(); });
     }
     el.bubble.replaceChildren(Object.assign(document.createElement("b"), { textContent: short(info.title, 40), title: info.title }), q);
@@ -133,24 +134,19 @@ function paintBubble() {
   el.bubble.replaceChildren(Object.assign(document.createElement("b"), { textContent: info.title }), document.createTextNode(info.text));
 }
 function showBubble(ms) {
+  if (vm.on && ["chat", "ask"].includes(vm.step)) return; // balon obrolan sudah ada
   paintBubble(); el.bubble.classList.add("show");
   clearTimeout(bubbleTimer);
   if (ms) bubbleTimer = setTimeout(() => { if (!hover) el.bubble.classList.remove("show"); }, ms);
 }
 
-/** Obrolan di sekitar Toki. Jendelanya dibesarkan ke atas dan ke samping, jadi Toki sendiri diam di tempatnya. */
-let roomy = false;
+/** Balon dan kotak ketiknya jendela lain (talk.js); di sini cukup memberi tahu kapan tampil. Toki tetap di tempatnya. */
+let room = "";
 function drawChat() {
-  const on = vm.on && ["chat", "ask"].includes(vm.step), talk = document.getElementById("talk"), bar = document.getElementById("ask");
-  if (on !== roomy) { roomy = on; document.body.classList.toggle("chat", on); el.menu.classList.remove("show"); invoke("pet_room", { on }); }
-  if (!on) { chatOff(); return; }
-  talk.style.bottom = 54 + CELL + 2 + "px"; talk.style.maxHeight = `calc(100vh - ${62 + CELL}px)`; // setinggi isinya, menempel di atas Toki
-  const c = chatParts(vm, "p-hd"); if (!c) return;
-  talk.classList.toggle("show", !c.fresh); // baru mau mengetik: cukup kotaknya
-  talk.replaceChildren(h("div", { class: "hd", id: "p-hd" }, c.tools), c.log, ...c.foot);
-  const send = h("button", { class: "w-btn send", "aria-label": "Kirim", disabled: vm.step === "ask" || !c.input.value.trim() || null, onclick: sayIt }, h("span", { class: "w-mic", svg: SV('<path d="M12 19V5M6 11l6-6 6 6"/>') }));
-  c.input.oninput = () => { send.disabled = chatStep === "ask" || !c.input.value.trim(); };
-  bar.replaceChildren(h("button", { class: "w-btn", title: "Tutup (Esc)", "aria-label": "Tutup kotak ketik", onclick: () => daily("voice:close") }, "✕"), c.input, c.mic, send); c.settle();
+  const on = vm.on && ["chat", "ask"].includes(vm.step), panel = on && (vm.step === "ask" || !!(vm.log || []).length || !!vm.saved || !!vm.err), k = `${on}|${panel}`;
+  if (k === room) return;
+  if (on) { el.menu.classList.remove("show"); clearTimeout(bubbleTimer); el.bubble.classList.remove("show"); }
+  invoke("pet_room", { on, panel, typing: on && !panel && !room.startsWith("true") }); room = k; document.body.classList.toggle("chat", on);
 }
 async function refresh() {
   drawChat();
@@ -168,7 +164,8 @@ async function refresh() {
   el.toki.setAttribute("aria-label", `Toki: ${info.title}. ${info.text}`);
   if (!isAsk && (hover || el.bubble.classList.contains("show"))) paintBubble();
   invoke("surface_alive"); // tanda halaman hidup, dipantau penjaga di main.rs
-  if (changed && (state === "siap" || state === "berdering" || state === "level_up")) showBubble(6000);
+  if (state === "bicara") setTimeout(refresh, 120); // berhenti tepat saat kalimatnya selesai
+  if (changed && !vm.on && (state === "siap" || state === "berdering" || state === "level_up")) showBubble(6000);
 }
 
 // ------------------------------------------------------------------ interaksi: klik = widget, seret = pindah

@@ -1,7 +1,7 @@
 "use strict";
 /* Ngobrol dengan Toki dari widget. Semua dikerjakan di jendela utama (boleh tersembunyi): merekam lewat voice.js, bertanya ke server, dan menyimpan.
    Widget hanya mengirim perintah ("voice:…") dan menggambar keadaan dari miniTell(). Tidak ada yang tersimpan sebelum Simpan. Kontrak: docs/toki.md. */
-const K0 = () => ({ log: [], state: null, res: null, opts: [], err: null, ids: {}, extra: { projects: {}, plans: {} }, items: [], saved: null });
+const K0 = () => ({ log: [], state: null, res: null, opts: [], err: null, ids: {}, extra: { projects: {}, plans: {} }, items: [], saved: null, at: 0 });
 const K = { on: false, ask: null, buf: { text: "", items: [] }, closing: 0, ...K0() };
 
 /* ------------------------------------------------------------------ Loop dan Project yang baru diusulkan */
@@ -35,7 +35,7 @@ function cardOf(it) {
 }
 function tokiState() {
   const news = [...Object.values(K.extra.projects).map((p) => `Loop baru: ${p.name}`), ...Object.values(K.extra.plans).map((p) => `Project baru: ${p.name}${p.ms.length ? `, ${p.ms.length} milestone` : ""}`)];
-  return { log: K.log.slice(-8).map((m) => ({ who: m.who, text: m.text.slice(0, 700) })), opts: K.ask || K.err ? [] : K.opts, err: K.err && { msg: K.err.msg, go: K.err.go || null }, cards: K.items.map(cardOf), news, saved: K.saved && { n: K.saved.n, undone: !!K.saved.undone, text: K.saved.text } };
+  return { at: K.at, log: K.log.slice(-8).map((m) => ({ who: m.who, text: m.text.slice(0, 700) })), opts: K.ask || K.err ? [] : K.opts, err: K.err && { msg: K.err.msg, go: K.err.go || null }, cards: K.items.map(cardOf), news, saved: K.saved && { n: K.saved.n, undone: !!K.saved.undone, text: K.saved.text } };
 }
 const tokiHas = () => K.items.length + Object.keys(K.extra.projects).length + Object.keys(K.extra.plans).length;
 const tokiStep = () => (K.ask ? "ask" : "chat");
@@ -67,7 +67,7 @@ async function tokiSend(text) {
   const me = (K.ask = { stop: new AbortController() }), last = K.log[K.log.length - 1]; K.err = null; K.opts = []; if (!last || last.who !== "me" || last.text !== text) K.log.push({ who: "me", text }); tokiShow();
   try {
     const r = await api("POST", "/v1/voice/chat", { text, state: K.state }, S.server, { ms: 75_000, stop: me.stop }); if (K.ask !== me) return;
-    takeReply(r); K.state = r.state || null; K.opts = (Array.isArray(r.options) ? r.options : []).filter((x) => typeof x === "string"); K.log.push({ who: "toki", text: String(r.say || "Ini usulannya.") });
+    takeReply(r); K.state = r.state || null; K.opts = (Array.isArray(r.options) ? r.options : []).filter((x) => typeof x === "string"); K.log.push({ who: "toki", text: String(r.say || "Ini usulannya.") }); K.at = Date.now();
   } catch (e) {
     if (K.ask !== me) return; K.ask = null;
     if (e.status === 404) { const d = voiceDraft(); d.text = Speech.join(d.text, K.log.filter((m) => m.who === "me").map((m) => m.text).join(" ")); voiceKeep(); tokiReset(); K.on = false; miniTell(); openMainVoice(); if (!d.items.length) voiceParse(); return; } // server lama: cara lama
@@ -83,8 +83,8 @@ function tokiSave() {
   const n = K.items.length; if (K.ask || V.mini || K.saved || !tokiHas()) return miniTell(true);
   const E = withExtra(K.extra), now = Date.now(); if (K.items.some((x) => Speech.problem(x, now))) return tokiEdit(); // ada yang harus dibetulkan dulu
   if ((Object.keys(K.extra.plans).length || K.items.some((x) => x.waiting)) && S.v9 === false) { K.err = { msg: OLD_SERVER }; return tokiShow(); }
-  const old = { log: K.log, state: K.state, res: K.res, opts: K.opts, extra: K.extra, items: K.items }, hnd = write([...extraOps(K.extra, null), ...Speech.ops(K.items, E, now)]), m = tokiHas() - n;
-  Object.assign(K, K0(), { saved: { n, hnd, old, text: [n ? `${n} task` : null, m ? `${m} tempat baru` : null].filter(Boolean).join(" dan ") + " disimpan." } }); render(true); miniTell();
+  const old = { log: K.log, state: K.state, res: K.res, opts: K.opts, extra: K.extra, items: K.items, at: 0 }, hnd = write([...extraOps(K.extra, null), ...Speech.ops(K.items, E, now)]), m = tokiHas() - n;
+  Object.assign(K, K0(), { at: Date.now(), saved: { n, hnd, old, text: [n ? `${n} task` : null, m ? `${m} tempat baru` : null].filter(Boolean).join(" dan ") + " disimpan." } }); render(true); miniTell();
   K.closing = setTimeout(() => { if (K.saved && !K.saved.undone) tokiClose(); }, 12_000);
 }
 /** Kembali ke obrolan yang sama. Id baru, karena yang lama sudah dihapus di server. */

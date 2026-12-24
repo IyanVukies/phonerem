@@ -7,6 +7,8 @@
     "widget",
     "ring",
     "pet",
+    "talk",
+    "ask",
     "pomo-alert"
   ],
   "permissions": [

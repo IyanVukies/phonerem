@@ -54,7 +54,7 @@ function h(tag, attrs, ...kids) {
   }
   for (const c of kids.flat(9)) {
     if (c == null || c === false) continue;
-    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    el.append(...(c instanceof Node ? [c] : glyphs(c)));
   }
   return el;
 }
@@ -265,7 +265,7 @@ const conflictWarnOn = () => localStorage.getItem("conflictWarn") !== "0";
 function warnClash(startMs, endMs, exceptId) {
   if (!conflictWarnOn()) return;
   const c = clashes(startMs / 1000, endMs / 1000, exceptId);
-  if (c.length) toast("⚠ " + clashText(c) + ". Tetap disimpan.");
+  if (c.length) toast(clashText(c) + ". Tetap disimpan.");
 }
 /** Atur lajur supaya sesi yang beririsan tampil berdampingan, bukan saling menutupi. */
 function laneLayout(list) {
@@ -447,11 +447,11 @@ function card(t) {
 function focusCount(taskId) { return Object.values(S.focus || {}).filter((f) => f.task_id === taskId).length; }
 function chips(t, nb) {
   const c = []; if (t.status === "done") nb = null;
-  if (Stale.isWork(t)) c.push(h("span", { class: "chip" }, "🎯 Kerja"));
+  if (Stale.isWork(t)) c.push(h("span", { class: "chip" }, `${GL.kerja} Kerja`));
   const fc = focusCount(t.id);
-  if (fc) c.push(h("span", { class: "chip", title: `${fc} sesi fokus selesai` }, `🍅 ${fc}`));
+  if (fc) c.push(h("span", { class: "chip", title: `${fc} sesi fokus selesai` }, `${GL.tomat} ${fc}`));
   const imp = Prio.importance(t);
-  if (imp !== 2) c.push(h("span", { class: "chip p" + imp }, imp === 1 ? "⚑ Tinggi" : "Rendah"));
+  if (imp !== 2) c.push(h("span", { class: "chip p" + imp }, imp === 1 ? `${GL.flag} Tinggi` : "Rendah"));
   if (Stale.isWaiting(t)) { c.push(h("span", { class: "chip" }, `Menunggu ${t.waiting_for || "balasan"}, tagih ${fmtDate(t.chase)}`)); nb = null; }
   if (nb) c.push(h("span", { class: "chip when" }, icon("ring"), fmtWhen(bStart(nb))));
   if (t.due) c.push(h("span", { class: "chip" }, "Deadline " + fmtDate(t.due)));
@@ -487,7 +487,7 @@ function dropdown(options, value, onChange, label) {
       popOver(wrap, h("div", { class: "menu", role: "listbox" }, options.map((o) =>
         h("button", { type: "button", class: "menu-item" + (o.value === cur.value ? " on" : ""), role: "option", "aria-selected": o.value === cur.value ? "true" : "false",
           onclick: () => { closePop(); if (o.value === cur.value) return; cur = o; btn.replaceChildren(...face()); onChange(o.value); } },
-          o.color ? dot(o.color) : h("span", { class: "dot", style: { border: "1.5px solid #B8B3A4" } }), h("span", { class: "grow" }, o.label), o.value === cur.value ? "✓" : null))));
+          o.color ? dot(o.color) : h("span", { class: "dot", style: { border: "1.5px solid #B8B3A4" } }), h("span", { class: "grow" }, o.label), o.value === cur.value ? GL.ok : null))));
     } }, face());
   wrap.append(btn);
   return wrap;
@@ -578,7 +578,7 @@ function taskPanel(t) {
       h("div", { class: "grow" }, h("input", { class: "title-in", value: t.title, "aria-label": "Judul task",
         onchange: (e) => { const v = e.target.value.trim(); if (v && v !== t.title) patch({ title: v }); } }),
         plan ? h("button", { class: "linkbtn panel-sub", onclick: () => { UI.open = null; openPlan(plan.id, ms && ms.id); } }, [plan.name, ms && ms.title].filter(Boolean).join(", ")) : null),
-      h("button", { class: "x", "aria-label": "Tutup", onclick: closeTask }, "✕")),
+      h("button", { class: "x", "aria-label": "Tutup", onclick: closeTask }, GL.x)),
     unsentTag(t.id),
     h("div", { class: "field" }, h("span", {}, "Status"), h("div", { class: "pills", role: "group", "aria-label": "Status" },
       [["todo", "Belum"], ["doing", "Sedang jalan"], ["wait", "Menunggu"], ["done", "Selesai"]].map(([st, label]) => pill(label, cur === st, () => (st === "wait" ? startWait(t) : pickStatus(st))))))];
@@ -610,7 +610,7 @@ function taskPanel(t) {
         h("input", { type: "checkbox", class: "check", checked: s.done, "aria-label": s.title,
           onchange: (e) => write(W("PATCH", "/v1/subtasks/" + s.id, { done: e.target.checked }, s.title)) }),
         h("span", { class: "grow", style: s.done ? { textDecoration: "line-through", color: "var(--muted)" } : null }, s.title),
-        h("button", { class: "x", "aria-label": "Hapus subtask " + s.title, onclick: () => write(W("DELETE", "/v1/subtasks/" + s.id, undefined, s.title), `Subtask “${s.title}” dihapus`) }, "✕"))),
+        h("button", { class: "x", "aria-label": "Hapus subtask " + s.title, onclick: () => write(W("DELETE", "/v1/subtasks/" + s.id, undefined, s.title), `Subtask “${s.title}” dihapus`) }, GL.x))),
       h("input", { class: "quick", id: "sub-add", placeholder: "+ Tambah subtask", "aria-label": "Tambah subtask",
         onkeydown: (e) => {
           if (e.key !== "Enter" || !e.target.value.trim()) return;
@@ -621,7 +621,7 @@ function taskPanel(t) {
     h("section", { class: "sec" },
       h("div", { class: "row", style: { justifyContent: "space-between" } },
         h("h3", {}, "Jadwal"),
-        upcoming.length ? h("span", { class: "badge ok" }, `✓ Terjadwal · ${upcoming.length} sesi`) : h("span", { class: "badge" }, "Belum dijadwalkan")),
+        upcoming.length ? h("span", { class: "badge ok" }, `${GL.ok} Terjadwal · ${upcoming.length} sesi`) : h("span", { class: "badge" }, "Belum dijadwalkan")),
       blocks.length ? blocks.map((b) => {
         const past = bEnd(b) <= new Date();
         const cl = past ? [] : clashes(b.start_ts, b.end_ts, b.id);
@@ -630,8 +630,8 @@ function taskPanel(t) {
             h("div", { class: "sess-t" }, `${fmtWhen(bStart(b))}–${hm(bEnd(b))}`),
             h("div", { class: "sess-s" }, past ? "Sudah lewat"
               : b.ring ? [icon("ring"), `berdering ${hm(new Date(b.start_ts * 1000 - b.ring_lead_min * 60e3))} di HP & PC`] : "tanpa dering"),
-            cl.length ? h("div", { class: "clash-note" }, "⚠ " + clashText(cl)) : null),
-          h("button", { class: "x", "aria-label": "Hapus jadwal", onclick: () => write(W("DELETE", "/v1/blocks/" + b.id, undefined, "Sesi " + fmtWhen(bStart(b))), `Sesi ${fmtWhen(bStart(b))} dihapus`) }, "✕"));
+            cl.length ? h("div", { class: "clash-note" }, `${GL.warn} ` + clashText(cl)) : null),
+          h("button", { class: "x", "aria-label": "Hapus jadwal", onclick: () => write(W("DELETE", "/v1/blocks/" + b.id, undefined, "Sesi " + fmtWhen(bStart(b))), `Sesi ${fmtWhen(bStart(b))} dihapus`) }, GL.x));
       }) : null,
       h("div", { class: "row", style: { alignItems: "flex-end" } },
         h("label", { class: "field grow" }, h("span", {}, upcoming.length ? "Tambah sesi" : "Tanggal"), dateIn),
@@ -648,7 +648,7 @@ function taskPanel(t) {
 function kindSeg(val, onpick) {
   const cur = val === "work" ? "work" : "reminder";
   return h("div", { class: "seg3", role: "group", "aria-label": "Jenis" },
-    [["reminder", "🔔 Pengingat", "Acara, meeting, ujian, urusan. Alarm cukup di-Oke."], ["work", "🎯 Kerja", "Duduk mengerjakan. Alarm punya tombol Mulai fokus."]]
+    [["reminder", `${GL.ring} Pengingat`, "Acara, meeting, ujian, urusan. Alarm cukup di-Oke."], ["work", `${GL.kerja} Kerja`, "Duduk mengerjakan. Alarm punya tombol Mulai fokus."]]
       .map(([k, l, d]) => h("button", { type: "button", class: cur === k ? "on" : "", title: d, "aria-pressed": cur === k ? "true" : "false", onclick: () => onpick(k) }, l)));
 }
 
@@ -662,7 +662,7 @@ function staleCard({ task: t, block: b }, prim = "btn") {
   const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
   return h("div", { class: "stale", onclick: () => { UI.open = t.id; render(true); } },
     h("div", { class: "grow" }, h("b", {}, `“${t.title}” sudah?`), h("div", { class: "muted", style: { fontSize: "12px" } }, `Jadwalnya ${fmtWhen(bStart(b))}–${hm(bEnd(b))}, belum ditandai selesai`)),
-    h("button", { class: prim, onclick: stop(() => markDone(t)) }, "✓ Sudah"),
+    h("button", { class: prim, onclick: stop(() => markDone(t)) }, `${GL.ok} Sudah`),
     h("button", { class: "btn", onclick: stop(() => moveModal(t, b)) }, "Geser"));
 }
 /** Pengingat: sesinya dipindah. Kerja: dibuat sesi baru, sesi lama tetap jadi riwayat. */
@@ -841,7 +841,7 @@ function priorityAnalysis(open, blocks, now) {
       nd.length ? h("div", { class: "strip" },
         h("div", { class: "strip-h" }, h("b", {}, `Belum ada deadline · ${nd.length}`)),
         nd.map((t) => h("div", { class: "row" }, h("div", { class: "grow", style: { minWidth: 0 } }, prow(t, IMPORTANCE[Prio.importance(t)], "muted")),
-          h("span", { class: "muted small", style: { whiteSpace: "nowrap" } }, "⚑ Tetapkan deadline:"),
+          h("span", { class: "muted small", style: { whiteSpace: "nowrap" } }, `${GL.flag} Tetapkan deadline:`),
           chip("Hari ini", new Date(), t), chip("Besok", addDays(new Date(), 1), t), chip("Minggu ini", endOfWeek(), t)))) : null];
   }
   return h("section", { class: "panel pa" },
@@ -905,11 +905,11 @@ function calendarView() {
       const height = Math.min(H - top, Math.max(22, (((be - bs) / 60e3) / 60) * HOUR_PX - 3));
       const lanePos = ln.n > 1 ? { left: `calc(${(ln.lane * 100) / ln.n}% + 2px)`, right: "auto", width: `calc(${100 / ln.n}% - 4px)` } : {};
       const el = h("div", { class: "blk" + (height < 50 ? " compact" : "") + (height < 30 ? " tiny" : "") + (cl.length ? " clash" : ""), draggable: "true",
-        title: `${t ? t.title : b.title || "Blok"} · ${hm(bs)}–${hm(be)}${cl.length ? "\n⚠ " + clashText(cl) : ""}`,
+        title: `${t ? t.title : b.title || "Blok"} · ${hm(bs)}–${hm(be)}${cl.length ? "\n" + clashText(cl) : ""}`,
         style: Object.assign({ top: top + "px", height: height + "px", background: mix(c, "#FFFFFF", 0.78), color: mix(c, "#000000", 0.45), opacity: be < now ? 0.55 : 1 }, lanePos),
         ondragstart: (e) => e.dataTransfer.setData("text/plain", "block:" + b.id),
         onclick: () => { if (UI.justResized) return; if (t) { UI.open = t.id; render(true); } } },
-        height < 50 ? null : h("small", {}, b.ring ? icon("ring") : null, `${hm(bs)}–${hm(be)}`), h("b", {}, cl.length ? h("span", { class: "clash-ic", "aria-label": "Bentrok" }, "⚠ ") : null, height < 50 && b.ring ? icon("ring") : null, t ? t.title : b.title || "Blok waktu", repIcon(t)));
+        height < 50 ? null : h("small", {}, b.ring ? icon("ring") : null, `${hm(bs)}–${hm(be)}`), h("b", {}, cl.length ? h("span", { class: "clash-ic", "aria-label": "Bentrok" }, `${GL.warn} `) : null, height < 50 && b.ring ? icon("ring") : null, t ? t.title : b.title || "Blok waktu", repIcon(t)));
       if (be > now) el.append(h("div", { class: "blk-resize", title: "Tarik untuk ubah durasi", onmousedown: (e) => startResize(e, b, el) }));
       col.append(el);
     }
@@ -1030,14 +1030,14 @@ function pomoCard() {
       } }, "Simpan")) : null;
     return h("div", { class: "pomo idle" },
       h("div", { class: "row" },
-        h("button", { class: "pomo-go", onclick: pomoPick, title: "Mulai fokus" }, "🍅 Fokus"),
+        h("button", { class: "pomo-go", onclick: pomoPick, title: "Mulai fokus" }, `${GL.tomat} Fokus`),
         h("button", { class: "pomo-set", title: "Atur durasi", "aria-expanded": UI.pomoCfg ? "true" : "false",
           onclick: () => { UI.pomoCfg = !UI.pomoCfg; render(true); } }, `${c.focus_min}/${c.break_min}`)),
       cfg);
   }
   const t = p.task_id && S.tasks[p.task_id];
   return h("div", { class: "pomo " + p.phase },
-    h("div", { class: "pomo-h" }, h("span", {}, POMO_LABEL[p.phase] || "Fokus"), h("span", {}, "🍅".repeat(Math.min(p.done, 8)) || "")),
+    h("div", { class: "pomo-h" }, h("span", {}, POMO_LABEL[p.phase] || "Fokus"), h("span", {}, GL.tomat.repeat(Math.min(p.done, 8)) || "")),
     h("div", { class: "pomo-time", id: "pomo-time" }, mmss(pomoLeft())),
     h("button", { class: "pomo-task", disabled: !t, onclick: () => { if (t) { UI.open = t.id; render(true); } } }, t ? t.title : (p.title || "Fokus umum")),
     h("div", { class: "row" },
@@ -1051,8 +1051,8 @@ function pomoTaskRow(t) {
   const mins = Object.values(S.focus || {}).filter((f) => f.task_id === t.id).reduce((a, f) => a + f.minutes, 0);
   return h("div", { class: "row pomo-row" },
     mine ? h("span", { class: "pomo-live" }, `${POMO_LABEL[p.phase]} · `, h("b", { id: "pomo-time-task" }, mmss(pomoLeft())))
-      : h("button", { class: docked() || Stale.isWaiting(t) || staleList().some((y) => y.task.id === t.id) ? "btn" : "btn primary", style: { height: "34px" }, onclick: () => pomoStart(t) }, `▶ Fokus ${p.config.focus_min} mnt`),
-    fc ? h("span", { class: "muted", style: { fontSize: "12px", marginLeft: "auto" } }, `🍅 ${fc} · ${mins} mnt fokus`) : null);
+      : h("button", { class: docked() || Stale.isWaiting(t) || staleList().some((y) => y.task.id === t.id) ? "btn" : "btn primary", style: { height: "34px" }, onclick: () => pomoStart(t) }, `${GL.play} Fokus ${p.config.focus_min} mnt`),
+    fc ? h("span", { class: "muted", style: { fontSize: "12px", marginLeft: "auto" } }, `${GL.tomat} ${fc} · ${mins} mnt fokus`) : null);
 }
 
 /* ------------------------------------------------------------------ Daily Life (baris aktivitas + panel detail) */
@@ -1088,14 +1088,14 @@ function focusRow() {
   const t = p.task_id && S.tasks[p.task_id];
   if (!p.active) {
     return activityRow({ key: "focus", iconName: "timer", tint: ["#F6E3D9", "#A34A2B"], name: "FOCUS",
-      primary: `${pad(c.focus_min)}:00`, support: list.length ? `Siap fokus · ${list.length} 🍅 hari ini` : "Siap fokus",
+      primary: `${pad(c.focus_min)}:00`, support: list.length ? `Siap fokus · ${list.length} ${GL.tomat} hari ini` : "Siap fokus",
       pct: 0, actions: [h("button", { class: "btn", onclick: pomoPick }, `Mulai ${c.focus_min} mnt`)] });
   }
   const paused = !!p.paused_left_ms, cur = p.phase === "focus" ? p.done + 1 : p.done;
   const what = p.phase === "focus" ? (t ? t.title : p.title || "Fokus umum") : POMO_LABEL[p.phase];
   return activityRow({ key: "focus", iconName: "timer", tint: p.phase === "focus" ? ["#F6E3D9", "#A34A2B"] : ["#E4EDDC", "#3F6A28"], name: "FOCUS",
     primary: mmss(pomoLeft()), primaryId: "dl-focus-time",
-    support: `${paused ? "Dijeda · " : ""}🍅 ${cur}/${c.every} · ${what}`, pct: pomoPct(), barId: "dl-focus-bar",
+    support: `${paused ? "Dijeda · " : ""}${GL.tomat} ${cur}/${c.every} · ${what}`, pct: pomoPct(), barId: "dl-focus-bar",
     actions: [
       h("button", { class: "btn", onclick: () => pomoInvoke(paused ? "pomo_resume" : "pomo_pause") }, paused ? "Lanjut" : "Jeda"),
       h("button", { class: "btn ghost muted-btn", onclick: () => pomoInvoke("pomo_skip") }, "Lewati"),
@@ -1107,17 +1107,17 @@ function focusPanel() {
   return h("aside", { class: "dl-panel", "aria-label": "Detail Focus" },
     h("div", { class: "row", style: { justifyContent: "space-between" } },
       h("h2", { style: { fontSize: "22px" } }, "Focus"),
-      h("button", { class: "x", "aria-label": "Tutup", onclick: () => { UI.dailyPanel = null; render(true); } }, "✕")),
-    h("div", {}, `${list.length} 🍅 · ${mins} mnt fokus hari ini`),
+      h("button", { class: "x", "aria-label": "Tutup", onclick: () => { UI.dailyPanel = null; render(true); } }, GL.x)),
+    h("div", {}, `${list.length} ${GL.tomat} · ${mins} mnt fokus hari ini`),
     h("section", {}, h("h3", { class: "dl-lbl" }, "RIWAYAT HARI INI"),
       list.length ? list.map((f) => h("div", { class: "dl-log" },
         h("span", { class: "muted", style: { width: "52px" } }, hm(new Date(f.end_ts * 1000))),
         h("span", { class: "grow ellip" }, name(f)), h("span", { class: "muted" }, `${f.minutes} mnt`)))
-        : h("div", { class: "muted", style: { fontSize: "13px" } }, "Belum ada 🍅 hari ini.")),
+        : h("div", { class: "muted", style: { fontSize: "13px" } }, `Belum ada ${GL.tomat} hari ini.`)),
     h("div", { class: "muted", style: { fontSize: "12px", marginTop: "auto" } },
-      `${c.focus_min} / ${c.break_min} · panjang ${c.long_min} tiap ${c.every} 🍅 · `,
+      `${c.focus_min} / ${c.break_min} · panjang ${c.long_min} tiap ${c.every} ${GL.tomat} · `,
       h("button", { class: "linkbtn", onclick: () => { UI.view = "settings"; render(true); } }, "ubah di Settings"),
-      h("div", { style: { marginTop: "4px" } }, "Fokus untuk task tertentu: buka task → ▶ Fokus.")));
+      h("div", { style: { marginTop: "4px" } }, `Fokus untuk task tertentu: buka task → ${GL.play} Fokus.`)));
 }
 function dailyView() {
   const now = new Date();
@@ -1226,7 +1226,7 @@ ICON.drop = ICON_DROP; ICON.moon = ICON_MOON;
 function hydRow() {
   const sum = hydSum(hydToday()), tgt = targetMl();
   return activityRow({ key: "hyd", iconName: "drop", tint: ["#F6E3D9", "#A34A2B"], name: "HYDRATION",
-    primary: `${sum.sips} teguk`, support: `≈ ${sum.ml.toLocaleString("id-ID")} / ${tgt.toLocaleString("id-ID")} ml${sum.ml >= tgt ? " · target tercapai ✓" : ""}`,
+    primary: `${sum.sips} teguk`, support: `≈ ${sum.ml.toLocaleString("id-ID")} / ${tgt.toLocaleString("id-ID")} ml${sum.ml >= tgt ? " · target tercapai ${GL.ok}" : ""}`,
     pct: Math.min(100, Math.round((sum.ml / tgt) * 100)),
     actions: [h("button", { class: "btn primary", onclick: addSip }, "+1 teguk"),
       h("button", { class: "btn ghost muted-btn", onclick: undoSip, disabled: !sum.sips }, "Urungkan")] });
@@ -1248,7 +1248,7 @@ function bars(vals, labels, color, dim, fmt) {
 }
 function panelHead(title) {
   return h("div", { class: "row", style: { justifyContent: "space-between" } }, h("h2", { style: { fontSize: "22px" } }, title),
-    h("button", { class: "x", "aria-label": "Tutup", onclick: () => { UI.dailyPanel = null; render(true); } }, "✕"));
+    h("button", { class: "x", "aria-label": "Tutup", onclick: () => { UI.dailyPanel = null; render(true); } }, GL.x));
 }
 function hydPanel() {
   const rows = hydToday(), sum = hydSum(rows), tgt = targetMl();
@@ -1261,7 +1261,7 @@ function hydPanel() {
       rows.length ? hydGroups(rows).map((g) => h("div", { class: "dl-log" },
         h("span", { class: "muted", style: { width: "52px" } }, hm(new Date(g.ts * 1000))),
         h("span", { class: "grow" }, `+${g.sips} teguk`), h("span", { class: "muted" }, `≈ ${g.ml} ml`),
-        h("button", { class: "x", style: { width: "24px", height: "22px" }, "aria-label": `Hapus catatan ${hm(new Date(g.ts * 1000))}`, onclick: () => removeHyd(g.ids, `${g.sips} teguk dihapus`) }, "✕")))
+        h("button", { class: "x", style: { width: "24px", height: "22px" }, "aria-label": `Hapus catatan ${hm(new Date(g.ts * 1000))}`, onclick: () => removeHyd(g.ids, `${g.sips} teguk dihapus`) }, GL.x)))
         : h("div", { class: "muted", style: { fontSize: "13px" } }, "Belum ada teguk hari ini.")),
     h("section", {}, h("h3", { class: "dl-lbl" }, "7 HARI · ml"), bars(perDay, days.map((d) => HARI[d.getDay()]), "#D97757", "#EBC9B8", (v) => `${v} ml`)),
     h("div", { class: "muted", style: { fontSize: "12px", marginTop: "auto" } }, `1 teguk ≈ ${mlPerSip()} ml (estimasi pribadi) · `,
@@ -1292,7 +1292,7 @@ function sleepPanel() {
     h("section", {}, h("h3", { class: "dl-lbl" }, "RIWAYAT"),
       done.slice(0, 6).map((r) => { const [s, w] = sleepEff(r);
         return h("div", { class: "dl-log" }, h("span", { class: "grow" }, `${dayName(s)} → ${dayName(w)}`), h("span", {}, fmtDur(w - s)),
-          h("button", { class: "x", style: { width: "24px", height: "22px" }, "aria-label": `Hapus sesi ${dayName(s)}`, onclick: () => deleteSleep(r) }, "✕")); }),
+          h("button", { class: "x", style: { width: "24px", height: "22px" }, "aria-label": `Hapus sesi ${dayName(s)}`, onclick: () => deleteSleep(r) }, GL.x)); }),
       add ? h("div", { class: "dl-add" },
         h("input", { class: "input", id: "sa-date", type: "date", value: isoDate(addDays(new Date(), -1)), "aria-label": "Tanggal tidur" }),
         h("input", { class: "input", id: "sa-s", placeholder: "23:00", "aria-label": "Jam tidur", style: { width: "70px" } }),
@@ -1350,7 +1350,7 @@ function settingsView() {
     off ? h("div", { class: "muted", style: { marginBottom: "12px" } }, "Pengaturan Windows hanya bisa diubah di aplikasi Timeloo untuk Windows.") : null,
     sgroup("General", [
       srow("Jalan saat Windows mulai", "Toki langsung muncul di desktop.", sw(st.autostart, "Jalan saat Windows mulai", (v) => setSetting("autostart", v), off)),
-      srow("Tombol ✕ menyembunyikan ke tray", "Kalau mati, ✕ menutup aplikasi dan dering di PC ikut berhenti.", sw(st.close_to_tray, "Sembunyikan ke tray", (v) => setSetting("close_to_tray", v), off)),
+      srow(`Tombol ${GL.x} menyembunyikan ke tray`, `Kalau mati, ${GL.x} menutup aplikasi dan dering di PC ikut berhenti.`, sw(st.close_to_tray, "Sembunyikan ke tray", (v) => setSetting("close_to_tray", v), off)),
       srow("Batas task Sedang jalan (WIP)", "Hanya peringatan di papan.", h("input", { class: "input snum", type: "number", min: "1", max: "20", value: String(wipLimit()), "aria-label": "Batas WIP",
         onchange: (e) => { localStorage.setItem("wipLimit", String(Math.min(20, Math.max(1, Number(e.target.value) || RULES.WIP_LIMIT_DEFAULT)))); render(true); } })),
     ]),
@@ -1368,7 +1368,7 @@ function settingsView() {
         sw(conflictWarnOn(), "Peringatan bentrok", (v) => { localStorage.setItem("conflictWarn", v ? "1" : "0"); render(true); })),
     ]),
     sgroup("Daily Life", [
-      srow("Pomodoro", "Fokus · istirahat · istirahat panjang (menit) · setiap … 🍅",
+      srow("Pomodoro", `Fokus · istirahat · istirahat panjang (menit) · setiap … ${GL.tomat}`,
         h("div", { class: "row", style: { gap: "8px" } }, pnum("focus_min", 180), pnum("break_min", 60), pnum("long_min", 90), pnum("every", 12))),
       srow("1 teguk ≈", "Estimasi pribadi, bukan ukuran pasti. Catatan lama tidak ikut berubah.", prefNum("hydration.ml_per_sip", mlPerSip(), 1, 500, "ml")),
       srow("Target hidrasi harian", "Preferensi pribadi, bukan rekomendasi medis.", prefNum("hydration.target_ml", targetMl(), 100, 10000, "ml")),
