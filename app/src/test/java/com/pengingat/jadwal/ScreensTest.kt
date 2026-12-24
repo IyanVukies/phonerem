@@ -85,15 +85,18 @@ class ScreensTest : TestKit() {
     }
 
     @Test fun gantiFasePomodoroBerbunyiSampaiDitutup() {
-        val nm = ctx.getSystemService(NotificationManager::class.java); fun ring() = nm.activeNotifications.firstOrNull { it.id == 22 }?.notification
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        fun ring() = nm.activeNotifications.firstOrNull { it.id == 22 }?.notification
         Pomodoro.start(ctx, null, ""); assertNull(ring()); ctx.getSharedPreferences("pomodoro", 0).let { p -> p.edit().putLong("start", p.getLong("start", 0) - 3_600_000).putLong("end", System.currentTimeMillis() - 1000).commit() }
-        Pomodoro.onPhaseEnd(ctx); val n = ring()!!; assertTrue("berulang", n.flags and android.app.Notification.FLAG_INSISTENT != 0); assertEquals(20_000L, n.timeoutAfter); assertEquals(listOf("Oke", "Lewati", "Stop"), n.actions.map { it.title.toString() })
+        Pomodoro.onPhaseEnd(ctx); val n = ring()!!
+         assertTrue("berulang", (n.flags and android.app.Notification.FLAG_INSISTENT) != 0); assertEquals(20_000L, n.timeoutAfter); assertEquals(listOf("Oke", "Lewati", "Stop"), n.actions.map { it.title.toString() })
         PomodoroReceiver().onReceive(ctx, Intent(Pomodoro.A_OK)); settle(); assertNull(ring()); assertTrue("Oke tidak menghentikan istirahat", Pomodoro.state(ctx).active); Pomodoro.stop(ctx)
     }
 
     @Test fun aturanTodaySamaDenganPC() {
         val c = JSONObject(java.io.File("../shared/today_cases.json").readText())
-        fun JSONObject.l(k: String) = getJSONArray(k).let { a -> (0 until a.length()).map { a.getString(it) } }; fun JSONObject.o(k: String) = getJSONArray(k).let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+        fun JSONObject.l(k: String) = getJSONArray(k).let { a -> (0 until a.length()).map { a.getString(it) } }
+        fun JSONObject.o(k: String) = getJSONArray(k).let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
         fun t(o: JSONObject) = Cloud.Task(o.getString("id"), null, "x", "", o.getString("status"), if (o.has("due")) o.getString("due") else null, null, 0.0, 0, if (o.has("priority")) o.getInt("priority") else null, null, isWork = o.optString("kind") == "work", chase = if (o.has("chase")) o.getString("chase") else null)
         fun b(o: JSONObject) = Cloud.Block("b" + o.getLong("start_ts"), o.getString("task_id"), null, "", "", o.getLong("start_ts"), o.getLong("end_ts"), true, 10)
         for (x in c.o("attention")) { val u = x.l("urgent"); val r = Today.attention(x.o("tasks").map(::t), x.o("blocks").map(::b), x.getString("today"), x.getLong("now"), x.l("stale"), x.l("chase"), x.o("plans").map { it.getString("id") to it.getString("state") }) { it.id in u }
