@@ -76,6 +76,16 @@ class RealServerTest : TestKit() {
         val old = Cloud.createTask(ctx, "Vitamin", null); val v = Cloud.createRepeat(ctx, task(old), Repeat.Rule("day", start = plus(-3))); settle()
         val late = Repeat.taskId(v, plus(-2)); Cloud.write(ctx, "Vitamin", Cloud.op("PATCH", "/v1/tasks/$late", j("status" to "done"))); Cloud.postFocus(ctx, Cloud.Focus("f-lewat", Repeat.taskId(v, plus(-1)), now / 1000 - 900, now / 1000, 15)); settle()
         assertEquals("", Cloud.notice(ctx)); assertEquals(0, Cloud.pending(ctx)); assertEquals("done", task(late).status); assertTrue(Cloud.focus(ctx).any { it.id == "f-lewat" })
+        // digeser, dijadwalkan, atau menunggu saat HP offline, sedangkan di server pengulangannya sudah terlewat: jadi task biasa, sesinya tetap ada
+        val w = Cloud.createRepeat(ctx, task(Cloud.createTask(ctx, "Kelas", null)), Repeat.Rule("day", start = plus(-5), time = "10:00")); settle(); val go = Repeat.atMs(plus(1), "09:00"); fun span() = j("start" to Cloud.iso(go), "end" to Cloud.iso(go + 3600_000))
+        Cloud.write(ctx, "Kelas", Cloud.op("PATCH", "/v1/blocks/${Repeat.blockId(w, plus(-1))}", span())); Cloud.write(ctx, "Kelas", Cloud.op("POST", "/v1/blocks", span().put("id", "b-susulan").put("task_id", Repeat.taskId(w, plus(-2)))))
+        Cloud.updateTask(ctx, Repeat.taskId(w, plus(-3)), Chase.waitChanges("Andi", "", day(9), null)); settle(); sync(); assertEquals("", Cloud.notice(ctx)); assertEquals(0, Cloud.pending(ctx))
+        for (n in 1..3) assertNull("$n hari lalu jadi task biasa", task(Repeat.taskId(w, plus(-n))).repeatId)
+        assertEquals(setOf(Repeat.blockId(w, plus(-1)), "b-susulan"), Cloud.blocks(ctx).filter { it.startTs * 1000 == go }.map { it.id }.toSet())
+        // PC mengganti jenis aturan, HP belum tahu lalu mengubah harinya: tidak ada pengulangan yang hilang di HP
+        val day2 = Plan.dow(plus(2)); val c2 = Cloud.createRepeat(ctx, task(Cloud.createTask(ctx, "Piket", null)), Repeat.Rule("week", days = setOf(day2), start = plus(2), time = "11:00")); settle()
+        Thread { Cloud.request(ctx, "PATCH", "/v1/repeats/$c2", j("freq" to "day")) }.apply { start(); join() }
+        Cloud.updateRepeat(ctx, c2, j("days" to org.json.JSONArray(listOf((day2 + 1) % 7)))); settle(); sync(); assertEquals(12, occ(c2).size)
         // salinan HP = unduhan baru dari nol
         val mine = view(); Cloud.clearCache(ctx); sync(); assertEquals("unduh ulang", view(), mine)
     }

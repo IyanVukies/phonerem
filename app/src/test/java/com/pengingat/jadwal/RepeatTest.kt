@@ -102,13 +102,69 @@ class RepeatTest : TestKit() {
     }
 
     @Test fun terlewatHilangDanTidakBerdering() {
-        // pengulangan 2 hari lalu digeser ke nanti; hari ini pengulangan baru sudah tiba
+        // sesi 2 hari lalu tidak dikerjakan; hari ini pengulangan baru sudah tiba
         val r = "R"; s.edit("POST", "/v1/repeats", j("id" to r, "title" to "Vitamin", "freq" to "day", "every" to 2, "start_date" to plus(-2)))
-        s.edit("POST", "/v1/tasks", j("id" to "rt-R-lama", "title" to "Vitamin", "repeat_id" to r, "repeat_date" to plus(-2))); val soon = (System.currentTimeMillis() / minute + 60) * minute
-        s.edit("POST", "/v1/blocks", j("id" to "rb-lama", "task_id" to "rt-R-lama", "start" to Cloud.iso(soon), "end" to Cloud.iso(soon + 30 * minute), "ring_lead_min" to 10)); sync()
+        occurrence(r, "rt-R-lama", -2, at(-2, "09:00")); sync()
         assertFalse("tidak menumpuk", Cloud.tasks(ctx).any { it.id == "rt-R-lama" }); assertEquals(emptyList<Long>(), ringAt()); assertEquals(plus(0), Cloud.shown(ctx).single().repeatDate)
         // ditandai selesai dari notifikasi yang masih terbuka: tercatat
         offline(); Cloud.updateTask(ctx, "rt-R-lama", j("status" to "done")); settle(); assertEquals("done", task("rt-R-lama").status); assertEquals(emptyList<Long>(), ringAt()); back(); assertEquals("done", s.db.get("tasks", "rt-R-lama")!!.getString("status"))
+    }
+
+    /** Pengulangan lama di server, dengan sesinya. */
+    private fun occurrence(r: String, id: String, day: Int, start: Long, vararg kv: Pair<String, Any?>) {
+        s.edit("POST", "/v1/tasks", j("id" to id, "title" to "Lama", "repeat_id" to r, "repeat_date" to plus(day), *kv))
+        s.edit("POST", "/v1/blocks", j("id" to "b-$id", "task_id" to id, "start" to Cloud.iso(start), "end" to Cloud.iso(start + 30 * minute), "ring_lead_min" to 10))
+    }
+    /** Ubah berkas seolah waktu sudah berjalan, lalu paksa dibaca ulang (proses mati). */
+    private fun edit(name: String, f: (JSONObject) -> Unit) { val x = File(ctx.filesDir, name); val o = JSONObject(x.readText()); f(o); x.writeText(o.toString()); File(ctx.filesDir, "cloud.json").let { it.setLastModified(it.lastModified() - 5000) } }
+    private fun restart() = edit("cloud.json") {}
+
+    @Test fun digeserAtauMenungguJadiTaskBiasaSaatHariBerganti() {
+        s.edit("POST", "/v1/repeats", j("id" to "R", "title" to "Obat", "freq" to "day", "time" to "07:00", "start_date" to plus(-9))); val soon = (System.currentTimeMillis() / minute + 60) * minute
+        occurrence("R", "geser", -1, soon); occurrence("R", "tunggu", -2, at(-2, "07:00"), "chase" to plus(3)); occurrence("R", "geserlama", -3, at(-2, "09:00")); occurrence("R", "lewat", -4, at(-4, "07:00")); sync()
+        for (x in listOf("geser", "tunggu", "geserlama")) assertNull("$x dilepas dari pengulangannya", task(x).repeatId)
+        assertFalse(Cloud.tasks(ctx).any { it.id == "lewat" }); assertTrue("alarmnya tidak hilang", ringAt().contains(soon - 10 * minute)); assertEquals(rings().distinct(), rings())
+        assertTrue(Cloud.shown(ctx).map { it.id }.containsAll(listOf("geser", "tunggu", "geserlama"))); assertEquals("sekali saja", 1, Cloud.blocks(ctx).count { it.taskId == "geser" })
+    }
+
+    @Test fun ubahanSaatLamaOfflineTidakLupa() {
+        s.edit("POST", "/v1/repeats", j("id" to "R", "title" to "Obat", "freq" to "day", "time" to "07:00", "start_date" to plus(-30))); sync(); offline()
+        edit("cloud.json") { it.put("syncedAt", System.currentTimeMillis() - 20 * 86400_000L).put("tasks", JSONObject()).put("blocks", JSONObject()) }
+        val x = occ("R"); val moved = at(2, "15:00"); val b = Cloud.blocks(ctx).first { it.taskId == x[2].id }
+        Cloud.updateTask(ctx, x[1].id, j("status" to "done")); Cloud.moveStale(ctx, x[2], b, moved); Cloud.deleteTask(ctx, x[3].id); settle(); restart()
+        assertEquals("selesai tetap selesai", "done", task(x[1].id).status); assertFalse("yang selesai tidak berdering", rings().contains(at(1, "06:50")))
+        assertEquals("tetap di jam barunya", moved, Cloud.blocks(ctx).first { it.id == b.id }.startTs * 1000); assertFalse("yang dihapus tidak kembali", Cloud.tasks(ctx).any { it.id == x[3].id }); assertFalse(rings().contains(at(3, "06:50")))
+    }
+
+    @Test fun dibuatOfflineBaruTerkirimBesoknya() {
+        offline(); val r = daily("Obat", "23:59", start = 0); settle(); val a = occ(r).first().id; Cloud.updateTask(ctx, a, j("status" to "done")); settle()
+        // semua itu terjadi kemarin
+        edit("queue.json") { q -> q.getJSONArray("ops").let { l -> for (i in 0 until l.length()) l.getJSONObject(i).let { o -> o.put("t", o.getLong("t") - 86400_000L); if (o.getString("p") == "/v1/repeats") o.getJSONObject("b").put("start_date", plus(-1)) } } }
+        assertEquals("todo", occ(r).first { it.repeatDate == d0 }.status); back(); assertEquals("", Cloud.notice(ctx)); assertEquals(0, Cloud.pending(ctx))
+        assertEquals("done", task(a).status); assertEquals("yang hari ini tetap harus dikerjakan", listOf("todo"), occ(r).filter { it.repeatDate == d0 }.map { it.status }); assertEquals(1, Cloud.blocks(ctx).count { it.startTs * 1000 == at(0, "23:59") })
+    }
+
+    @Test fun dibuatOfflineTerlewatTidakMenggandakan() {
+        offline(); val r = daily("Obat", "23:59", start = 0); settle(); val a = occ(r).first().id; val old = d0.replace("-", "")
+        edit("queue.json") { q -> q.getJSONArray("ops").let { l -> for (i in 0 until l.length()) l.getJSONObject(i).let { o -> o.put("t", o.getLong("t") - 86400_000L); if (o.getString("p") == "/v1/repeats") o.getJSONObject("b").put("start_date", plus(-1)) } } }
+        Cloud.updateTask(ctx, "rt-$r-$old", j("status" to "done")); back(); assertEquals("", Cloud.notice(ctx)); assertEquals(listOf("done"), occ(r).filter { it.repeatDate == d0 }.map { it.status }); assertFalse("yang kemarin terlewat", Cloud.tasks(ctx).any { it.id == a })
+        assertFalse("sudah selesai: tidak berdering", rings().contains(at(0, "23:49")))
+    }
+
+    @Test fun aturanRusakTidakMenggangguYangLain() {
+        s.edit("POST", "/v1/repeats", j("id" to "R", "title" to "Obat", "freq" to "day", "time" to "07:00", "start_date" to plus(-30))); sync(); offline()
+        edit("cloud.json") { o -> val ok = o.getJSONObject("repeats").getJSONObject("R"); val l = JSONObject()
+            for ((k, v) in listOf("start_date" to "", "until" to "kapan-kapan", "freq" to null, "time" to "25:99")) l.put("X$k", LocalDb.copy(ok).put("id", "X$k").put(k, v ?: JSONObject.NULL))
+            l.put("Xhari", LocalDb.copy(ok).put("id", "Xhari").put("freq", "month").put("month_day", 0)); l.put("R", ok); o.put("repeats", l).put("syncedAt", System.currentTimeMillis() - 20 * 86400_000L).put("tasks", JSONObject()).put("blocks", JSONObject()) }
+        Scheduler.reschedule(ctx); assertTrue("alarm yang benar tetap terpasang", rings().contains(at(1, "06:50"))); assertEquals(listOf("R"), Cloud.repeats(ctx).map { it.id })
+    }
+
+    @Test fun banyakPengulanganTetapCepat() {
+        s.fail = { null }; for (i in 0 until 80) s.db.put("repeats", j("id" to "R$i", "title" to "T$i", "freq" to "day", "every" to 1, "time" to "07:%02d".format(i % 60), "start_date" to plus(-60), "ring" to true, "ring_lead_min" to 10, "paused" to false, "skips" to "", "priority" to 2, "kind" to "reminder", "created_at" to i, "rev" to 1))
+        s.db.roll(d0, 1); for (t in listOf("tasks", "blocks")) for (x in s.db.rows(t).toList()) s.db.put(t, LocalDb.copy(x).put("rev", 1)); Cloud.clearCache(ctx); sync(); offline(); assertEquals(1120, Cloud.blocks(ctx).size)
+        edit("cloud.json") { it.put("syncedAt", System.currentTimeMillis() - 10 * 86400_000L) }; var t0 = System.nanoTime(); Cloud.tasks(ctx); val open = (System.nanoTime() - t0) / 1_000_000
+        t0 = System.nanoTime(); Cloud.updateRepeat(ctx, "R1", j("title" to "Baru")); val write = (System.nanoTime() - t0) / 1_000_000; t0 = System.nanoTime(); Scheduler.reschedule(ctx); val ring = (System.nanoTime() - t0) / 1_000_000
+        println("CEPAT buka $open ms, ubah $write ms, alarm $ring ms"); assertTrue("buka $open, ubah $write, alarm $ring ms", open < 3000 && write < 1500 && ring < 3000); settle()
     }
 
     @Test fun lamaOfflineTetapBerdering() {
