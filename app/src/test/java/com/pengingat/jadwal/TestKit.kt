@@ -17,6 +17,7 @@ import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -106,6 +107,8 @@ abstract class TestKit {
     val ctx: Context get() = RuntimeEnvironment.getApplication()
 
     @Before fun kit() { TimeZone.setDefault(TimeZone.getTimeZone("Asia/Jakarta")); online(true) }
+
+    @After fun forget() = Today.forget()
 
     fun online(on: Boolean) {
         val cm = ctx.getSystemService(ConnectivityManager::class.java); val caps = ShadowNetworkCapabilities.newInstance()

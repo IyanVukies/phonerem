@@ -64,6 +64,8 @@ object Today {
     @Volatile private var busy = false
     private var again: (() -> Unit)? = null // diminta saat masih menghitung: hanya dipakai di thread utama
     private val main = Handler(Looper.getMainLooper())
+    /** Untuk tes: layar dari tes sebelumnya (datanya lain) jangan ikut dipanggil lagi. */
+    internal fun forget() { while (busy) Thread.sleep(5); again = null; states = "" to emptyList() }
     /** Hasil terakhir; kalau sudah usang dihitung ulang, lalu [changed] dipanggil di thread utama bila berbeda. */
     fun planStates(ctx: Context, now: Long, changed: () -> Unit): List<Pair<String, String>> {
         val app = ctx.applicationContext; val key = "${Cloud.rev(app)}|${Cloud.pending(app)}|${now / 600_000}"
