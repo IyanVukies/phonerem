@@ -3,6 +3,7 @@
 API apa pun dengan format OpenAI Chat Completions; pengaturannya di ai.json pada folder data (`python -m app.voice` atau deploy/pasang-ai.sh).
 Jawaban AI tidak dipercaya: tiap kolom diperiksa di clean(), yang tidak masuk akal dikosongkan dan ditandai `unsure`."""
 
+import http.client
 import json
 import os
 import re
@@ -62,16 +63,20 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def _post(c: dict, body: dict, limit: float) -> dict:
+    began = time.monotonic()
     req = urllib.request.Request(c["url"].rstrip("/") + "/chat/completions", json.dumps(body).encode(), method="POST",
                                  headers={"Content-Type": "application/json", "Authorization": "Bearer " + c["key"], "User-Agent": "Timeloo"})
     with urllib.request.build_opener(_NoRedirect).open(req, timeout=max(1, limit)) as r:
-        buf, end = b"", time.monotonic() + limit  # DeepSeek mengirim baris kosong selama menunggu, jadi batas waktunya dihitung sendiri
+        sock = getattr(getattr(r.fp, "raw", None), "_sock", None)
+        buf, end = b"", began + limit  # DeepSeek mengirim baris kosong selama menunggu, jadi batas waktunya dihitung sendiri
         while part := r.read1(65536):
             buf += part
             if time.monotonic() > end:
                 raise TimeoutError
             if len(buf) > 2_000_000:
                 raise ValueError
+            if sock and sock.fileno() >= 0:
+                sock.settimeout(max(.1, end - time.monotonic()))  # diam di tengah jawaban juga ikut batas yang sama
         return json.loads(buf)
 
 
@@ -90,7 +95,10 @@ def ask(c: dict, system: str, text: str) -> dict:
     for _ in range(3):
         try:
             r = _post(c, {"model": c["model"], "messages": msgs, "stream": False, **extra}, end - time.monotonic())
-            out = _json(r["choices"][0]["message"]["content"])
+            pick = r["choices"][0]
+            if pick.get("finish_reason") == "length":  # diulang pun akan terpotong lagi
+                raise HTTPException(502, "Jawaban AI terpotong karena teksnya panjang. Bagi jadi dua.")
+            out = _json(pick["message"]["content"])
             if isinstance(out, dict) and isinstance(out.get("items"), list):
                 return out
         except urllib.error.HTTPError as e:
@@ -103,8 +111,8 @@ def ask(c: dict, system: str, text: str) -> dict:
         except urllib.error.URLError as e:
             late = isinstance(e.reason, (TimeoutError, socket.timeout))
             raise HTTPException(504 if late else 502, "AI tidak menjawab. Coba lagi." if late else "Server tidak bisa menghubungi AI. Coba lagi.") from None
-        except (ValueError, KeyError, IndexError, TypeError):
-            pass  # bukan JSON yang diminta: ulangi selama waktunya cukup
+        except (ValueError, LookupError, TypeError, AttributeError, RecursionError, http.client.HTTPException):
+            pass  # bukan JSON yang diminta, kosong, atau putus di tengah: ulangi selama waktunya cukup
         except OSError:
             raise HTTPException(502, "Sambungan ke AI terputus. Coba lagi.") from None
         if end - time.monotonic() < 5:
@@ -140,9 +148,9 @@ Tiap item:
 - kind: "work" kalau harus duduk mengerjakan (menulis, membaca, menghitung, membuat), "reminder" untuk acara, rapat, telepon, bayar, urusan.
 - priority: 1 kalau disebut penting atau mendesak, 3 kalau disebut santai atau tidak penting, selain itu 2.
 - estimate_min: lamanya dalam menit kalau disebut, selain itu perkiraan wajar.
-- due: "YYYY-MM-DD" hanya kalau ada batas waktu ("paling lambat", "deadline", "sebelum"), selain itu null.
-- start: "YYYY-MM-DDTHH:MM" hanya kalau waktu mengerjakannya disebut, selain itu null. Kalau harinya disebut tanpa jam: isi null dan pakai due hari itu.
-- repeat: null, atau {{"freq": "day|week|month", "every": 1, "days": [1], "month_day": null, "time": "19:00", "until": null}} kalau disebut berulang ("tiap", "setiap", "rutin"). days: 0 Minggu, 1 Senin, sampai 6 Sabtu. time null kalau jamnya tidak disebut.
+- due: "YYYY-MM-DD" kalau ada batas waktu ("paling lambat", "deadline", "sebelum"), atau kalau harinya disebut tanpa jam. Selain itu null.
+- start: "YYYY-MM-DDTHH:MM" kalau jam atau bagian hari ("pagi", "malam") mengerjakannya disebut. Selain itu null.
+- repeat: null, atau {{"freq": "day|week|month", "every": 1, "days": [1], "month_day": null, "time": "19:00", "start_date": null, "until": null}} kalau disebut berulang ("tiap", "setiap", "rutin"). every: 1 sampai 12, misalnya dua minggu sekali = "week" dengan every 2. days hanya untuk "week": 0 Minggu, 1 Senin, sampai 6 Sabtu. month_day hanya untuk "month": tanggal 1 sampai 31, 31 = akhir bulan. time null kalau jamnya tidak disebut. start_date dan until: "YYYY-MM-DD" kalau mulai atau berakhirnya disebut, selain itu null. Kalau repeat terisi, start, due, dan waiting null.
 - waiting: null, atau {{"for": "siapa", "what": "apa", "chase": "YYYY-MM-DD"}} kalau dia menunggu orang lain. chase = kapan ditagih, null kalau tidak disebut.
 - unsure: nama kolom yang kamu tebak atau tidak jelas, dari: {", ".join(UNSURE)}. Jangan tandai yang jelas.
 - quote: potongan ucapan sumbernya, paling banyak 15 kata.
@@ -150,8 +158,9 @@ Tiap item:
 Aturan:
 - Satu pekerjaan satu item. Jangan gabungkan pekerjaan berbeda, jangan pecah satu pekerjaan, jangan menambah yang tidak diucapkan.
 - Kalau dia meralat ("eh bukan", "maksudnya"), pakai yang terakhir. Yang dibatalkan tidak ditulis.
-- "pagi" = 08:00, "siang" = 13:00, "sore" = 16:00, "malam" = 19:00, dan tandai "start". "jam 3" tanpa keterangan berarti siang kalau masuk akal, dan tandai "start".
-- Jangan menebak tanggal: kalau tidak disebut, null.
+- "pagi" = 08:00, "siang" = 13:00, "sore" = 16:00, "malam" = 19:00, dan tandai "start". "jam 3" tanpa keterangan berarti 15:00 kalau lebih masuk akal daripada 03:00, dan tandai "start".
+- Kalau jam disebut tanpa hari: pakai jam itu yang terdekat sesudah sekarang, dan tandai "start". Nama hari saja ("Jumat") berarti yang terdekat sesudah hari ini.
+- Kalau hari dan jam sama-sama tidak disebut, jangan menebak: start dan due null.
 - Kalau dia minta mengubah, menyelesaikan, atau menghapus task yang sudah ada, jangan buat item; tulis di note bahwa itu dilakukan di aplikasi.
 - Kalau tidak ada pekerjaan sama sekali: items kosong dan alasannya di note, satu kalimat."""
 
@@ -161,7 +170,7 @@ def _day(v, lo: date, hi: date) -> date | None:
     try:
         d = date.fromisoformat(v[:10])
         return d if lo <= d <= hi else None
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, KeyError):  # KeyError: objek, di Python 3.12+
         return None
 
 
@@ -170,6 +179,7 @@ def _text(v, n: int) -> str:
 
 
 def _int(v, lo: int, hi: int) -> int | None:
+    v = int(v) if isinstance(v, str) and len(v) < 9 and v.isdecimal() else v
     return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi else None
 
 
@@ -188,7 +198,9 @@ def clean(out: dict, now: datetime, loops: list[dict], plans: list[dict]) -> dic
             un.add("loop")
         loop_id = pl["loop_id"] if pl and pl["loop_id"] in alive else None if pl else lp and lp["id"]
         kind = x.get("kind") if x.get("kind") in ("work", "reminder") else "reminder"
-        est = _int(x.get("estimate_min"), 5, 1440)
+        est, prio = _int(x.get("estimate_min"), 1, 1440), _int(x.get("priority"), 1, 3)
+        un |= {k for k, given, ok in (("kind", x.get("kind"), x.get("kind") == kind), ("estimate", x.get("estimate_min"), est), ("priority", x.get("priority"), prio)) if given and not ok}
+        notes = x["notes"].replace("\x00", "").encode("utf-8", "ignore").decode().strip()[:4000] if isinstance(x.get("notes"), str) else ""
 
         due = _day(x.get("due"), lo, hi)
         if x.get("due") and not due or due and due < today:
@@ -213,18 +225,22 @@ def clean(out: dict, now: datetime, loops: list[dict], plans: list[dict]) -> dic
             w = {"for": _text(w.get("for"), 200), "what": _text(w.get("what"), 1000), "chase": chase.isoformat()}
             start = None  # yang menunggu orang lain tidak berdering
         else:
+            if w and (wait := ": ".join(filter(None, (_text(w.get("for"), 200), _text(w.get("what"), 1000))))):
+                notes = f"{notes}\nMenunggu {wait}".strip()  # aturan berulang tidak punya kolom menunggu: jangan sampai hilang
+            elif x.get("waiting") and not w:
+                un.add("waiting")
             w = None
         if rep:
             start = due = None
         for k, v in (("start", start), ("due", due), ("repeat", rep), ("waiting", w)):
             if v is None and not x.get(k):
                 un.discard(k)  # tidak ada isinya, tidak ada yang perlu dicek
-        items.append({"title": _text(x["title"], 300), "notes": x["notes"].replace("\x00", "").encode("utf-8", "ignore").decode().strip()[:4000] if isinstance(x.get("notes"), str) else "",
-                      "project_id": loop_id, "plan_id": pl and pl["id"], "kind": kind, "priority": _int(x.get("priority"), 1, 3) or 2, "estimate_min": est or 60,
+        items.append({"title": _text(x["title"], 300), "notes": notes,
+                      "project_id": loop_id, "plan_id": pl and pl["id"], "kind": kind, "priority": prio or 2, "estimate_min": est or 60,
                       "due": due and due.isoformat(), "start": start, "repeat": rep, "waiting": w, "unsure": [u for u in UNSURE if u in un], "quote": _text(x.get("quote"), 200)})
-        if len(items) == MAX_ITEMS:
-            break
     note = _text(out.get("note"), 300)
+    if len(items) > MAX_ITEMS:
+        items, note = items[:MAX_ITEMS], f"Hanya {MAX_ITEMS} usulan pertama yang tampil. Sisanya susun terpisah. {note}".strip()
     return {"items": items, "note": note or ("" if items else "Tidak ada pekerjaan yang ketemu di teks itu.")}
 
 
@@ -238,15 +254,18 @@ def _repeat(r, start: str | None, today: date, hi: date, un: set) -> dict | None
     if r.get("time") and not clock:
         un.add("repeat")
     first = max(today, date.fromisoformat(start[:10])) if start else _day(r.get("start_date"), today, hi) or today
-    days = sorted({d for d in r["days"] if type(d) is int and 0 <= d <= 6}) if isinstance(r.get("days"), list) else []
-    md = _int(r.get("month_day"), 1, 31)
+    given = r["days"] if isinstance(r.get("days"), list) else []
+    days = sorted({d % 7 for d in (_int(v, 0, 7) for v in given) if d is not None})  # 7 = Minggu juga
+    md, every = _int(r.get("month_day"), 1, 31), _int(r.get("every"), 1, 12)
+    if r.get("every") and not every or r["freq"] == "week" and any(_int(v, 0, 7) is None for v in given) or not start and r.get("start_date") and not _day(r["start_date"], today, hi):
+        un.add("repeat")  # ada yang diganti: jangan diam-diam
     if r["freq"] == "week" and not days or r["freq"] == "month" and not md:
         un.add("repeat")  # harinya tidak disebut: pakai hari mulainya, minta dicek
         days, md = [first.isoweekday() % 7], first.day
     until = _day(r.get("until"), first, hi)
     if r.get("until") and not until:
         un.add("repeat")
-    return {"freq": r["freq"], "every": _int(r.get("every"), 1, 12) or 1, "days": days if r["freq"] == "week" else None, "month_day": md if r["freq"] == "month" else None,
+    return {"freq": r["freq"], "every": every or 1, "days": days if r["freq"] == "week" else None, "month_day": md if r["freq"] == "month" else None,
             "time": clock, "start_date": first.isoformat(), "until": until and until.isoformat()}
 
 
@@ -285,6 +304,9 @@ def save(url: str, key: str, model: str) -> None:
     with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
         json.dump({"url": url, "key": key, "model": model}, f)
     os.chmod(tmp, 0o600)
+    if os.getuid() == 0:  # dijalankan dengan sudo: layanannya tetap harus bisa membaca
+        own = os.stat(os.path.dirname(path))
+        os.chown(tmp, own.st_uid, own.st_gid)
     os.replace(tmp, path)
 
 

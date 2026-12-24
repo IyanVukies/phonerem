@@ -90,7 +90,7 @@ object Cloud {
         val res = request(ctx, "POST", "/v1/auth/login",
             JSONObject().put("username", user).put("password", password).put("device", device), auth = false, base = url) as JSONObject
         // Sesi berakhir lalu masuk lagi sebagai orang yang sama: antrean yang belum terkirim tetap dipakai.
-        if (!same) clearCache(ctx)
+        if (!same) clearCache(ctx, draft = p.username.isNotBlank()) // masuk pertama kali: teks yang sudah ditulis di Catat suara tetap ada
         p.serverUrl = url; p.username = user; p.token = res.getString("token")
     }
 
@@ -103,15 +103,16 @@ object Cloud {
 
     // ------------------------------------------------------------------ HTTP
 
-    /** Kirim permintaan; hasilnya JSONObject, JSONArray, atau null (204). */
-    fun request(ctx: Context, method: String, path: String, body: JSONObject? = null, auth: Boolean = true, base: String? = null): Any? {
+    /** Kirim permintaan; hasilnya JSONObject, JSONArray, atau null (204). [hold]: pegangan untuk membatalkan dari thread lain. */
+    fun request(ctx: Context, method: String, path: String, body: JSONObject? = null, auth: Boolean = true, base: String? = null, readMs: Int = 15_000, hold: (HttpURLConnection) -> Unit = {}): Any? {
         val p = Prefs(ctx)
         val token = p.token
         val url = URL((base ?: p.serverUrl).trimEnd('/') + path)
         val con = url.openConnection() as HttpURLConnection
         try {
             con.connectTimeout = 10_000
-            con.readTimeout = 15_000
+            con.readTimeout = readMs
+            hold(con)
             // HttpURLConnection tidak mendukung PATCH: pakai POST + header override.
             if (method == "PATCH" || method == "DELETE") {
                 con.requestMethod = "POST"
@@ -216,9 +217,10 @@ object Cloud {
         return true
     }
 
-    fun clearCache(ctx: Context) = synchronized(lock) {
+    fun clearCache(ctx: Context, draft: Boolean = true) = synchronized(lock) {
         for (n in listOf("cloud.json", "queue.json")) AtomicFile(File(ctx.filesDir, n)).delete()
         store = null
+        if (draft) Voice.clear(ctx)
     }
 
     // ------------------------------------------------------------------ tulis: satu jalur untuk semua perubahan
@@ -256,7 +258,7 @@ object Cloud {
         s.view.before = before
         try {
             for (o in ops) {
-                o.put("label", label)
+                if (!o.has("label")) o.put("label", label)
                 val seg = o.getString("p").substringBefore('?').split("/")
                 if (o.getString("m") == "PATCH" && seg[2] in PATCHED) s.view.get(seg[2], seg[3])?.optLong("rev")?.takeIf { it > 0 }?.let { o.put("base", it) }
                 // Selesai dari notifikasi untuk pengulangan yang sudah lewat: di tampilan sudah hilang, di data masih ada.
@@ -572,7 +574,7 @@ object Cloud {
     fun deleteTask(ctx: Context, id: String): Undo = name(ctx, "tasks", id).let { delete(ctx, "Task “$it” dihapus", it, "/v1/tasks/$id") }
 
     // ---- task berulang
-    private fun body(r: Repeat.Rule) = JSONObject().put("freq", r.freq).put("every", r.every).put("days", JSONArray(r.days.sorted())).put("month_day", r.monthDay ?: JSONObject.NULL)
+    fun body(r: Repeat.Rule) = JSONObject().put("freq", r.freq).put("every", r.every).put("days", JSONArray(r.days.sorted())).put("month_day", r.monthDay ?: JSONObject.NULL)
         .put("time", r.time ?: JSONObject.NULL).put("start_date", r.start).put("until", r.until ?: JSONObject.NULL)
     /** [t] menjadi pengulangan pertama. */
     fun createRepeat(ctx: Context, t: Task, r: Repeat.Rule): String {
@@ -637,6 +639,21 @@ object Cloud {
             if (revert.isNotEmpty()) write(c, m.title, *revert.toTypedArray())
             delete(c, "", m.title, *paths.toTypedArray()); true
         }
+    }
+
+    /** Simpan usulan suara sekaligus: satu tulisan ke antrean (utuh atau tidak sama sekali), satu Urungkan. */
+    fun createAll(ctx: Context, items: List<Voice.Item>): Undo {
+        val lead = Prefs(ctx).leads.first(); val ops = mutableListOf<JSONObject>(); val text = "${items.size} task disimpan"
+        items.forEachIndexed { n, i ->
+            val b = JSONObject().put("id", i.id).put("title", i.title).put("notes", i.notes).put("priority", i.priority).put("kind", if (i.work) "work" else "reminder").opt2("project_id", i.loop).opt2("plan_id", i.plan).opt2("estimate_min", i.min)
+            fun add(p: String, x: JSONObject) { ops += op("POST", p, x).put("label", i.title) }
+            if (i.rule != null) { val r = body(Voice.startable(i.rule)); for (k in r.keys()) b.put(k, r.get(k)); add("/v1/repeats", b.put("ring", true).put("ring_lead_min", lead)); return@forEachIndexed }
+            if (i.chase != null) { val w = Chase.waitChanges(i.who, i.what, i.chase, null); for (k in w.keys()) b.put(k, w.get(k)) }
+            add("/v1/tasks", b.put("position", pos() + n * 0.001).opt2("due", i.due))
+            if (i.start != null) add("/v1/blocks", block(i.id, i.start, i.len, lead).put("id", i.block))
+        }
+        write(ctx, text, *ops.toTypedArray())
+        return Undo(text) { c -> delete(c, "", text, *items.map { "/v1/${if (it.rule != null) "repeats" else "tasks"}/${it.id}" }.toTypedArray()); true }
     }
 
     fun setPref(ctx: Context, key: String, value: Any) = write(ctx, "Pengaturan", op("PUT", "/v1/prefs/$key", JSONObject().put("value", value)))

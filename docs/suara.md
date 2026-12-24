@@ -32,7 +32,7 @@ Sama dengan HP (Rekam → teks → Susun task → Cek dulu → Simpan N task, sa
   "unsure": ["start"], "quote": "potongan ucapan"
 }], "note": "kalimat pendek atau kosong"}
 ```
-- `repeat` dan `waiting` null kalau tidak ada. `start` waktu lokal Asia/Jakarta. Kalau `repeat` terisi, `start` dan `due` null.
+- `repeat` dan `waiting` null kalau tidak ada, dan tidak pernah terisi dua-duanya. `start` waktu lokal Asia/Jakarta. Kalau `repeat` terisi, `start` dan `due` null.
 - `unsure`: nama kolom yang ditebak atau tidak jelas (`title, loop, kind, priority, estimate, due, start, repeat, waiting`). Boleh kosong.
 - `items` kosong = tidak ada pekerjaan di ucapannya; `note` menjelaskan.
 - Endpoint ini **tidak menulis apa pun** ke database.

@@ -81,11 +81,13 @@ class HomeActivity : Screen() {
                     setImageResource(R.drawable.timeloo_wordmark); contentDescription = "Timeloo"; adjustViewBounds = true
                     layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(this@HomeActivity, 26))
                 })
-                syncText = Ui.text(this@HomeActivity, "", 12f, C.MUTED)
+                syncText = Ui.text(this@HomeActivity, "", 12f, C.MUTED).apply { setPadding(0, 0, 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
                 addView(syncText)
+                minimumHeight = Ui.dp(this@HomeActivity, 48); gravity = Gravity.CENTER_VERTICAL
+                setOnClickListener { if (Cloud.loggedIn(this@HomeActivity)) syncNow(quiet = false) }
             })
+            addView(iconButton(R.drawable.ic_t_mic, "Catat suara") { startActivity(Intent(this@HomeActivity, VoiceActivity::class.java)) })
             addView(iconButton(R.drawable.ic_t_search, "Cari") { searchSheet() })
-            addView(smallButton("Sinkron") { syncNow(quiet = false) })
             addView(iconButton(R.drawable.ic_t_gear, "Pengaturan") { startActivity(Intent(this@HomeActivity, MainActivity::class.java)) })
         })
 
@@ -156,12 +158,11 @@ class HomeActivity : Screen() {
     }
 
     private fun updateSyncText() {
-        val p = Prefs(this)
         syncText.text = when {
-            !Cloud.loggedIn(this) -> "Belum masuk ke server"
-            Cloud.pending(this) > 0 && unsent.isNotEmpty() -> "${Cloud.pending(this)} perubahan belum terkirim"
-            Cloud.lastSync(this) == 0L -> "${p.username} · belum sinkron"
-            else -> "${p.username} · sinkron ${Scheduler.fmt("HH.mm", Cloud.lastSync(this))}"
+            !Cloud.loggedIn(this) -> "Belum masuk"
+            Cloud.pending(this) > 0 && unsent.isNotEmpty() -> "${Cloud.pending(this)} belum terkirim"
+            Cloud.lastSync(this) == 0L -> "Belum sinkron"
+            else -> "Sinkron ${Scheduler.fmt("HH.mm", Cloud.lastSync(this))}"
         }
     }
 
