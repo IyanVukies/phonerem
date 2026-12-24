@@ -1,6 +1,6 @@
 "use strict";
-/* Logika inti Project (milestone, langkah berikutnya, cicil, kesehatan). Tanpa DOM dan tanpa zona waktu:
-   tanggal = "YYYY-MM-DD", jam = menit sejak 00.00. Port: Plan.kt (Android) dan app/plan.py (server).
+/* Logika inti Project (milestone, langkah berikutnya, cicil, kesehatan), kapasitas harian, dan angka mingguan. Tanpa DOM.
+   Hanya loads() dan week() yang memakai zona waktu perangkat. Tanggal = "YYYY-MM-DD", jam = menit sejak 00.00. Port: Plan.kt (Android) dan app/plan.py (server).
    Kasus uji bersama: shared/plan_cases.json. Ubah rumus = ubah di ketiganya. */
 const Plan = {
   STUCK_DAYS: 7,      // Macet: selama ini tanpa langkah berikutnya
@@ -44,30 +44,51 @@ const Plan = {
       if (!mine.some((b) => b.start < s + len && b.end > s)) return s;
     return null;
   },
-  /** need menit antara from..to (inklusif). sessions = usulan, capacity_min = semua slot yang ada, short_min = kekurangannya. */
-  suggest(need, from, to, opts, busy) {
+  /* ---- kapasitas harian ----
+     blocks: [{ task_id, start_ts, end_ts }], waiting: id task Menunggu (tidak dihitung). Tanggal menurut zona waktu perangkat. */
+  /** { tanggal: menit terpakai }: gabungan interval, yang bertabrakan tidak dihitung dua kali, dipotong tengah malam. */
+  loads(blocks, waiting = []) {
+    const skip = new Set(waiting), out = {}, p = (n) => String(n).padStart(2, "0"); let end = 0;
+    for (const b of blocks.filter((b) => !b.task_id || !skip.has(b.task_id)).sort((a, c) => a.start_ts - c.start_ts)) {
+      for (let s = Math.max(b.start_ts, end); s < b.end_ts;) {
+        const d = new Date(s * 1000), e = Math.min(b.end_ts, new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1) / 1000), k = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+        out[k] = (out[k] || 0) + (e - s) / 60; s = e;
+      }
+      end = Math.max(end, b.end_ts);
+    }
+    for (const k of Object.keys(out)) out[k] = Math.round(out[k]);
+    return out;
+  },
+  load: (blocks, date, waiting) => Plan.loads(blocks, waiting)[date] || 0,
+  /** Batas menit di tanggal itu; 0 = tanpa batas. */
+  cap: (date, o) => ([0, 6].includes(Plan.dow(date)) ? o.cap_weekend : o.cap_weekday) || 0,
+
+  /** need menit antara from..to (inklusif). sessions = usulan, capacity_min = semua slot yang ada, short_min = kekurangannya.
+      load: { tanggal: menit }; hari yang sudah terisi dilewati kalau sesi baru membuatnya lewat batas. */
+  suggest(need, from, to, opts, busy, load = {}) {
     const o = { ...Plan.DEFAULTS, ...opts }, sessions = []; let left = need, cap = 0;
     for (let d = from; d <= to; d = Plan.addDays(d, 1)) {
       if (!o.days.includes(Plan.dow(d))) continue;
       const s = Plan._slot(d, o.len, o, busy);
-      if (s === null) continue;
+      const c = Plan.cap(d, o), used = load[d] || 0;
+      if (s === null || (c && used > 0 && used + o.len > c)) continue;
       cap += o.len;
       if (left > 0) { const len = Math.max(30, Math.min(o.len, left)); sessions.push({ date: d, start: s, len }); left -= len; }
     }
     return { sessions, fits: left <= 0, capacity_min: cap, short_min: Math.max(0, left) };
   },
   /** Jalan keluar kalau tidak muat. earliest = tanggal paling awal boleh mulai (null = tidak ditawarkan). */
-  options(need, from, to, opts, busy, earliest) {
+  options(need, from, to, opts, busy, earliest, load) {
     const o = { ...Plan.DEFAULTS, ...opts }, out = [];
     if (earliest && earliest < from) {
-      const r = Plan.suggest(need, earliest, to, o, busy);
+      const r = Plan.suggest(need, earliest, to, o, busy, load);
       if (r.fits) out.push({ kind: "earlier", from: r.sessions[0].date, sessions: r.sessions });
     }
     for (const len of [60, 120, 180, 240]) if (len > o.len) {
-      const r = Plan.suggest(need, from, to, { ...o, len }, busy);
+      const r = Plan.suggest(need, from, to, { ...o, len }, busy, load);
       if (r.fits) { out.push({ kind: "longer", len, sessions: r.sessions }); break; }
     }
-    const far = Plan.suggest(need, from, Plan.addDays(to, 180), o, busy);
+    const far = Plan.suggest(need, from, Plan.addDays(to, 180), o, busy, load);
     if (far.fits) out.push({ kind: "later", target: far.sessions[far.sessions.length - 1].date, sessions: far.sessions });
     return out;
   },
@@ -98,6 +119,17 @@ const Plan = {
     }
     for (const t of wait) if ((t.chase_count || 0) >= Plan.CHASE_LIMIT) reasons.push({ code: "no_reply", task_id: t.id, count: t.chase_count });
     return { state: stuck ? "macet" : reasons.length ? "cek" : allWait ? "tunggu" : "aman", reasons };
+  },
+
+  /* ---- angka mingguan ----
+     Senin 00.00 sampai Senin berikutnya. loops: [{ id, minutes }] terbanyak dulu; id null = Umum, selalu terakhir. */
+  week(tasks, focus, projects, monday) {
+    const [y, m, d] = monday.split("-").map(Number), at = (n) => new Date(y, m - 1, d + n).getTime(), known = new Set(projects.map((p) => p.id)), loopOf = new Map(tasks.map((t) => [t.id, t.project_id]));
+    const done = (a, b) => tasks.filter((t) => t.status === "done" && t.done_at >= a && t.done_at < b).length, foc = (a, b) => focus.filter((f) => f.end_ts * 1000 >= a && f.end_ts * 1000 < b), sum = (l) => l.reduce((n, f) => n + f.minutes, 0);
+    const now = foc(at(0), at(7)), by = new Map();
+    for (const f of now) { const l = loopOf.get(f.task_id), k = known.has(l) ? l : null; by.set(k, (by.get(k) || 0) + f.minutes); }
+    return { done: done(at(0), at(7)), done_prev: done(at(-7), at(0)), focus_min: sum(now), focus_prev: sum(foc(at(-7), at(0))),
+      loops: [...by].map(([id, minutes]) => ({ id, minutes })).sort((a, b) => (a.id === null) - (b.id === null) || b.minutes - a.minutes) };
   },
 };
 if (typeof module !== "undefined") module.exports = Plan;

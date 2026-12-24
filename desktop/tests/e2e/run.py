@@ -7,7 +7,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 HERE = Path(__file__).resolve().parent; ROOT = HERE.parents[2]; OUT = HERE / "out"; OLD = "3fa71c1"
-API, WEB, API_OLD = 8133, 1433, 8143
+V09 = "c7616eb"; API, WEB, API_OLD = (int(os.environ.get(k, d)) for k, d in (("E2E_API", 8133), ("E2E_WEB", 1433), ("E2E_OLD", 8143)))
 B, U = f"http://localhost:{API}", f"http://localhost:{WEB}"
 USER, PW = "tegar", "rahasia-panjang-123"
 OUT.mkdir(exist_ok=True); TMP = Path(tempfile.mkdtemp(prefix="timeloo-e2e-")); PROCS = []; DIR = TMP  # DIR = folder data server bagian yang sedang jalan
@@ -294,7 +294,7 @@ def tagih(br, a, d):
 
 def tinjau(br, a, d):
     sun = TODAY + D.timedelta(days=(6 - TODAY.weekday()) % 7 or 7)
-    x = App(br, clock=D.datetime.combine(sun, D.time(18, 30), WIB)); p = x.p; x.nav("Today"); x.shots("today-tinjauan"); chk("kartu tinjauan Minggu 18.00", "Tinjauan minggu ini" in p.inner_text(".main")); p.locator(".btn", has_text=re.compile("^Mulai$")).click(); ids = x.S("UI.review.ids.length"); chk("hanya macet/perlu dicek", ids == 2, ids)
+    x = App(br, clock=D.datetime.combine(sun, D.time(18, 30), WIB)); p = x.p; x.nav("Today"); x.shots("today-tinjauan"); chk("kartu tinjauan Minggu 18.00", "Tinjauan minggu ini" in p.inner_text(".main")); p.locator(".btn", has_text=re.compile("^Mulai$")).click(); ids = x.S("UI.review.ids.length"); chk("hanya macet/perlu dicek", ids == 2, ids); p.locator(".rv-foot .btn", has_text="Lanjut").click()
     for i in range(ids):
         t = p.inner_text(".review")
         if "Proposal tesis" in t: x.shots("tinjau"); chk("macet dijelaskan", "tanpa langkah berikutnya" in t and "FS Kertosono–Boyolali sedang menunggu" in t, t); p.locator(".rv-foot .btn", has_text="Jeda dulu").click()
@@ -362,6 +362,108 @@ def lama_tetap(br, a, d):
     x.end("lama_tetap")
 
 
+REP = """(rid)=>{const o={};for(const t of Object.values(S.tasks))if(t.repeat_id===rid)o[t.id]=[t.title,t.notes||'',t.project_id,t.plan_id,t.due,t.estimate_min,t.priority,t.kind,t.status,t.repeat_date,!!t.repeat_own,
+  ...Object.values(S.blocks).filter(b=>b.task_id===t.id).sort((a,b)=>a.id<b.id?-1:1).map(b=>[b.id,b.start_ts,b.end_ts,!!b.ring,b.ring_lead_min].join())];const r=S.repeats[rid];return [o,r&&[r.title,r.freq,r.every,r.days||null,r.month_day,r.time,r.until,!!r.paused,r.skips||'',r.start_date,r.project_id,r.estimate_min]]}"""
+
+
+def srv_rep(a, rid):
+    """Bentuk yang sama dengan REP, langsung dari server."""
+    s = a("GET", "/v1/sync"); bl = [b for b in s["blocks"] if not b["deleted"]]; r = next((r for r in s["repeats"] if r["id"] == rid and not r["deleted"]), None)
+    return [{t["id"]: [t["title"], t["notes"] or "", t["project_id"], t["plan_id"], t["due"], t["estimate_min"], t["priority"], t["kind"], t["status"], t["repeat_date"], t["repeat_own"],
+                       *[f"{b['id']},{b['start_ts']},{b['end_ts']},{str(b['ring']).lower()},{b['ring_lead_min']}" for b in sorted(bl, key=lambda b: b["id"]) if b["task_id"] == t["id"]]] for t in s["tasks"] if t["repeat_id"] == rid and not t["deleted"]},
+            r and [r["title"], r["freq"], r["every"], r["days"] or None, r["month_day"], r["time"], r["until"], r["paused"], r["skips"] or "", r["start_date"], r["project_id"], r["estimate_min"]]]
+
+
+def berulang(br, a, d):
+    """Aturan dari panel, satu yang tampil di semua daftar, pertanyaan cakupan, daftar Berulang, alarm."""
+    x = App(br, stub=True); p = x.p; dow = (TODAY.weekday() + 1) % 7; nd = lambda n: (dow + n) % 7; H = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"]
+    same = lambda name, rid: (x.idle(), chk(name + ": lokal = server", p.evaluate(REP, rid) == srv_rep(a, rid), (p.evaluate(REP, rid), srv_rep(a, rid))))
+    x.loop("Kuliah"); p.locator(".lrow,.card", has_text="Rapikan laporan").first.click(); f = p.locator(".drawer button[aria-label='Ulangi']"); chk("baris Ulangi: Tidak", f.inner_text().strip() == "Tidak"); f.scroll_into_view_if_needed(); x.shots("ulangi-panel"); f.click()
+    x.shots("ulangi"); p.locator(".modal .pill", has_text=re.compile("^Tiap bulan$")).click(); x.shot("ulangi-bulan"); p.locator(".modal .pill", has_text=re.compile("^Tiap minggu$")).click(); p.click("text=Lainnya"); x.shots("ulangi-lainnya"); p.locator(".modal input[aria-label='Tiap berapa']").fill("20"); p.locator(".modal .btn.primary").click(); chk("angka salah ditolak", "1 sampai 12" in p.inner_text("#toast") and p.locator(".modal").count() == 1); p.locator(".modal input[aria-label='Tiap berapa']").fill("1")
+    p.locator(".modal .days7 .pill", has_text=H[nd(1)]).click(); p.locator(".modal .days7 .pill", has_text=H[nd(3)]).click(); p.locator(".modal .days7 .pill", has_text=H[dow]).click(); p.fill("input[aria-label='Jam pengulangan (hh:mm)']", "19.00"); lbl = "Tiap " + " dan ".join(H[k] for k in sorted((nd(1), nd(3)), key=lambda k: (k - 1) % 7)) + ", 19.00"; chk("teks aturan", lbl in p.inner_text(".modal .rep-form"), p.inner_text(".modal .rep-form"))
+    p.locator(".modal .btn.primary").click(); x.idle(); r = a.one("repeats", title="Rapikan laporan tubes PBS"); rid = r["id"]; same("buat dari panel", rid); t = a.rows("tasks")[d["k"]]; chk("task yang ada jadi pengulangan pertama", t["repeat_id"] == rid and t["repeat_date"] == day(1), t); chk("panel menampilkan aturan", f.inner_text().strip() == lbl, f.inner_text()); f.scroll_into_view_if_needed(); x.shots("ulangi-terpasang"); p.keyboard.press("Escape")
+    n = lambda: p.locator(".lrow,.card", has_text="Rapikan laporan").count(); chk("daftar: hanya satu, dengan ikon", n() == 1 and p.locator(".lrow .rep,.card .rep").count() == 1, n()); chk("semuanya di server", len(srv_rep(a, rid)[0]) == 4, len(srv_rep(a, rid)[0])); chk("hitungan & cari satu", x.S("tasks().filter(t=>t.title.startsWith('Rapikan laporan')).length") == 1 and x.S("searchRows().filter(t=>t.title.startsWith('Rapikan laporan')).length") == 1)
+    al = lambda: [c for c in x.S("__calls") if c[0] == "set_alarms"][-1][1]["alarms"]; chk("alarm ada", any(k["title"].startswith("Rapikan laporan") for k in al()), al())
+    # Loop -> Berulang (n)
+    p.locator(".lsec-h .tabs button", has_text="Papan").click(); x.shots("loop-berulang"); p.click("text=Berulang (1)"); x.shots("berulang-daftar"); p.locator(".modal .btn", has_text="Jeda").click(); x.idle(); same("jeda", rid); chk("jeda: yang akan datang hilang", len(srv_rep(a, rid)[0]) == 0 and "Dijeda" in p.inner_text(".modal")); p.locator(".modal .btn", has_text="Lanjut").click(); x.idle(); same("lanjut", rid); chk("lanjut: kembali", len(srv_rep(a, rid)[0]) == 4)
+    p.locator(".modal .btn", has_text="Ubah").click(); p.fill("#rep-name", "Laporan PBS"); x.shot("berulang-ubah"); p.locator(".modal .btn.primary").click(); x.idle(); same("ubah judul aturan", rid); chk("judul ikut semua", all(v[0] == "Laporan PBS" for v in srv_rep(a, rid)[0].values()))
+    # pertanyaan cakupan
+    p.locator(".card", has_text="Laporan PBS").click(); p.fill(".title-in", "Laporan khusus"); p.keyboard.press("Tab"); p.wait_for_timeout(150); x.shots("cakupan"); p.keyboard.press("Escape"); chk("Esc: batal, judul kembali", p.input_value(".title-in") == "Laporan PBS"); p.fill(".title-in", "Laporan khusus"); p.keyboard.press("Tab"); p.click("text=Yang ini saja"); x.idle(); same("yang ini saja", rid); v = [k[0] for k in srv_rep(a, rid)[0].values()]; chk("hanya satu berubah", v.count("Laporan khusus") == 1 and v.count("Laporan PBS") == 3, v)
+    p.locator(".drawer .seg3 button", has_text="Tinggi").click(); p.click("text=Ini dan berikutnya"); x.idle(); same("ini dan berikutnya", rid); v = srv_rep(a, rid); chk("semua berubah, juga yang pernah diubah sendiri", all(k[6] == 1 for k in v[0].values()) and [k[0] for k in v[0].values()].count("Laporan khusus") == 1, v)
+    x.undo(); x.idle(); same("urungkan ini dan berikutnya", rid); chk("urungkan: kepentingan kembali", all(k[6] == 2 for k in srv_rep(a, rid)[0].values()))
+    p.locator(".drawer .pill", has_text="Sedang jalan").click(); p.wait_for_timeout(100); chk("status tidak bertanya", p.locator(".modal").count() == 0); x.idle(); p.locator(".drawer .pill", has_text="Belum").click(); x.idle()
+    # hapus satu, hentikan, urungkan
+    p.click("text=Hapus task"); x.shots("hapus-berulang"); p.click("text=Yang ini saja"); x.idle(); same("hapus yang ini saja", rid); chk("dilewati, yang berikutnya tampil", len(srv_rep(a, rid)[0]) == 3 and n() + p.locator(".card", has_text="Laporan PBS").count() == 1); x.undo(); x.idle(); same("urungkan hapus satu", rid); chk("tidak jadi dilewati", len(srv_rep(a, rid)[0]) == 4 and srv_rep(a, rid)[1][8] == "")
+    p.locator(".card", has_text="Laporan khusus").click(); p.click("text=Hapus task"); p.click("text=Hentikan pengulangan"); x.idle(); chk("hentikan: aturan & yang terbuka hilang", srv_rep(a, rid) == [{}, None] and p.locator(".head-s", has_text="Berulang").count() == 0); x.undo(); x.idle(); same("urungkan hentikan", rid); chk("pulih utuh", len(srv_rep(a, rid)[0]) == 4)
+    # dari Calendar, lalu ubah jam dengan menyeret
+    x.nav("Calendar"); p.locator("button[aria-label='Minggu berikutnya']").click(); p.evaluate("document.getElementById('cal-scroll').scrollTop=300"); p.locator(".day").nth(1).dblclick(position={"x": 30, "y": 444}); p.fill("#qs-title", "Rapat tim"); x.shots("kalender-baru"); p.locator(".modal .pill", has_text=re.compile("^Tiap minggu$")).click(); x.shots("kalender-baru-ulang"); p.locator(".modal .btn.primary").click(); x.idle(); r2 = a.one("repeats", title="Rapat tim")["id"]; same("buat dari Calendar", r2); mon = TODAY + D.timedelta(days=7 - TODAY.weekday()); w = srv_rep(a, r2); chk("mulai di hari yang dipilih", w[1][9] == (mon + D.timedelta(days=1)).isoformat() and w[1][5] == "10:00", w); x.shots("kalender-berulang")
+    b = p.locator(".blk", has_text="Rapat tim"); b.drag_to(p.locator(".day").nth(1), target_position={"x": 30, "y": 530}); p.wait_for_timeout(200); chk("seret di hari yang sama: ditanya", "Ubah yang mana?" in p.inner_text(".modal")); p.click("text=Ini dan berikutnya"); x.idle(); same("ubah jam", r2); chk("jam aturan ikut", srv_rep(a, r2)[1][5] == "12:00", srv_rep(a, r2)[1])
+    b = p.locator(".blk", has_text="Rapat tim"); b.drag_to(p.locator(".day").nth(3), target_position={"x": 30, "y": 530}); x.idle(); chk("seret ke hari lain: hanya yang ini, tidak bertanya", p.locator(".modal").count() == 0 and srv_rep(a, r2)[1][5] == "12:00"); same("pindah hari", r2)
+    # yang terlewat tidak ditanyakan; Today & Toki memakai aturan tampil yang sama
+    h1 = a("POST", "/v1/repeats", {"title": "Minum vitamin", "freq": "day", "start_date": day(0), "time": "23:55", "estimate_min": 5}); x.beat(); x.nav("Today"); chk("harian tampil sekali di Today", p.locator(".tl-row", has_text="Minum vitamin").count() == 1); p.locator(".tl-row", has_text="Minum vitamin").locator(".btn", has_text="Selesai").click(); x.idle(); chk("besok belum perlu perhatian", "Minum vitamin" not in (p.inner_text(".attn") if p.locator(".attn").count() else "")); chk("selesai: berikutnya jadi yang tampil", x.S("tasks().filter(t=>t.title==='Minum vitamin'&&t.status!=='done').map(t=>t.repeat_date)") == [day(1)])
+    a("DELETE", "/v1/repeats/" + h1["repeat"]["id"]); x.end("berulang")
+
+
+def berulang_offline(br, a, d):
+    """Buat, ubah, hapus, urungkan saat offline: setelah tersambung identik dengan server, tidak dobel."""
+    x = App(br, stub=True); p = x.p; L = d["L"]["Kuliah"]; al = lambda: [c for c in x.S("__calls") if c[0] == "set_alarms"][-1][1]["alarms"]
+    mk = lambda rid, **k: p.evaluate("(b)=>{write(W('POST','/v1/repeats',b,b.title))}", {"id": rid, "title": rid, "notes": "", "project_id": L, "priority": 2, "kind": "reminder", "freq": "day", "every": 1, "days": [], "time": "23:50", "start_date": day(0), "estimate_min": 5, **k})
+    ids = lambda rid: sorted(srv_rep(a, rid)[0]); lo = lambda rid: p.evaluate(REP, rid); x.offline(True)
+    mk("ra"); chk("offline: 14 pengulangan & alarmnya ada", len(lo("ra")[0]) == 14 and sum(k["title"] == "ra" for k in al()) >= 2, len(lo("ra")[0])); mk("rb", freq="week", days=[(TODAY.weekday() + 1) % 7], time=None); mk("rc", freq="month", month_day=31, time="08:00"); mk("rd"); mk("re")
+    k = "rt-ra-" + day(2).replace("-", ""); p.evaluate("([k,b,k0])=>{write(patchTask(S.tasks[k],{title:'ra khusus'}));write(W('PATCH','/v1/repeats/ra',{time:'22:30',estimate_min:30},'ra'));write(patchTask(S.tasks[k0],{status:'done'}));write(W('PATCH','/v1/repeats/rb',{every:2},'rb'));write(W('DELETE','/v1/tasks/'+b,undefined,'x'))}", [k, "rt-ra-" + day(4).replace("-", ""), "rt-ra-" + day(0).replace("-", "")])
+    p.evaluate("()=>{write(W('DELETE','/v1/repeats/rd',undefined,'rd'));undoToast('x',write(W('DELETE','/v1/repeats/re',undefined,'re')))}"); x.undo(); snap = {r: lo(r) for r in ("ra", "rb", "rc", "rd", "re")}; chk("offline: aturan terhapus & diurungkan", snap["rd"] == [{}, None] and len(snap["re"][0]) == 14); x.loop("Kuliah"); x.shots("berulang-offline"); chk("offline: tampil satu per aturan", p.locator(".lrow,.card", has_text="re").filter(has=p.locator(".rep")).count() >= 1 and x.S("tasks().filter(t=>t.repeat_id&&t.status!=='done').length") == 4, x.S("tasks().filter(t=>t.repeat_id&&t.status!=='done').map(t=>t.title)"))
+    p.reload(); p.wait_for_timeout(400); chk("muat ulang offline: tetap sama", {r: lo(r) for r in snap} == snap); x.offline(False); x.beat(); x.idle()
+    for r in snap: chk(f"{r}: buatan lokal = server", snap[r] == srv_rep(a, r) and lo(r) == srv_rep(a, r), (snap[r], srv_rep(a, r)))
+    chk("antrean kosong, tidak dobel", x.S("S.q.length") == 0 and x.S("Object.keys(S.base).length") == 0 and len([t for t in a.rows("tasks").values() if t["repeat_id"] == "ra"]) == 13, len(ids("ra")))
+    # buat lalu urungkan: sebelum dan sesudah terkirim
+    x.offline(True); mk("rf"); p.evaluate("undoToast('x',write(W('PATCH','/v1/repeats/rf',{title:'z'},'z')))"); x.undo(); chk("urungkan ubah offline", x.S("S.repeats.rf.title") == "rf"); x.offline(False); x.beat(); chk("rf sampai", len(ids("rf")) == 14); p.evaluate("()=>{undoToast('x',write(W('POST','/v1/repeats',{id:'rg',title:'rg',freq:'day',start_date:today()},'rg')))}"); x.idle(); chk("rg sampai", len(ids("rg")) == 14); x.undo(); x.idle(); chk("urungkan buat setelah terkirim", srv_rep(a, "rg") == [{}, None] and lo("rg") == [{}, None])
+    # dua hari offline: yang lama tidak menumpuk, ditandai selesai tetap tercatat
+    y = App(br, stub=True, clock=NOW); y.offline(True); y.p.evaluate("(b)=>{write(W('POST','/v1/repeats',b,b.title))}", {"id": "rh", "title": "rh", "freq": "day", "start_date": day(0), "time": "12:00", "days": []}); y.p.clock.pause_at(D.datetime.combine(TODAY + D.timedelta(days=2), D.time(13, 30), WIB)); y.p.evaluate("render(true)")
+    chk("dua hari kemudian: hanya hari ini yang tampil & ditanya", y.S("tasks().filter(t=>t.repeat_id==='rh').map(t=>t.repeat_date)") == [day(2)] and y.S("staleList().filter(z=>z.task.repeat_id==='rh').length") == 1, y.S("staleList().map(z=>z.task.id)")); y.end("berulang lewat hari")
+    x.end("berulang_offline")
+
+
+def kapasitas(br, a, d):
+    """Batas jam per hari: Settings, kepala hari, peringatan + Pindah ke, dan usulan yang melewati hari penuh."""
+    K = d["L"]["Kuliah"]; T = lambda t, **k: a("POST", "/v1/tasks", {"title": t, "project_id": K, **k})["id"]; B_ = lambda t, n, h1, h2: a("POST", "/v1/blocks", {"task_id": t, "start": at(n, h1), "end": at(n, h2)})["id"]
+    mon = 7 - TODAY.weekday(); penuh = T("Survei lapangan"); B_(penuh, mon + 1, 8, 13); t = T("Olah data", estimate_min=120); g = T("Rapat besar"); b1 = B_(g, -1, 9, 11)
+    x = App(br, stub=True); p = x.p; day_txt = p.evaluate("(s)=>fmtDate(s)", day(mon + 1)); nxt = p.evaluate("(s)=>fmtDate(s)", day(mon + 2)); warn = f"{day_txt} sudah 5 jam. Dengan ini jadi 7 dari 6 jam."
+    x.nav("Calendar"); p.locator("button[aria-label='Minggu berikutnya']").click(); hd = lambda i: p.locator(".days > div:not(.gut)").nth(i).inner_text(); chk("kepala hari", "5 / 6 jam" in hd(1) and p.locator(".days .over").count() == 0, hd(1))
+    p.evaluate("document.getElementById('cal-scroll').scrollTop=400"); p.locator(".pool .card", has_text="Olah data").drag_to(p.locator(".day").nth(1), target_position={"x": 30, "y": 660}); x.idle(200); chk("seret ke hari penuh: tetap disimpan, diperingatkan", warn in p.inner_text("#undo") and "7 / 6 jam" in hd(1) and p.locator(".days .over").count() == 1, p.inner_text("#undo")); x.shots("kapasitas-kalender")
+    p.locator("#undo button", has_text=f"Pindah ke {nxt}").click(); x.idle(); nb = [b for b in a.rows("blocks").values() if b["task_id"] == t]; chk("pindah: hari berikutnya, jam sama", len(nb) == 1 and nb[0]["start"][:16] == day(mon + 2) + "T15:00", nb); chk("kembali longgar", "5 / 6 jam" in hd(1) and p.locator(".days .over").count() == 0); a("DELETE", "/v1/blocks/" + nb[0]["id"]); x.beat()
+    p.locator(".day").nth(1).dblclick(position={"x": 30, "y": 14 * 44 + 4}); chk("dari sel: 1 jam masih muat", p.locator(".modal .cap-box").inner_text() == ""); p.keyboard.press("Escape")
+    p.evaluate("(id)=>{UI.open=id;UI.sched={id,date:'%s',time:'15:00'};render(true)}" % day(mon + 1), t); c = p.locator(".drawer .cap-box"); c.scroll_into_view_if_needed(); chk("panel task", warn in c.inner_text(), c.inner_text()); x.shots("kapasitas-panel"); c.locator(".btn").click(); chk("panel: tanggal pindah, peringatan hilang", c.inner_text() == "" and x.S("UI.sched.date") == day(mon + 2)); p.keyboard.press("Escape")
+    x.nav("Today"); p.evaluate("(id)=>whenModal(S.tasks[id])", t); chk("usulan slot melewati hari penuh", day_txt.rsplit(" ", 1)[0] not in p.inner_text(".modal .pills"), p.inner_text(".modal .pills")); p.locator(".modal .pill", has_text="Pilih waktu").click(); p.locator(".modal .pick-btn").click(); D1 = TODAY + D.timedelta(days=mon + 1)
+    if D1.month != p.evaluate("Number(Plan.addDays(today(),1).slice(5,7))"): p.locator(".cal-h .x").nth(1).click()
+    p.locator(".pop .day-c", has_text=re.compile(f"^{D1.day}$")).click(); p.locator(".modal input[aria-label='Jam mulai (hh:mm)']").fill("15:00"); chk("Kapan dikerjakan: diperingatkan", warn in p.inner_text(".modal"), p.inner_text(".modal")); x.shots("kapasitas-kapan"); p.locator(".modal .cap-box .btn").click(); p.locator(".modal .btn.primary").click(); x.idle(); nb = [b for b in a.rows("blocks").values() if b["task_id"] == t]; chk("terjadwal di hari pindahan", len(nb) == 1 and nb[0]["start"][:16] == day(mon + 2) + "T15:00", nb)
+    p.evaluate("([t,b])=>moveModal(S.tasks[t],S.blocks[b])", [g, b1]); p.locator(".modal .pick-btn").click()
+    if D1.month != p.evaluate("new Date(Date.now()+864e5).getMonth()+1"): p.locator(".cal-h .x").nth(1).click()
+    p.locator(".pop .day-c", has_text=re.compile(f"^{D1.day}$")).click(); p.locator(".modal input[aria-label='Jam mulai (hh:mm)']").fill("16:00"); chk("Geser: diperingatkan", warn in p.inner_text(".modal"), p.inner_text(".modal")); x.shots("kapasitas-geser"); p.locator(".modal .btn.primary").click(); x.idle(); chk("tidak pernah melarang", a.rows("blocks")[b1]["start"][:10] == day(mon + 1))
+    x.nav("Settings"); g_ = p.locator(".sgroup", has_text="Kapasitas harian"); g_.scroll_into_view_if_needed(); x.shots("kapasitas-settings"); i = p.locator("input[aria-label='Kapasitas hari kerja']"); chk("bawaan 6 jam", i.input_value() == "6"); i.fill("7,5"); p.keyboard.press("Tab"); p.locator("input[aria-label='Kapasitas akhir pekan']").fill("0"); p.keyboard.press("Tab"); x.idle(); pr = a.rows("prefs"); chk("tersimpan di server", pr["cap.weekday"]["value"] == "450" and pr["cap.weekend"]["value"] == "0", pr); chk("0 = tanpa batas", x.S("Plan.cap('2026-12-27',cicilOpts())") == 0)
+    x.nav("Calendar"); chk("kepala hari ikut", "/ 7,5 jam" in hd(1), hd(1)); x.end("kapasitas")
+
+
+def angka(br, a, d):
+    """Tinjauan mingguan: angka dulu, juga kalau tidak ada project yang butuh keputusan."""
+    sun = TODAY + D.timedelta(days=(6 - TODAY.weekday()) % 7 or 7); mon = sun - D.timedelta(days=6)
+    for i, (t, m) in enumerate(((d["t1"], 95), (d["k"], 50), (None, 25))): e = int(NOW.timestamp()) - i * 9000; a("POST", "/v1/focus", {"id": f"w{i}", "task_id": t, "start_ts": e - m * 60, "end_ts": e, "minutes": m})
+    if mon > TODAY: return print("   (dilewati: hari Minggu)")
+    a("POST", "/v1/focus", {"id": "wp", "task_id": d["k"], "start_ts": int(NOW.timestamp()) - 8 * 86400, "end_ts": int(NOW.timestamp()) - 7 * 86400, "minutes": 30})
+    x = App(br, clock=D.datetime.combine(sun, D.time(18, 30), WIB)); p = x.p; x.nav("Today"); p.locator(".btn", has_text=re.compile("^Mulai$")).click(); t = p.inner_text(".review"); x.shots("angka-minggu"); chk("angka mingguan", all(s in t for s in ("Task selesai", "Fokus tercatat", "2,8 jam", "minggu lalu 0", "minggu lalu 30 mnt", "Lab", "1,6 jam", "Umum")) and t.index("Lab") < t.index("Kuliah") < t.index("Umum"), t)
+    p.locator(".rv-foot .btn", has_text="Lanjut").click(); chk("lalu project", p.locator(".review h1").inner_text() in ("Lab TPS", "Proposal tesis")); p.evaluate("(l)=>{for(const p of allPlans())write(W('PATCH','/v1/plans/'+p.id,{done:true},'x'))}", 0); x.idle(); x.nav("Today"); t = p.inner_text(".main"); x.shots("angka-tanpa-project"); chk("kartu tetap ada tanpa project", "Tinjauan minggu ini" in t and "1 task selesai, 2,8 jam fokus" in t, t)
+    p.locator(".next .btn", has_text="Lihat").click(); p.locator(".rv-foot .btn", has_text="Selesai").click(); chk("selesai: kartu hilang", "Tinjauan minggu ini" not in p.inner_text(".main")); x.end("angka")
+
+
+def server_09(br, a, d):
+    """PC 0.13 di server 0.9: hanya berulang dan pengaturan kapasitas yang menunggu; setelah diperbarui aturannya muncul."""
+    old = TMP / "s09"; old.mkdir(); subprocess.run(f"git -C {ROOT} archive {V09} server | tar x -C {old}", shell=True, check=True)
+    pr, env = server(old / "server", API_OLD, "s09.db"); o = Api(f"http://localhost:{API_OLD}").login(); L = o("POST", "/v1/projects", {"name": "Kuliah"})["id"]; t = o("POST", "/v1/tasks", {"title": "Task biasa", "project_id": L})["id"]; o("POST", "/v1/plans", {"loop_id": L, "name": "Tubes"}); x = App(br, API_OLD); p = x.p; msg = "Server perlu di-update supaya task bisa diulang."
+    x.loop("Kuliah"); p.locator(".lrow,.card", has_text="Task biasa").click(); p.locator(".drawer button[aria-label='Ulangi']").click(); chk("panel: diberi tahu", msg in p.inner_text("#toast") and p.locator(".modal").count() == 0, p.inner_text("#toast")); p.fill(".title-in", "Task diubah"); p.keyboard.press("Tab"); x.idle(); chk("ubah task tetap jalan", o.rows("tasks")[t]["title"] == "Task diubah"); p.locator(".drawer .btn", has_text="Jadwalkan").click(); x.idle(); chk("jadwal tetap jalan", len(o.rows("blocks")) == 1); p.keyboard.press("Escape")
+    x.nav("Calendar"); p.locator("button[aria-label='Minggu berikutnya']").click(); p.locator(".day").nth(1).dblclick(position={"x": 30, "y": 444}); p.locator(".modal .pill", has_text=re.compile("^Tiap minggu$")).click(); chk("kalender: diberi tahu", msg in p.inner_text("#toast")); p.fill("#qs-title", "Sekali saja"); p.locator(".modal .btn.primary").click(); x.idle(); chk("task tanpa ulangan tetap dibuat", o.one("tasks", title="Sekali saja") is not None)
+    x.nav("Settings"); i = p.locator("input[aria-label='Kapasitas hari kerja']"); i.fill("4"); p.keyboard.press("Tab"); p.wait_for_timeout(200); chk("kapasitas: diberi tahu", "Server perlu di-update" in p.inner_text("#toast") and x.S("S.q.length") == 0, p.inner_text("#toast")); x.nav("Projects"); chk("Project tetap jalan", "Tubes" in p.inner_text(".main") and p.locator(".net").count() == 0)
+    pr.kill(); pr.wait(); start_server(ROOT / "server", API_OLD, env); n = Api(o.base).login(); n("POST", "/v1/repeats", {"title": "Dari HP", "freq": "day", "start_date": day(0), "project_id": L}); p.wait_for_timeout(300); x.beat(); x.idle(); chk("setelah diperbarui: aturan dari HP terbaca", x.S("S.rep") is True and x.S("Object.values(S.repeats).length") == 1 and x.S("tasks().filter(t=>t.title==='Dari HP').length") == 1); x.end("server_09")
+
+
 def server_lama(br, a, d):
     """PC 0.11 di server 0.8, lalu server diperbarui: tidak ada data yang hilang."""
     old = TMP / "old"; old.mkdir(); subprocess.run(f"git -C {ROOT} archive {OLD} server | tar x -C {old}", shell=True, check=True)
@@ -380,7 +482,7 @@ def server_lama(br, a, d):
 
 def main():
     global DIR
-    want = sys.argv[1:]; all_ = [layar, milestone_selesai, buat, konflik, offline, pulih, ketahanan, tagih, tinjau, cadangan, hari_ini, lama_tetap, server_lama]
+    want = sys.argv[1:]; all_ = [layar, milestone_selesai, buat, konflik, offline, pulih, ketahanan, tagih, tinjau, cadangan, hari_ini, berulang, berulang_offline, kapasitas, angka, lama_tetap, server_09, server_lama]
     try:
         PROCS.append(subprocess.Popen([sys.executable, "-m", "http.server", str(WEB), "-d", str(ROOT / "desktop/ui")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)); time.sleep(.8)
         with sync_playwright() as pw:

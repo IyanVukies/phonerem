@@ -22,6 +22,12 @@ function undoToast(msg, hnd) {
   clearTimeout(undoTimer); undoTimer = setTimeout(hideUndo, 10_000);
 }
 
+/** Pita bawah yang sama untuk satu aksi lain, mis. pindah hari. */
+function actToast(msg, label, fn) {
+  const el = document.getElementById("undo"); el.replaceChildren(h("span", {}, msg), h("button", { onclick: () => { hideUndo(); fn(); } }, label)); el.classList.add("show");
+  clearTimeout(undoTimer); undoTimer = setTimeout(hideUndo, 10_000);
+}
+
 /* ------------------------------------------------------------------ Tempat sampah */
 function ago(ms) {
   const m = Math.floor((Date.now() - ms) / 60e3);
@@ -33,12 +39,13 @@ async function loadTrash() {
   try { await Queue.flush(); const [items, conf] = await Promise.all([api("GET", "/v1/trash"), api("GET", "/v1/conflicts")]); UI.trash = { items, conf }; } catch (e) { UI.trash = { err: needNew(e) }; }
   render();
 }
-const TRASH_ICON = { project: "goals", plan: "projects", milestone: "goals", task: "check", block: "calendar", note: "doc", subtask: "check" };
-const FIELD = { title: "judul", name: "nama", notes: "catatan", due: "deadline", status: "status", start: "jam mulai", end: "jam selesai", target: "target", body: "isi", reason: "alasan", estimate_min: "durasi", priority: "kepentingan", complexity: "complexity", kind: "jenis", project_id: "Loop", plan_id: "project", milestone_id: "milestone", chase: "hari tagih", done: "selesai", done_at: "selesai", ring: "dering", ring_lead_min: "waktu dering", color: "warna", archived: "arsip", paused_until: "jeda", url: "alamat" };
+const TRASH_ICON = { project: "goals", plan: "projects", milestone: "goals", task: "check", block: "calendar", note: "doc", subtask: "check", repeat: "repeat" };
+const FIELD = { title: "judul", name: "nama", notes: "catatan", due: "deadline", status: "status", start: "jam mulai", end: "jam selesai", target: "target", body: "isi", reason: "alasan", estimate_min: "durasi", priority: "kepentingan", complexity: "complexity", kind: "jenis", project_id: "Loop", plan_id: "project", milestone_id: "milestone", chase: "hari tagih", done: "selesai", done_at: "selesai", ring: "dering", ring_lead_min: "waktu dering", color: "warna", archived: "arsip", paused_until: "jeda", url: "alamat", freq: "ulangi", every: "tiap berapa", days: "hari", month_day: "tanggal", time: "jam", until: "sampai", start_date: "mulai", paused: "jeda" };
 /** Nilai kolom untuk dibaca orang, bukan kode. */
 function showVal(k, v) {
   if (v == null || v === "") return "kosong";
   if (typeof v === "boolean") return v ? "ya" : "tidak";
+  if (k === "freq") return { day: "tiap hari", week: "tiap minggu", month: "tiap bulan" }[v] || v; if (k === "days") return joinDan(Repeat.days({ days: v }).map((d) => HARI[d]));
   if (k === "status") return (STATUS.find((s) => s[0] === v) || [0, v])[1];
   if (k === "priority") return IMPORTANCE[v] || v; if (k === "complexity") return COMPLEXITY[v] || v; if (k === "kind") return { work: "Kerja", reminder: "Pengingat", decision: "Keputusan", note: "Catatan", link: "Link" }[v] || v;
   const tb = { project_id: "projects", plan_id: "plans", milestone_id: "milestones" }[k]; if (tb) return (S[tb][v] || {}).name || (S[tb][v] || {}).title || "yang sudah dihapus";

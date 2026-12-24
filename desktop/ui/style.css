@@ -504,3 +504,13 @@ textarea.input.note-in { height: 44px; min-height: 44px; padding: 11px 14px; res
 .find-h { font-size: 12px; font-weight: 600; color: var(--muted); padding: 10px 12px 4px; } .find-no { padding: 14px 12px; }
 .find-row { display: flex; align-items: baseline; gap: 14px; width: 100%; padding: 9px 12px; border: 0; border-radius: 10px; background: transparent; text-align: left; } .find-row > .muted { flex: 0 1 auto; max-width: 45%; font-size: 13px; } .find-row > .grow { min-width: 0; }
 .find-row.on, .find-row:hover { background: var(--accent-soft); } .find-row.done .grow { color: var(--muted); }
+
+/* Task berulang, kapasitas harian, angka mingguan (0.13) */
+.rep { display: inline-flex; margin-left: 6px; color: var(--muted); vertical-align: -1px; } .blk .rep { color: inherit; opacity: .75; margin-left: 4px; vertical-align: -2px; } .blk .rep svg { width: 11px; height: 11px; }
+.rep-form { display: flex; flex-direction: column; gap: 12px; } .rep-form .row > .input { width: 72px; } .days7 { gap: 5px; flex-wrap: nowrap; } .days7 .pill { flex: 1; min-width: 0; padding: 0; min-height: 34px; font-size: 13px; }
+.rep-row { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); margin-top: -1px; } .rep-row b { font-weight: 600; overflow-wrap: anywhere; } .rep-row .grow { margin-right: 6px; }
+.cap-box { background: #F3E6C4; color: #6B4E0C; border-radius: 12px; padding: 10px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; font-size: 13px; line-height: 1.45; } .cap-box:empty { display: none; } .cap-box .grow { flex: 1 1 180px; } .cap-box .btn { height: 34px; color: var(--ink); }
+.days small { display: block; font-size: 11px; line-height: 1.5; white-space: nowrap; color: var(--muted); } .days small.over { color: var(--bad); font-weight: 600; }
+.wk-ns { display: flex; gap: 12px; } .wk-n { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; display: flex; flex-direction: column; gap: 2px; } .wk-n b { font-family: var(--serif); font-weight: 600; font-size: 30px; line-height: 1.2; }
+.wk-ls { display: flex; flex-direction: column; gap: 10px; } .wk-l { display: grid; grid-template-columns: 110px minmax(0, 1fr) 72px; align-items: center; gap: 14px; } .wk-l > .muted { text-align: right; white-space: nowrap; } .wk-bar { height: 10px; border-radius: 99px; background: var(--soft); overflow: hidden; } .wk-bar i { display: block; height: 100%; border-radius: 99px; }
+.rv-more { align-self: center; }

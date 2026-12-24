@@ -7,9 +7,11 @@ const Stale = {
   isWork: (t) => !!t && t.kind === "work",
   /** Menunggu orang lain: keluar dari daftar kerja, tidak berdering, tidak dihitung telat. */
   isWaiting: (t) => !!t && !!t.chase && t.status !== "done",
+  /** Task yang tampil: pengulangan yang sudah diganti yang lebih baru tidak ditanyakan lagi. */
+  shown(tasks, nowMs) { const R = typeof require === "function" ? require("./repeat.js") : Repeat; return Object.fromEntries(R.visible(Object.values(tasks || {}), R.today(nowMs)).map((t) => [t.id, t])); },
   /** [{ task, block }] dari yang paling baru lewat. */
   list(tasks, blocks, nowMs) {
-    const last = new Map(), now = nowMs / 1000;
+    tasks = Stale.shown(tasks, nowMs); const last = new Map(), now = nowMs / 1000;
     for (const b of Object.values(blocks || {})) {
       if (!b.task_id) continue;
       const c = last.get(b.task_id);
@@ -31,7 +33,7 @@ const Stale = {
   /** Task Menunggu yang hari tagihnya sudah tiba, dari yang paling lama ("Nanti" dilewati 3 jam). */
   chases(S, nowMs) {
     const m = Stale._later(), d = new Date(nowMs), p = (n) => String(n).padStart(2, "0"), today = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-    return Object.values(S.tasks || {}).filter((t) => Stale.isWaiting(t) && t.chase <= today && !(m["chase:" + t.id] > nowMs) && !((S.projects || {})[t.project_id] || {}).archived)
+    return Object.values(Stale.shown(S.tasks, nowMs)).filter((t) => Stale.isWaiting(t) && t.chase <= today && !(m["chase:" + t.id] > nowMs) && !((S.projects || {})[t.project_id] || {}).archived)
       .sort((a, b) => (a.chase < b.chase ? -1 : 1));
   },
   chaseTitle(t) { const s = t.waiting_what || t.title; return `${s[0].toUpperCase()}${s.slice(1)} sudah ada?`; },

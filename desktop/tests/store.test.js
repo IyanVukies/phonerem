@@ -1,11 +1,42 @@
 // node desktop/tests/store.test.js — antrean tulis: optimistis, rebase, urungkan, server lama
-const assert = require("assert"), St = require("../ui/store.js");
+const assert = require("assert"), St = require("../ui/store.js"), Rp = require("../ui/repeat.js");
 const fresh = (x) => Object.assign({ token: "t", rev: 0, v9: true, q: [], base: {} }, Object.fromEntries(St.TABLES.map((t) => [t, {}])), x);
 const row = (id, o) => ({ id, rev: 1, deleted: false, created_at: 1, ...o });
 const T = 1.8e12, isoT = (s) => St.isoOf(s, "+07:00");
 const err = (status, message) => Object.assign(new Error(message || "x"), { status });
 const run = (S, send, cb = {}) => St.runner(() => S, { send, changed() {}, dropped() {}, offline() {}, idle() {}, ...cb });
 const tests = {
+  "berulang: dibuat 14 hari ke depan dengan id tetap; jeda, lanjut, ubah, hentikan"() {
+    const S = fresh(), D0 = Rp.today(T), dd = (n) => Rp.add(D0, n), key = (n) => dd(n).replace(/-/g, ""), n = () => Object.keys(S.tasks).length;
+    St.enqueue(S, [{ m: "POST", p: "/v1/repeats", b: { id: "r", title: "Lari", freq: "day", every: 1, days: [], time: "19:00", estimate_min: 30, start_date: D0 } }], T);
+    assert.equal(n(), 14); assert.equal(Object.keys(S.blocks).length, 14); const b = S.blocks["rb-r-" + key(13)]; assert.equal(b.task_id, "rt-r-" + key(13)); assert.equal(b.start, dd(13) + "T19:00:00+07:00"); assert.equal(b.end_ts - b.start_ts, 1800); assert.equal(b.ring_lead_min, 10);
+    St.enqueue(S, [{ m: "PATCH", p: "/v1/tasks/rt-r-" + key(2), b: { title: "Lari jauh" } }, { m: "PATCH", p: "/v1/tasks/rt-r-" + key(0), b: { status: "done" } }], T); assert.equal(S.tasks["rt-r-" + key(2)].repeat_own, true); assert.equal(S.tasks["rt-r-" + key(0)].repeat_own, false);
+    St.enqueue(S, [{ m: "PATCH", p: "/v1/repeats/r", b: { title: "Joging", every: 3, time: "06:00" } }], T);
+    assert.deepEqual(Object.keys(S.tasks).sort(), [0, 2, 3, 6, 9, 12].map((x) => "rt-r-" + key(x)).sort()); assert.equal(S.tasks["rt-r-" + key(3)].title, "Joging"); assert.equal(S.tasks["rt-r-" + key(2)].title, "Lari jauh"); assert(S.blocks["rb-r-" + key(3)].start.includes("T06:00")); assert(S.blocks["rb-r-" + key(2)].start.includes("T19:00"));
+    St.enqueue(S, [{ m: "PATCH", p: "/v1/repeats/r", b: { time: null } }], T); assert.equal(S.blocks["rb-r-" + key(3)], undefined); assert.equal(S.tasks["rt-r-" + key(3)].due, dd(3));
+    St.enqueue(S, [{ m: "PATCH", p: "/v1/repeats/r", b: { paused: true } }], T); assert.deepEqual(Object.keys(S.tasks), ["rt-r-" + key(0)]); St.enqueue(S, [{ m: "PATCH", p: "/v1/repeats/r", b: { paused: false } }], T); assert.equal(n(), 5);
+    St.enqueue(S, [{ m: "DELETE", p: "/v1/repeats/r" }], T); assert.deepEqual(Object.keys(S.tasks), ["rt-r-" + key(0)]); assert.deepEqual(S.repeats, {}); // yang selesai tetap jadi riwayat
+  },
+  async "berulang: hapus satu = dilewati, urungkan mengembalikan; urungkan buat setelah terkirim menghapus aturannya"() {
+    const S = fresh({ rep: true }), D0 = Rp.today(), id = "rt-r-" + D0.replace(/-/g, ""), mk = { m: "POST", p: "/v1/repeats", b: { id: "r", title: "X", freq: "day", start_date: D0, days: [] } }, h = St.enqueue(S, [mk]);
+    await run(S, async () => ({ repeat: { id: "r", rev: 7 }, tasks: [], blocks: [] })).flush(); assert.equal(S.repeats.r.rev, 7);
+    const d = St.enqueue(S, [{ m: "DELETE", p: "/v1/tasks/" + id }]); assert.equal(S.repeats.r.skips, D0); assert(!S.tasks[id]); await run(S, async () => null).flush(); St.undo(S, d); assert.equal(S.repeats.r.skips, ""); assert(S.tasks[id]);
+    const u = St.undo(S, h); assert.deepEqual(u.ops.map((o) => o.m + o.p), ["DELETE/v1/repeats/r"]); assert.deepEqual(S.tasks, {});
+  },
+  "berulang: task yang ada jadi pengulangan pertama, sesinya dipakai"() {
+    const D0 = Rp.today(T), s0 = Date.parse(Rp.add(D0, 1) + "T08:00:00+07:00") / 1000, S = fresh({ tasks: { a: row("a", { title: "A", status: "todo", due: "2027-02-01" }) }, blocks: { x: row("x", { task_id: "a", start_ts: s0, end_ts: s0 + 3600 }) } });
+    const h = St.enqueue(S, [{ m: "POST", p: "/v1/repeats", b: { id: "r", task_id: "a", title: "A", freq: "day", every: 2, time: "08:00", start_date: Rp.add(D0, 1) } }], T);
+    assert.equal(S.tasks.a.repeat_date, Rp.add(D0, 1)); assert.equal(S.tasks.a.due, null); assert.equal(Object.values(S.blocks).filter((b) => b.task_id === "a").length, 1); assert.equal(Object.keys(S.tasks).length, 7);
+    St.undo(S, h); assert.deepEqual(Object.keys(S.tasks), ["a"]); assert.equal(S.tasks.a.repeat_id, undefined); assert.equal(S.tasks.a.due, "2027-02-01");
+  },
+  "berulang: sync membawa baris server, tidak dobel"() {
+    const S = fresh(), D0 = Rp.today(), id = "rt-r-" + D0.replace(/-/g, ""); St.enqueue(S, [{ m: "POST", p: "/v1/repeats", b: { id: "r", title: "X", freq: "day", start_date: D0, until: D0 } }]); assert(S.tasks[id]);
+    St.merge(S, { rev: 5, repeats: [row("r", { freq: "day", start_date: D0, until: D0, skips: "" })], tasks: [row(id, { title: "Dari server", repeat_id: "r", repeat_date: D0, status: "todo" })] }, new Set()); assert.equal(S.tasks[id].title, "Dari server"); assert.equal(Object.keys(S.tasks).length, 1);
+  },
+  async "berulang di server 0.9: disimpan, yang lain tetap terkirim"() {
+    const S = fresh({ rep: false }), sent = []; St.enqueue(S, [{ m: "PUT", p: "/v1/prefs/cap.weekday", b: { value: 300 } }, { m: "POST", p: "/v1/tasks", b: { id: "a", title: "A" } }]);
+    await run(S, async (m, p) => { sent.push(p); return { id: "a", rev: 1 }; }).flush(); assert.deepEqual(sent, ["/v1/tasks"]); assert.equal(St.parked(S).size, 1);
+  },
   "efek server ditiru: panjang sesi <-> durasi, hapus berantai"() {
     const S = fresh({ tasks: { a: row("a", { estimate_min: 60 }) } });
     St.enqueue(S, [{ m: "POST", p: "/v1/blocks", b: { id: "b1", task_id: "a", start: isoT(T / 1000 + 3600), end: isoT(T / 1000 + 3600 + 5400) } }], T);

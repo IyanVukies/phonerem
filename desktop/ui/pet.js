@@ -36,7 +36,7 @@ function load() { try { return JSON.parse(localStorage.getItem("pengingat")) || 
 /** Kondisi Toki, berurutan dari yang paling penting. */
 function compute() {
   const S = load(), now = new Date(), nowMs = now.getTime(), today = isoDate(now);
-  const tasks = Object.values(S.tasks || {}), blocks = Object.values(S.blocks || {});
+  const tasks = Object.values(Stale.shown(S.tasks, nowMs)), blocks = Object.values(S.blocks || {});
   const title = (b) => (S.tasks || {})[b.task_id]?.title || b.title || "Sesi kerja";
   const doneTask = (b) => { const t = (S.tasks || {})[b.task_id]; return !!t && (t.status === "done" || Stale.isWaiting(t)); };
   const upcoming = blocks.filter((b) => b.end_ts * 1000 > nowMs && !doneTask(b)).sort((a, b) => a.start_ts - b.start_ts);

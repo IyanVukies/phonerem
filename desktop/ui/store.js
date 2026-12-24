@@ -6,10 +6,12 @@
    S.base  baris ASLI dari server untuk setiap baris yang disentuh antrean (null = belum ada di server).
            Tampilan = data server + antrean. Setiap ada data baru: kembalikan base, terapkan data, terapkan ulang antrean. */
 const Store = (() => {
-  const TABLES = ["projects", "tasks", "subtasks", "blocks", "focus", "hydration", "sleep", "prefs", "plans", "milestones", "notes"];
+  const Rp = typeof require === "function" ? require("./repeat.js") : Repeat;
+  const TABLES = ["projects", "tasks", "subtasks", "blocks", "focus", "hydration", "sleep", "prefs", "plans", "milestones", "notes", "repeats"];
   const WAIT = ["waiting_for", "waiting_what", "waiting_since", "chase"];
   const NO_WAIT = { waiting_for: null, waiting_what: null, waiting_since: null, chase: null, chase_count: 0 };
-  const AUTO = new Set(["updated_at", "created_at", "rev", "done_at", "start_ts", "end_ts", "deleted"]); // diisi server / turunan
+  const AUTO = new Set(["updated_at", "created_at", "rev", "done_at", "start_ts", "end_ts", "deleted", "repeat_own"]); // diisi server / turunan
+  const FREE = new Set(["status", "position", "chase_count", ...WAIT]); // mengubah ini tidak membuat pengulangan "punya aturan sendiri"
 
   const newId = (p) => p + Date.now().toString(36) + [...crypto.getRandomValues(new Uint8Array(8))].map((x) => (x % 36).toString(36)).join("");
   const ts = (iso) => Math.floor(Date.parse(iso) / 1000);
@@ -46,13 +48,37 @@ const Store = (() => {
     const dropPlan = (rid, mode) => {
       if (!S.plans[rid]) return;
       for (const t of kids("tasks", "plan_id", rid)) mode === "delete" ? dropTask(t.id) : set("tasks", t.id, { plan_id: null, milestone_id: null });
+      for (const r of kids("repeats", "plan_id", rid)) mode === "delete" ? dropRepeat(r.id) : set("repeats", r.id, { plan_id: null });
       for (const tb of ["milestones", "notes"]) for (const r of kids(tb, "plan_id", rid)) put(tb, r.id, null);
       put("plans", rid, null);
+    };
+    /* ---- pengulangan: sama dengan yang dibuat server, supaya langsung terlihat dan alarmnya terpasang walau offline ---- */
+    const day = Rp.today(op.t), open = (rid) => kids("tasks", "repeat_id", rid).filter((t) => t.status !== "done");
+    const own = (t) => { if (t && t.repeat_id && !t.repeat_own) set("tasks", t.id, { repeat_own: true }); };
+    const dropRepeat = (rid) => { for (const t of open(rid)) dropTask(t.id); put("repeats", rid, null); };
+    const repeatRow = (v) => { v = { ...v }; if ("days" in v) v.days = Rp.days(v).sort().join(",") || null; if (v.freq && v.freq !== "week") v.days = null; if (v.freq && v.freq !== "month") v.month_day = null; if (v.plan_id && S.plans[v.plan_id]) v.project_id = S.plans[v.plan_id].loop_id; return v; };
+    const fill = (r) => { const has = new Set(kids("tasks", "repeat_id", r.id).map((t) => t.repeat_date));
+      for (const d of Rp.window(r, day)) if (!has.has(d)) { const t = { position: r.created_at / 1000, ...Rp.task(r, d) }; add("tasks", t); if (r.time) add("blocks", Rp.block(r, d, t.id)); } };
+    const refit = (r, old) => { // yang belum pernah diubah sendiri ikut aturan baru
+      const want = new Set(Rp.window(r, day));
+      for (const t of open(r.id)) {
+        if (r.paused && t.repeat_date > day) { dropTask(t.id); continue; }
+        if (t.repeat_own || r.paused || t.repeat_date < day) continue;
+        if (!want.has(t.repeat_date)) { dropTask(t.id); continue; }
+        const n = Rp.task(r, t.repeat_date), bid = "rb-" + Rp.key(r, t.repeat_date), was = old.time ? Rp.span(old, t.repeat_date).start_ts : null;
+        const x = kids("blocks", "task_id", t.id).sort((a, c) => (c.id === bid) - (a.id === bid) || a.start_ts - c.start_ts).find((x) => x.id === bid || x.start_ts === was || (r.time && x.end_ts > now && Rp.today(x.start_ts * 1000) === t.repeat_date));
+        set("tasks", t.id, { ...Object.fromEntries(Rp.COPY.map((k) => [k, n[k]])), estimate_min: n.estimate_min ?? t.estimate_min, due: n.due, ...(t.plan_id !== n.plan_id ? { milestone_id: null } : {}) });
+        if (!r.time) { if (x) put("blocks", x.id, null); } else if (x) set("blocks", x.id, { ...Rp.span(r, t.repeat_date), ring: r.ring, ring_lead_min: r.ring_lead_min }); else add("blocks", Rp.block(r, t.repeat_date, t.id));
+      }
+      fill(r);
     };
     const doneFlag = (v) => { v = { ...v }; if ("done" in v) { v.done_at = v.done ? op.t : null; delete v.done; } return v; };
 
     if (op.m === "POST" && res === "trash") { // Urungkan: kembalikan persis yang tadi hilang
-      for (const [tb, row] of (op.x || {}).rows || []) if (!S[tb][row.id]) put(tb, row.id, row);
+      for (const [tb, row] of (op.x || {}).rows || []) if (!S[tb][row.id]) {
+        put(tb, row.id, row); const r = tb === "tasks" && S.repeats[row.repeat_id];
+        if (r && Rp.skips(r).includes(row.repeat_date)) set("repeats", r.id, { skips: Rp.skips(r).filter((d) => d !== row.repeat_date).join(",") });
+      }
       for (const [tb, rid, ch] of (op.x || {}).links || []) if (S[tb][rid]) set(tb, rid, Object.fromEntries(Object.entries(ch).filter(([k]) => S[tb][rid][k] == null)));
     } else if (op.m === "POST") {
       if (res === "projects") add("projects", { color: "#D97757", position: 0, archived: false, ...b });
@@ -69,6 +95,18 @@ const Store = (() => {
         const { milestones, ...p } = b;
         add("plans", { loop_id: null, target: null, position: 0, paused_until: null, done_at: null, ...p });
         (milestones || []).forEach((m, i) => add("milestones", { target: null, estimate_min: null, done_at: null, position: i, ...m, plan_id: p.id }));
+      } else if (res === "repeats") {
+        const { task_id, ...v } = b, t = S.tasks[task_id];
+        if (!S.repeats[b.id]) {
+          const r = repeatRow({ notes: "", project_id: null, plan_id: null, priority: 2, complexity: null, kind: "reminder", estimate_min: null, every: 1, days: "", month_day: null, time: null, ring: true, ring_lead_min: 10, until: null, paused: false, skips: "", ...v });
+          add("repeats", r); const d = t && Rp.first(r, day);
+          if (d) { // task yang ada menjadi pengulangan pertama
+            const n = Rp.task(r, d), b1 = kids("blocks", "task_id", t.id).filter((x) => x.end_ts > now).sort((a, c) => a.start_ts - c.start_ts)[0], w = r.time && Rp.span(r, d);
+            set("tasks", t.id, { ...Object.fromEntries(Rp.COPY.map((k) => [k, n[k]])), estimate_min: n.estimate_min ?? t.estimate_min, due: n.due, repeat_id: r.id, repeat_date: d, missed: false, repeat_own: !!(w && b1 && (b1.start_ts !== w.start_ts || b1.end_ts !== w.end_ts)) });
+            if (r.time && !b1) add("blocks", Rp.block(r, d, t.id));
+          }
+          fill(r);
+        }
       } else if (res === "focus") add("focus", b);
       else if (res === "hydration") add("hydration", b);
       else if (res === "sleep" && id === "start") add("sleep", { id: op.to || b.id, sleep_ts: b.ts, wake_ts: null, actual_sleep_ts: null, actual_wake_ts: null, source: "button" });
@@ -76,7 +114,8 @@ const Store = (() => {
       else if (res === "sleep") add("sleep", { ...b, actual_sleep_ts: b.sleep_ts, actual_wake_ts: b.wake_ts, source: "manual" });
     } else if (op.m === "PATCH") {
       if (res === "tasks") {
-        set("tasks", id, task(b, S.tasks[id]));
+        const cur = S.tasks[id]; set("tasks", id, task(b, cur));
+        if (cur && Object.keys(b).some((k) => !FREE.has(k) && (b[k] ?? null) !== (cur[k] ?? null))) own(S.tasks[id]);
         if (b.estimate_min) for (const x of kids("blocks", "task_id", id)) if (x.end_ts > now && x.end_ts - x.start_ts !== b.estimate_min * 60)
           set("blocks", x.id, { end_ts: x.start_ts + b.estimate_min * 60, end: isoOf(x.start_ts + b.estimate_min * 60, x.start) });
       } else if (res === "blocks") {
@@ -85,18 +124,25 @@ const Store = (() => {
           const v = { ...b }; if (v.start) v.start_ts = ts(v.start); if (v.end) v.end_ts = ts(v.end);
           set("blocks", id, v); const x = S.blocks[id];
           if (x.end_ts - x.start_ts !== cur.end_ts - cur.start_ts) lenToTask(x);
+          if (["start_ts", "end_ts", "ring", "ring_lead_min", "title", "task_id"].some((k) => x[k] !== cur[k])) own(S.tasks[x.task_id]);
         }
       } else if (res === "plans") {
         set("plans", id, doneFlag(b));
-        if ("loop_id" in b) for (const t of kids("tasks", "plan_id", id)) set("tasks", t.id, { project_id: b.loop_id });
+        if ("loop_id" in b) for (const tb of ["tasks", "repeats"]) for (const t of kids(tb, "plan_id", id)) set(tb, t.id, { project_id: b.loop_id });
+      } else if (res === "repeats") {
+        const old = S.repeats[id]; if (old) { set("repeats", id, repeatRow(b)); refit(S.repeats[id], old); }
       } else if (S[res]) set(res, id, res === "milestones" ? doneFlag(b) : b);
     } else if (op.m === "PUT" && res === "prefs") put("prefs", id, { ...(S.prefs[id] || { created_at: op.t, rev: 0, deleted: false }), id, value: String(b.value), updated_at: op.t });
     else if (op.m === "DELETE") {
-      if (res === "tasks") dropTask(id);
+      if (res === "tasks") { // pengulangan yang dihapus satu saja: tanggalnya dilewati
+        const t = S.tasks[id], r = t && S.repeats[t.repeat_id]; dropTask(id);
+        if (r && !Rp.skips(r).includes(t.repeat_date)) set("repeats", r.id, { skips: [...Rp.skips(r), t.repeat_date].sort().join(",") });
+      } else if (res === "repeats") { if (S.repeats[id]) dropRepeat(id); }
       else if (res === "plans") dropPlan(id, q.get("tasks") || "keep");
       else if (res === "projects" && S.projects[id]) {
         const all = q.get("tasks") === "delete";
         for (const p of kids("plans", "loop_id", id)) all ? dropPlan(p.id, "delete") : set("plans", p.id, { loop_id: null });
+        for (const r of kids("repeats", "project_id", id)) all ? dropRepeat(r.id) : set("repeats", r.id, { project_id: null });
         for (const t of kids("tasks", "project_id", id)) all ? dropTask(t.id) : set("tasks", t.id, { project_id: null });
         put("projects", id, null);
       } else if (res === "milestones") {
@@ -134,11 +180,13 @@ const Store = (() => {
   /** Op yang hanya dimengerti server 0.9+. */
   const needsNew = (o) => /^\/v1\/(plans|milestones|notes|trash|conflicts|blocks\/bulk|prefs\/cicil)/.test(o.p)
     || (/^\/v1\/tasks/.test(o.p) && ["plan_id", "milestone_id", ...WAIT].some((k) => (o.b || {})[k] != null));
+  /** Op yang hanya dimengerti server 0.10+. */
+  const needsRep = (o) => /^\/v1\/(repeats|prefs\/cap\.)/.test(o.p);
   const unsent = (S) => S.q.filter((o) => !o.sent);
   /** Yang harus menunggu server baru, termasuk op yang menunjuk ke data buatannya. */
   function parked(S) {
     const out = new Set(), ids = [];
-    for (const o of unsent(S)) if (o.old || (S.v9 !== true && needsNew(o)) || (ids.length && mentions(o, ids))) { out.add(o); ids.push(...made(o)); }
+    for (const o of unsent(S)) if (o.old || (S.v9 !== true && needsNew(o)) || (S.rep === false && needsRep(o)) || (ids.length && mentions(o, ids))) { out.add(o); ids.push(...made(o)); }
     return out;
   }
   const next = (S) => { const p = parked(S); return unsent(S).find((o) => !p.has(o)) || null; };
@@ -166,10 +214,12 @@ const Store = (() => {
     if (op.m === "PATCH") {
       const c = log.find((x) => x.tb === res && x.id === seg[1]); if (!c || !c.b) return [];
       const ch = Object.fromEntries(Object.keys(c.b).filter((k) => !AUTO.has(k) && (c.a[k] ?? null) !== (c.b[k] ?? null)).map((k) => [k, c.a[k] ?? null]));
+      if (ch.days != null) ch.days = Rp.days(ch);
       if ("done" in (op.b || {}) && ["plans", "milestones"].includes(res)) ch.done = !!c.a.done_at;
       return Object.keys(ch).length ? [{ m: "PATCH", p: `/v1/${res}/${seg[1]}`, b: ch, l: "Urungkan" }] : [];
     }
     if (op.m === "POST" && res === "plans" && seg.length === 1) return [{ m: "DELETE", p: `/v1/plans/${op.b.id}?tasks=delete`, l: "Urungkan" }];
+    if (op.m === "POST" && res === "repeats") return [{ m: "DELETE", p: `/v1/repeats/${op.b.id}`, l: "Urungkan" }];
     if (op.m === "POST") return log.filter((c) => !c.a && c.b).map((c) => ({ m: "DELETE", p: `/v1/${c.tb}/${c.id}`, l: "Urungkan" }));
     return [];
   }
@@ -194,7 +244,7 @@ const Store = (() => {
   }
   /** Server menerima op. */
   function ack(S, op, res) {
-    op.sent = true;
+    op.sent = true; if (res && res.repeat) res = res.repeat;
     if (/^\/v1\/sleep\/start/.test(op.p) && res && res.id !== op.b.id) { // perangkat lain sudah menekan Sleep: pakai sesi itu
       op.to = res.id;
       for (const o of S.q) if (!o.sent) o.p = o.p.replace("/v1/sleep/" + op.b.id, "/v1/sleep/" + res.id);
@@ -208,7 +258,7 @@ const Store = (() => {
   }
   /** Loop/Project/milestone tujuannya sudah dihapus di perangkat lain: lepas tautannya supaya isinya tidak ikut hilang. */
   function unlink(op, err) {
-    if (op.m !== "POST" || !["/v1/tasks", "/v1/plans"].includes(op.p)) return false;
+    if (op.m !== "POST" || !["/v1/tasks", "/v1/plans", "/v1/repeats"].includes(op.p)) return false;
     const gone = ["milestone_id", "plan_id", "project_id", "loop_id"].filter((k) => op.b[k] && String(err.message).includes(op.b[k]));
     for (const k of gone) op.b[k] = null;
     return gone.length > 0;
@@ -237,7 +287,7 @@ const Store = (() => {
               if (!st || st >= 500 || st === 408 || st === 429) { cb.offline(true, st); break; }
               cb.offline(false);
               if (st === 409 && op.m === "POST" && !op.p.startsWith("/v1/trash") || st === 404 && op.m === "DELETE" && err.message !== "Not Found") err = null; // sudah pernah sampai
-              else if ((st === 404 && err.message === "Not Found") || st === 405) { op.old = true; if (needsNew(op)) S.v9 = false; cb.changed(); continue; } // server lama: simpan dulu
+              else if ((st === 404 && err.message === "Not Found") || st === 405) { op.old = true; if (needsNew(op)) S.v9 = false; if (needsRep(op)) S.rep = false; cb.changed(); continue; } // server lama: simpan dulu
               else if (st === 422 && op.b && op.b.task_id && op.p === "/v1/focus") { op.b.task_id = null; continue; } // task-nya sudah dihapus: tetap dicatat
               else if (st === 422 && unlink(op, err)) { rebase(S); cb.changed(); if (cb.moved) cb.moved(op); continue; }
               else {
@@ -275,6 +325,7 @@ const Store = (() => {
     const out = new Set();
     for (const o of unsent(S)) {
       const { seg } = split(o.p); if (seg[1]) out.add(seg[1]);
+      if (seg[0] === "repeats") { const rid = seg[1] || o.b.id; for (const t of Object.values(S.tasks)) if (t.repeat_id === rid) out.add(t.id); }
       for (const i of made(o)) out.add(i);
       for (const x of [o.b || {}, ...((o.b || {}).blocks || [])]) if (x.task_id) out.add(x.task_id);
       const bl = seg[0] === "blocks" && S.blocks[seg[1]]; if (bl && bl.task_id) out.add(bl.task_id);
