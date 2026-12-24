@@ -23,4 +23,5 @@ if (T) {
   setInterval(() => { if (vm.on) daily("voice:hello"); }, 20_000);
 }
 window.addEventListener("keydown", (e) => { if (e.key === "Escape" && isTalk) daily("voice:close"); });
+window.addEventListener("focus", () => { if (!isTalk && chatIn) chatIn.focus(); }); // jendela ketik aktif = siap mengetik
 window.addEventListener("contextmenu", (e) => e.preventDefault());
