@@ -26,10 +26,10 @@ PATCH `status=done` pada task `missed` → dihidupkan lagi lalu selesai (HP yang
 
 ### Endpoint
 - `GET /v1/repeats`
-- `POST /v1/repeats` semua kolom di atas (kecuali skips) + `id?`, `task_id?`. `days` dikirim sebagai daftar angka. `task_id`: task yang ada menjadi pengulangan pertama (id-nya tetap; repeat_date = tanggal pertama; kalau punya sesi mendatang, sesi itu dipakai dan tidak dibuat lagi). Balasan 201 `{repeat, tasks, blocks}`; idempoten.
+- `POST /v1/repeats` semua kolom di atas (kecuali skips) + `id?`, `task_id?`. `days` dikirim sebagai daftar angka. `task_id`: task yang ada menjadi pengulangan pertama (id-nya tetap; repeat_date = tanggal pertama; kalau punya sesi mendatang, sesi itu dipakai dan tidak dibuat lagi). Kalau tanggal pertamanya sudah lewat, task itu tetap task biasa. Balasan 201 `{repeat, tasks, blocks}`; idempoten.
 - `PATCH /v1/repeats/{id}` (`?base_rev=`): pengulangan terbuka dengan tanggal ≥ hari ini dan `repeat_own=0` disesuaikan: yang tidak cocok lagi dihapus, yang cocok diperbarui, yang kurang dibuat. `repeat_own=1` dibiarkan. paused=true menghapus yang tanggalnya > hari ini; false membuat lagi.
 - `DELETE /v1/repeats/{id}?batch=`: aturan + semua pengulangan yang masih terbuka. Yang selesai tetap jadi riwayat. Bisa dipulihkan utuh.
-- PATCH task/sesi pengulangan yang mengubah selain `status`, `position`, dan kolom menunggu → `repeat_own=1`.
+- PATCH task/sesi pengulangan yang mengubah selain `status`, `position`, dan kolom menunggu → `repeat_own=1`; kembali 0 kalau isinya persis aturan lagi (mis. setelah Urungkan).
 - DELETE task pengulangan (satu saja) → tanggalnya masuk `skips`; dipulihkan → keluar lagi.
 - Loop/Project dihapus: `delete` ikut menghapus repeats-nya, `keep` melepas tautannya.
 
