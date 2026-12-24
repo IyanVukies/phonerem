@@ -5,7 +5,7 @@ const V = { d: null, key: "", pc: null, ai: null, rec: null, starting: 0, queue:
 const PC_VOICE = () => !!(TAURI && navigator.mediaDevices && window.AudioWorkletNode);
 const VOICE_LOCAL = "voiceLocal", hearKey = () => `timeloo.telinga:${S.server}`; // pilihan "PC ini" berlaku di PC ini saja
 const cloudOn = () => !!V.hear && localStorage.getItem(VOICE_LOCAL) !== "1", canRec = () => cloudOn() || !!(V.pc && V.pc.engine && V.pc.model);
-const setHear = (x) => { V.hear = x || null; try { if (x) localStorage.setItem(hearKey(), JSON.stringify(x)); else localStorage.removeItem(hearKey()); } catch { /* hanya ingatan supaya bisa langsung merekam */ } };
+const setHear = (x) => { V.hear = x && x.host ? x : null; try { if (x) localStorage.setItem(hearKey(), JSON.stringify(x)); else localStorage.removeItem(hearKey()); } catch { /* hanya ingatan supaya bisa langsung merekam */ } };
 const mb = (n) => Math.round(n / 1e6), mic = (cmd, args) => TAURI.invoke("voice_" + cmd, args);
 
 /* ------------------------------------------------------------------ draf */
@@ -132,7 +132,7 @@ function voiceInit() {
   voiceArea = h("textarea", { class: "input", id: "vc-text", maxlength: null, spellcheck: "false", "aria-label": "Teks ucapan", placeholder: "Teks ucapanmu muncul di sini. Bisa juga diketik atau ditempel.",
     oninput: (e) => { const had = !!V.d.text.trim(); V.d.text = e.target.value; voiceKeep(); if (had !== !!V.d.text.trim()) voicePaint(); } });
   document.addEventListener("mouseup", () => setTimeout(() => { if (V.later) voicePaint(); }, 0));
-  V.hear = safeParse(localStorage.getItem(hearKey())); if (PC_VOICE() && S.token) setTimeout(voiceAi, 3000);
+  const h0 = safeParse(localStorage.getItem(hearKey())); V.hear = h0 && h0.host ? h0 : null; if (PC_VOICE() && S.token) setTimeout(voiceAi, 3000);
   if (!TAURI) return;
   window.__TAURI__.event.listen("voice-dl", ({ payload: [got, all] }) => { if (!V.dl) return; Object.assign(V.dl, { got, all }); for (const e of document.querySelectorAll(".vc-dl")) { e.querySelector("i").style.width = (got / all) * 100 + "%"; e.querySelector("span").textContent = dlText(); } });
   window.__TAURI__.event.listen("main-hidden", () => V.mini || recStop("Rekaman dihentikan karena jendela Timeloo ditutup."));
