@@ -62,7 +62,11 @@ class ScreensTest : TestKit() {
     /** Status project dihitung di thread lain: tunggu sampai layarnya ikut berubah. */
     private fun until(what: String, ok: () -> Boolean) { val t0 = System.currentTimeMillis(); while (!ok()) { assertTrue("terlalu lama: $what", System.currentTimeMillis() - t0 < 10_000); Thread.sleep(30); settle() } }
 
+    /** Minggu malam dan Senin project dibahas di Tinjauan: tandai sudah ditinjau supaya tes ini tidak tergantung hari. */
+    private fun sudahDitinjau() { for (p in listOf("tps", "prop", "fs")) Plans.reviewed(ctx, p) }
+
     @Test fun hariIniPerluPerhatian() {
+        sudahDitinjau()
         s.edit("PATCH", "/v1/tasks/meja", j("due" to day(-2))); s.edit("POST", "/v1/tasks", j("id" to "pen", "title" to "Review paper", "priority" to 1, "estimate_min" to 60)); s.edit("POST", "/v1/tasks", j("id" to "biasa", "title" to "Biasa saja"))
         s.block("lalu", "rapat", day(-1), 600, 60); s.edit("PATCH", "/v1/tasks/tag", j("chase" to today)); sync()
         val a = home(); until("project macet") { texts(root(a)).any { it.startsWith("Lihat ") && it.endsWith(" lagi") } }
@@ -91,6 +95,25 @@ class ScreensTest : TestKit() {
         Pomodoro.onPhaseEnd(ctx); val n = ring()!!
          assertTrue("berulang", (n.flags and android.app.Notification.FLAG_INSISTENT) != 0); assertEquals(20_000L, n.timeoutAfter); assertEquals(listOf("Oke", "Lewati", "Stop"), n.actions.map { it.title.toString() })
         PomodoroReceiver().onReceive(ctx, Intent(Pomodoro.A_OK)); settle(); assertNull(ring()); assertTrue("Oke tidak menghentikan istirahat", Pomodoro.state(ctx).active); Pomodoro.stop(ctx)
+    }
+
+    @Test fun statusProjectDimintaSaatMasihMenghitungTidakHilang() {
+        val now = System.currentTimeMillis(); val later = now + 10 * 86400_000L; var told = false
+        until("hitungan awal") { Today.planStates(ctx, now) {}.any { it.first == "tps" && it.second != "macet" } }
+        Today.planStates(ctx, now + 700_000) {}; Today.planStates(ctx, later) { told = true }
+        until("layar kedua diberi tahu") { told }; until("status terbaru") { Today.planStates(ctx, later) {}.toMap()["tps"] == "macet" }
+    }
+
+    @Test fun cariTanpaLoopArsipDanLinkTanpaNama() {
+        s.edit("POST", "/v1/plans/prop/notes", j("id" to "n4", "body" to "", "kind" to "link", "url" to "https://contoh.id/tanpa-nama")); s.edit("PATCH", "/v1/projects/lab", j("archived" to true)); sync()
+        val a = home(); a.searchSheet(); val d = dialog(); edits(root(d))[0].setText("tanpa-nama"); has(root(d), "https://contoh.id/tanpa-nama")
+        for (q in listOf("rfid", "workstation", "Lab TPS")) { edits(root(d))[0].setText(q); has(root(d), "Tidak ketemu") }
+    }
+
+    @Test fun mulaiFokusMendiamkanAlarmGantiFase() {
+        val nm = ctx.getSystemService(NotificationManager::class.java); fun ring() = nm.activeNotifications.any { it.id == 22 }
+        Pomodoro.start(ctx, null, ""); ctx.getSharedPreferences("pomodoro", 0).edit().putLong("end", System.currentTimeMillis() - 1000).commit(); Pomodoro.onPhaseEnd(ctx); assertTrue(ring())
+        Pomodoro.start(ctx, "baca", "Tes baca tag di rak"); assertFalse("fokus baru sudah mulai, alarm lama harus diam", ring()); Pomodoro.stop(ctx)
     }
 
     @Test fun aturanTodaySamaDenganPC() {
@@ -172,6 +195,9 @@ class ScreensTest : TestKit() {
     private fun sunday() = Calendar.getInstance().apply { while (get(Calendar.DAY_OF_WEEK) != Calendar.SUNDAY) add(Calendar.DAY_OF_YEAR, -1); set(Calendar.HOUR_OF_DAY, 19) }.timeInMillis
 
     @Test fun lebar411() = tour()
+    @Test @Config(qualifiers = "w360dp-h1100dp-xhdpi") fun perhatian360HurufBesar() { tag = "360x13"; RuntimeEnvironment.setFontScale(1.3f); hariIniPerluPerhatian() }
+    @Test @Config(qualifiers = "w360dp-h1100dp-xhdpi") fun fokus360HurufBesar() { tag = "360x13"; RuntimeEnvironment.setFontScale(1.3f); pilihTaskSaatFokus() }
+    @Test @Config(qualifiers = "w360dp-h1100dp-xhdpi") fun cari360HurufBesar() { tag = "360x13"; RuntimeEnvironment.setFontScale(1.3f); cariTanpaInternet() }
     @Test @Config(qualifiers = "w360dp-h1100dp-xhdpi") fun lebar360() { tag = "360"; tour() }
     @Test @Config(qualifiers = "w360dp-h1100dp-xhdpi") fun lebar360HurufBesar() { tag = "360x13"; RuntimeEnvironment.setFontScale(1.3f); tour() }
 

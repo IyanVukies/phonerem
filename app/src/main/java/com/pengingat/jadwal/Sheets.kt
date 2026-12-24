@@ -484,14 +484,14 @@ private val FIND = linkedMapOf("loop" to "Loop", "plan" to "Project", "ms" to "M
 
 /** Cari dari salinan lokal, jadi jalan juga tanpa internet. */
 fun Screen.searchSheet() {
-    val loops = (Cloud.projects(this) + Cloud.projects(this, archived = true)).associateBy { it.id }; val plans = Cloud.plans(this).associateBy { it.id }; val rows = mutableListOf<Today.Row>()
+    val hidden = Cloud.archivedIds(this); val loops = Cloud.projects(this).associateBy { it.id }; val plans = Cloud.plans(this).filter { it.loopId !in hidden }.associateBy { it.id }; val rows = mutableListOf<Today.Row>()
     val sh = Sheet(this, "Cari")
     fun openPlan(id: String, notes: Boolean = false) = ProjectActivity.open(this, id, notes = notes)
     for (p in plans.values) loops[p.loopId]?.name.orEmpty().let { l -> rows += Today.Row("plan", p.id, p.name, l, p.doneAt != null, l) { openPlan(p.id) } }
     for (m in Cloud.milestones(this)) plans[m.planId]?.let { p -> rows += Today.Row("ms", m.id, m.title, p.name, m.doneAt != null, p.name) { openPlan(p.id) } }
-    for (t in Cloud.shown(this).sortedByDescending { it.createdAt }) { val l = loops[t.projectId]?.name.orEmpty(); val p = plans[t.planId]?.name.orEmpty()
+    for (t in Cloud.shown(this).filter { it.projectId !in hidden }.sortedByDescending { it.createdAt }) { val l = loops[t.projectId]?.name.orEmpty(); val p = plans[t.planId]?.name.orEmpty()
         rows += Today.Row("task", t.id, t.title, "$l $p ${t.notes}", t.status == "done", listOf(p.ifEmpty { l }, if (t.status == "done") "selesai" else t.due?.let { "deadline ${prettyDay(it)}" }.orEmpty()).filter { it.isNotEmpty() }.joinToString(", ")) { openTask(t) } }
-    for (n in Cloud.notes(this).sortedByDescending { it.createdAt }) plans[n.planId]?.let { p -> rows += Today.Row("note", n.id, n.body.lineSequence().first().take(160), "${n.body} ${n.reason} ${n.url.orEmpty()} ${p.name}", n.supersededBy != null, p.name) { openPlan(p.id, notes = true) } }
+    for (n in Cloud.notes(this).sortedByDescending { it.createdAt }) plans[n.planId]?.let { p -> rows += Today.Row("note", n.id, n.body.lineSequence().first().ifBlank { n.url.orEmpty() }.take(160), "${n.body} ${n.reason} ${n.url.orEmpty()} ${p.name}", n.supersededBy != null, p.name) { openPlan(p.id, notes = true) } }
     val e = input("Task, project, atau catatan"); val out = column(); sh.body.addView(e); sh.body.addView(out)
     fun paint() {
         out.removeAllViews(); val q = e.text.toString().trim(); val hit = Today.search(rows, q)

@@ -20,6 +20,7 @@ Aturan disimpan di tabel baru `repeats`. Setiap pengulangan adalah **task biasa*
 
 ### Pembuatan (server, zona Asia/Jakarta)
 `roll(con, today)`: untuk tiap repeat hidup dan tidak dijeda, pastikan ada baris untuk tiap tanggal di `[today, today+13]` yang belum punya task dengan (repeat_id, repeat_date) itu, **termasuk yang sudah dihapus atau selesai**. Lalu yang terlewat: task terbuka dengan repeat_date < tanggal pengulangan terakhir yang ≤ today → `deleted=1, missed=1` beserta sesinya, tanpa muncul di Tempat sampah.
+Kecuali yang masih menunggu orang, atau sesinya digeser ke hari ini atau nanti: dilepas dari pengulangan dan menjadi task biasa (`repeat_id = null`), supaya sesi dan alarmnya tidak hilang.
 Dipanggil saat server mulai, dalam transaksi yang mengubah repeats, dan di `/v1/sync` serta `/v1/today` kalau tanggal WIB berganti sejak roll terakhir (cukup sekali per tanggal). Idempoten.
 PATCH `status=done` pada task `missed` → dihidupkan lagi lalu selesai (HP yang offline tidak kehilangan catatannya).
 
@@ -40,7 +41,8 @@ PATCH `status=done` pada task `missed` → dihidupkan lagi lalu selesai (HP yang
 - Mengubah judul/catatan/jam/durasi/Loop pengulangan → tanya **"Yang ini saja"** atau **"Ini dan berikutnya"**. Selesai, Geser, menunggu: tidak bertanya, hanya yang ini.
 - Menghapus → **"Yang ini saja"** atau **"Hentikan pengulangan"**, dengan Urungkan.
 - Ikon ↻ kecil di kartu/baris. Halaman Loop: tautan "Berulang (n)" membuka daftar aturan: jeda/lanjut, ubah, hentikan.
-- `label(rule)`: kasus uji di file yang sama.
+- `label(rule)`: kasus uji di file yang sama. Tiap N bulan tanggal 31: "Tiap 3 bulan di akhir bulan".
+- "Ini dan berikutnya" berlaku mulai hari ini, juga kalau dibuka dari pengulangan yang lebih jauh.
 
 ## 2. Kapasitas harian
 - `prefs`: `cap.weekday`, `cap.weekend` (menit, bawaan 360 dan 360, 0 = tanpa batas). Diatur di Settings: "Kapasitas harian", hari kerja dan akhir pekan.

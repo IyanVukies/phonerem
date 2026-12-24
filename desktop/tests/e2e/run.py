@@ -318,7 +318,7 @@ def hari_ini(br, a, d):
     a("PATCH", "/v1/tasks/" + d["t3"], {"chase": day(0)}); s1 = T("Kirim draf bab 2"); a("POST", "/v1/blocks", {"task_id": s1, "start": at(-1, 9), "end": at(-1, 10)}); s2 = T("Rapat lab kemarin"); a("POST", "/v1/blocks", {"task_id": s2, "start": at(-2, 9), "end": at(-2, 10)})
     late = T("Revisi bab 3", due=day(-2), estimate_min=60); imp = T("Review paper penelitian", priority=1, estimate_min=60); T("Biasa saja"); dd = T("Isi kuesioner", due=day(0), priority=3)
     a("POST", f"/v1/plans/{d['plan']}/notes", {"body": "Pakai antena luar untuk RFID", "kind": "decision", "reason": "Rak logam"})
-    x = App(br, stub=True); p = x.p; x.nav("Today"); x.shots("hari-ini"); box = lambda: p.inner_text(".attn")
+    x = App(br, stub=True); p = x.p; x.S(REVIEWED); x.nav("Today"); x.shots("hari-ini"); box = lambda: p.inner_text(".attn")
     t = box(); chk("perhatian: tiga jenis berbeda", p.locator(".attn-row").count() == 3 and all(s in t for s in ("3 dari ", "Kirim draf bab 2", "sudah ada?", "Revisi bab 3", "lewat 2 hari")) and "Rapat lab" not in t, t)
     p.click("text=/^Lihat \\d+ lagi$/"); x.shots("hari-ini-semua"); t = box(); chk("perhatian lengkap: project ikut, tanpa ganda", all(s in t for s in ("Rapat lab kemarin", "Proposal tesis", "tanpa langkah berikutnya", "Lab TPS")) and t.count("Kirim draf") == 1, t); p.click("text=Tampilkan 3 saja")
     t = p.inner_text(".main"); chk("penting belum dijadwalkan", "Penting, belum dijadwalkan" in t and "Review paper penelitian" in t and "Biasa saja" not in t); chk("deadline hari ini tetap ada, Terlambat tidak dobel", "Isi kuesioner" in t and t.count("Revisi bab 3") == 1)
@@ -337,11 +337,33 @@ def hari_ini(br, a, d):
     p.keyboard.press("Control+k"); p.keyboard.type("biasa"); p.keyboard.press("Enter"); chk("cari -> task terbuka", x.S("UI.open") is not None); p.keyboard.press("Escape"); p.keyboard.press("Control+k"); p.keyboard.type("zzz"); chk("tidak ketemu", "Tidak ketemu" in p.inner_text(".modal")); p.keyboard.press("Escape"); chk("Esc menutup", p.locator(".modal").count() == 0); x.offline(False); x.end("hari_ini")
 
 
+REVIEWED = "localStorage.setItem('reviewDone',reviewWeek()||'')"  # Minggu malam dan Senin project pindah ke Tinjauan: jangan tergantung hari
+
+
+def today_sulit(br, a, d):
+    """Cari dan Today di keadaan sulit: Tab, draf, link tanpa nama, Loop arsip, HTML, data yang hilang, tengah malam."""
+    K = d["L"]["Kuliah"]; T = lambda t, **k: a("POST", "/v1/tasks", {"title": t, "project_id": K, **k})["id"]
+    a("POST", f"/v1/plans/{d['pt']}/notes", {"body": "", "kind": "link", "url": "https://github.com/contoh/tanpa-nama"}); h = T("<img src=x onerror=window.__x=1>", priority=1, due=day(-3))
+    x = App(br, stub=True); p = x.p; x.S(REVIEWED); cari = lambda q: (p.keyboard.press("Control+k"), p.keyboard.type(q)); act = lambda: p.evaluate("document.activeElement.id")
+    cari("tubes"); s = []
+    for k in ("Tab", "Shift+Tab", "Tab"): p.keyboard.press(k); s.append(act())
+    p.keyboard.type(" pbs"); chk("cari: Tab tidak keluar dari dialog", s == ["find"] * 3 and p.input_value("#find") == "tubes pbs", s); p.keyboard.press("Escape")
+    cari("tanpa-nama"); chk("cari: link tanpa nama tetap terbaca", "contoh/tanpa-nama" in p.inner_text(".find-row"), p.inner_text(".modal")); p.keyboard.press("Escape")
+    x.loop("Kuliah"); p.click("#quick-todo"); p.keyboard.type("Ide setengah"); cari("tubes"); p.keyboard.press("Escape"); p.keyboard.type(" jadi"); chk("Ctrl+K tidak menghapus draf task", act() == "quick-todo" and p.input_value("#quick-todo").endswith(" jadi") and "Ide setengah" in p.input_value("#quick-todo"), p.input_value("#quick-todo"))
+    cari("lab tps"); p.keyboard.press("Escape"); x.loop("Lab"); chk("draf tidak pindah ke Loop lain", p.input_value("#quick-todo") == "")
+    x.nav("Today"); cari("<img"); chk("HTML tampil sebagai teks", x.S("window.__x") is None and p.locator(".find-row img, .attn img").count() == 0 and p.locator(".find-row").count() == 1)
+    a("DELETE", "/v1/tasks/" + h); x.beat(); p.keyboard.press("Enter"); x.idle(); chk("task sudah dihapus: dialog tertutup, layar utuh", p.locator(".modal").count() == 0 and "Perlu perhatian" in p.inner_text(".main"))
+    a("PATCH", "/v1/projects/" + d["L"]["Lab"], {"archived": True}); a("DELETE", "/v1/projects/" + d["L"]["Tesis"]); x.beat(); t = p.inner_text(".attn"); chk("Loop arsip keluar dari Perlu perhatian, project tanpa Loop tetap ada", "Lab TPS" not in t and "Proposal tesis" in t, t)
+    cari("lab"); t = p.inner_text(".modal"); chk("cari: Loop arsip hanya muncul sebagai Loop", "Diarsipkan" in t and p.locator(".find-row").count() == 1, t); x.end("today_sulit")
+    sun = TODAY + D.timedelta(days=(6 - TODAY.weekday()) % 7 or 7); T("Tenggat Minggu", due=sun.isoformat(), priority=3); y = App(br, stub=True, clock=D.datetime.combine(sun, D.time(23, 58), WIB)); q = y.p; y.nav("Today"); t = q.inner_text(".main"); chk("Minggu malam: project hanya di Tinjauan", "Tinjauan minggu ini" in t and "Proposal tesis" not in t and "Deadline hari ini" in t, t)
+    q.clock.run_for(180_000); q.wait_for_timeout(300); chk("lewat tengah malam: jadi telat", "Tenggat Minggu" in q.inner_text(".attn") and "Deadline hari ini" not in q.inner_text(".main")); q.locator(".next .btn", has_text="Lewati").click(); chk("Tinjauan dilewati: project kembali", "Proposal tesis" in q.inner_text(".attn"), q.inner_text(".attn")); y.end("tengah malam")
+
+
 def lama_tetap(br, a, d):
     """Fitur lama: sudah?, geser, kalender, prioritas, Daily Life, pomodoro, Toki, dering, Loop."""
     due = day(1); P = a("POST", "/v1/projects", {"name": "Percobaan"})["id"]; t1 = a("POST", "/v1/tasks", {"title": "Ambil data SPBU Coco", "project_id": d["L"]["Kuliah"], "due": due})["id"]; b1 = a("POST", "/v1/blocks", {"task_id": t1, "start": at(-2, 9), "end": at(-2, 10), "ring_lead_min": 80})["id"]
     t2 = a("POST", "/v1/tasks", {"title": "PPT kick-off", "kind": "work"})["id"]; a("POST", "/v1/blocks", {"task_id": t2, "start": at(-1, 9), "end": at(-1, 10)}); t3 = a("POST", "/v1/tasks", {"title": "Coba-coba", "project_id": P})["id"]
-    x = App(br, stub=True); p = x.p; x.nav("Today"); x.shots("today"); p.click("text=/^Lihat \\d+ lagi$/"); chk("2 kartu sudah?", p.locator(".attn .stale").count() == 2)
+    x = App(br, stub=True); p = x.p; x.S(REVIEWED); x.nav("Today"); x.shots("today"); p.click("text=/^Lihat \\d+ lagi$/"); chk("2 kartu sudah?", p.locator(".attn .stale").count() == 2)
     q = x.page(210, 200); q.add_init_script(STUB.replace("SCALE", "1")); q.goto(U + "/pet.html"); q.wait_for_timeout(900); q.locator("#bubble .q button").nth(0).click(); q.locator("#bubble .q button").nth(1).click(); chk("Toki: done & move", q.evaluate("__ev") == ["done:" + t2, "move:" + t2], q.evaluate("__ev")); q.close()
     w = x.page(300, 276); w.add_init_script(STUB.replace("SCALE", "1")); w.goto(U + "/widget.html"); w.wait_for_timeout(500); chk("widget bertanya", "SUDAH?" in w.inner_text("body")); w.close()
     p.locator(".stale", has_text="SPBU").locator("text=Geser").click(); p.locator(".modal .btn.primary").click(); x.idle(); nb = [b for b in a.rows("blocks").values() if b["task_id"] == t1]; chk("geser pengingat: sesi yang sama", len(nb) == 1 and nb[0]["id"] == b1 and nb[0]["start"][:10] == due and nb[0]["ring_lead_min"] == 80, nb)
@@ -488,7 +510,7 @@ def server_lama(br, a, d):
 
 def main():
     global DIR
-    want = sys.argv[1:]; all_ = [layar, milestone_selesai, buat, konflik, offline, pulih, ketahanan, tagih, tinjau, cadangan, hari_ini, berulang, berulang_offline, kapasitas, angka, lama_tetap, server_09, server_lama]
+    want = sys.argv[1:]; all_ = [layar, milestone_selesai, buat, konflik, offline, pulih, ketahanan, tagih, tinjau, cadangan, hari_ini, today_sulit, berulang, berulang_offline, kapasitas, angka, lama_tetap, server_09, server_lama]
     try:
         PROCS.append(subprocess.Popen([sys.executable, "-m", "http.server", str(WEB), "-d", str(ROOT / "desktop/ui")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)); time.sleep(.8)
         with sync_playwright() as pw:

@@ -514,7 +514,7 @@ def test_sesi_tambahan_pengguna(c):
     assert not s["blocks"]["x"]["deleted"] and s["tasks"][tid(MON)]["title"] == "Lari"
 
 
-def test_menunggu_lalu_terlewat_dan_pindah_loop_sendiri(c, at):
+def test_menunggu_tidak_terlewat_dan_pindah_loop_sendiri(c, at):
     lab(c)
     mk(c, "projects", id="K", name="Kuliah")
     rule(c, time="19:00", project_id="K")
@@ -526,7 +526,8 @@ def test_menunggu_lalu_terlewat_dan_pindah_loop_sendiri(c, at):
     assert snapshot(c) == before
     ok(c.patch(f"/v1/tasks/{tid(MON)}", json={"chase": "2099-01-09", "waiting_for": "Budi"}))
     at("2099-01-06")
-    assert state(c)["tasks"][tid(MON)]["missed"]
+    t = state(c)["tasks"][tid(MON)]  # masih menunggu: tidak dianggap terlewat
+    assert (t["missed"], t["deleted"], t["repeat_id"], t["waiting_for"]) == (False, False, None, "Budi")
 
 
 def test_server_mulai_menyiapkan_dua_minggu(c, at):
@@ -541,3 +542,18 @@ def test_server_mulai_menyiapkan_dua_minggu(c, at):
     finally:
         store.purge = asli
     assert db.get_con().execute("SELECT MAX(repeat_date) FROM tasks").fetchone()[0] == "2099-01-19"
+
+
+def test_digeser_atau_menunggu_tidak_hilang_saat_ganti_hari(c, at):
+    """Harian, digeser ke besok atau menunggu orang: jadi task biasa, sesi dan alarmnya tetap. Yang lain tetap tidak menumpuk."""
+    rule(c, id="G", freq="day", time="19:00"); rule(c, id="W", freq="day", time="20:00"); rule(c, id="N", freq="day", time="23:30")
+    ok(c.patch(f"/v1/blocks/{bid(MON, 'G')}", json={"start": "2099-01-06T08:00:00+07:00", "end": "2099-01-06T09:00:00+07:00"}))
+    ok(c.patch(f"/v1/tasks/{tid(MON, 'W')}", json={"chase": "2099-01-09"}))
+    at("2099-01-06", "00:01")
+    s = state(c)
+    g, w = s["tasks"][tid(MON, "G")], s["tasks"][tid(MON, "W")]
+    assert (g["deleted"], g["repeat_id"], g["missed"]) == (False, None, False) and not s["blocks"][bid(MON, "G")]["deleted"]
+    assert (w["deleted"], w["repeat_id"], w["chase"]) == (False, None, "2099-01-09")
+    assert s["tasks"][tid(MON, "N")]["missed"] and not s["tasks"][tid("2099-01-06", "G")]["deleted"]
+    at("2099-01-08")
+    assert not state(c)["tasks"][tid(MON, "G")]["deleted"] and state(c)["tasks"][tid("2099-01-06", "G")]["missed"]

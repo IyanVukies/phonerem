@@ -62,17 +62,19 @@ object Today {
     // ---- status Project dihitung di belakang: bisa membaca kalender HP sampai berbulan-bulan ke depan
     @Volatile private var states: Pair<String, List<Pair<String, String>>> = "" to emptyList()
     @Volatile private var busy = false
+    private var again: (() -> Unit)? = null // diminta saat masih menghitung: hanya dipakai di thread utama
     private val main = Handler(Looper.getMainLooper())
     /** Hasil terakhir; kalau sudah usang dihitung ulang, lalu [changed] dipanggil di thread utama bila berbeda. */
     fun planStates(ctx: Context, now: Long, changed: () -> Unit): List<Pair<String, String>> {
         val app = ctx.applicationContext; val key = "${Cloud.rev(app)}|${Cloud.pending(app)}|${now / 600_000}"
-        if (states.first != key && !busy) {
+        if (states.first != key && busy) again = changed
+        else if (states.first != key) {
             busy = true
             Thread {
                 try {
                     val old = states.second; val s = Plans.Snap(app, now); val new = s.open(null).map { it.id to s.info(it).health.state }
                     states = key to new; if (new != old) main.post(changed)
-                } catch (_: Exception) { } finally { busy = false }
+                } catch (_: Exception) { } finally { busy = false; main.post { again?.let { again = null; it() } } }
             }.start()
         }
         return states.second

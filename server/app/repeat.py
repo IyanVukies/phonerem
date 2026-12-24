@@ -240,7 +240,17 @@ def _miss(con, rep: dict, open_dates: list[tuple[str, str]], day: str, rev) -> N
     now = last(rep, day) if open_dates else None
     for tid, d in open_dates:
         if now and d < now:
-            _hide(con, tid, f"missed:{tid}", rev(), missed=True)
+            # digeser ke hari ini atau nanti, atau masih menunggu orang: jangan hilang bersama alarmnya, jadikan task biasa
+            if _held(con, tid, day):
+                store._write(con, "tasks", tid, {"repeat_id": None, "repeat_date": None, "repeat_own": 0}, rev())
+            else:
+                _hide(con, tid, f"missed:{tid}", rev(), missed=True)
+
+
+def _held(con, tid: str, day: str) -> bool:
+    start = int(datetime.fromisoformat(day + "T00:00:00+07:00").timestamp())
+    return con.execute("SELECT 1 FROM tasks t WHERE t.id = ? AND (t.chase IS NOT NULL OR EXISTS "
+                       "(SELECT 1 FROM blocks b WHERE b.task_id = t.id AND b.deleted = 0 AND b.start_ts >= ?))", (tid, start)).fetchone() is not None
 
 
 def _open_before(con, day: str, rid: str | None = None) -> dict[str, list[tuple[str, str]]]:

@@ -633,10 +633,10 @@ function searchRows() {
   const nm = (o) => (o ? o.name : ""), rows = [], add = (kind, id, title, more, done, sub, go) => rows.push({ kind, id, title, more, done, sub, go });
   for (const p of Object.values(S.projects)) add("loop", p.id, p.name, "", !!p.archived, p.archived ? "Diarsipkan" : "", () => (p.archived ? archiveModal() : openLoop(p.id)));
   for (const p of allPlans()) add("plan", p.id, p.name, nm(S.projects[p.loop_id]), !!p.done_at, nm(S.projects[p.loop_id]), () => openPlan(p.id));
-  for (const m of Object.values(S.milestones)) { const p = S.plans[m.plan_id]; if (p) add("ms", m.id, m.title, p.name, !!m.done_at, p.name, () => openPlan(p.id, m.id)); }
-  for (const t of tasks().sort((a, b) => (b.created_at || 0) - (a.created_at || 0))) { const p = S.projects[t.project_id], pl = S.plans[t.plan_id];
+  for (const m of Object.values(S.milestones)) { const p = S.plans[m.plan_id]; if (p && !loopGone(p)) add("ms", m.id, m.title, p.name, !!m.done_at, p.name, () => openPlan(p.id, m.id)); }
+  for (const t of tasks().filter((x) => !archived(x)).sort((a, b) => (b.created_at || 0) - (a.created_at || 0))) { const p = S.projects[t.project_id], pl = S.plans[t.plan_id];
     add("task", t.id, t.title, [nm(p), nm(pl), t.notes].join(" "), t.status === "done", [nm(pl) || nm(p), t.status === "done" ? "selesai" : t.due ? Prio.dueText(t, []) : ""].filter(Boolean).join(", "), () => { UI.open = t.id; render(true); }); }
-  for (const n of Object.values(S.notes).sort((a, b) => b.created_at - a.created_at)) { const p = S.plans[n.plan_id]; if (p) add("note", n.id, n.body.split("\n")[0].slice(0, 160), [n.body, n.reason, n.url, p.name].join(" "), !!n.superseded_by, p.name, () => { openPlan(p.id); UI.tab = "notes"; UI.onlyDec = false; render(true); }); }
+  for (const n of Object.values(S.notes).sort((a, b) => b.created_at - a.created_at)) { const p = S.plans[n.plan_id]; if (p && !loopGone(p)) add("note", n.id, (n.body.split("\n")[0] || n.url || "").slice(0, 160), [n.body, n.reason, n.url, p.name].join(" "), !!n.superseded_by, p.name, () => { openPlan(p.id); UI.tab = "notes"; UI.onlyDec = false; render(true); }); }
   return rows;
 }
 function searchModal() {
@@ -653,6 +653,7 @@ function searchModal() {
   const inp = h("input", { class: "input tall", id: "find", placeholder: "Cari task, project, catatan…", "aria-label": "Cari", role: "combobox", "aria-controls": "find-list", "aria-expanded": "true", autocomplete: "off", oninput: () => { at = 0; paint(); },
     onkeydown: (e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (hit.length) { at = (at + (e.key === "ArrowDown" ? 1 : hit.length - 1)) % hit.length; mark(); } } else if (e.key === "Enter" && hit[at]) { e.preventDefault(); pick(hit[at]); } } });
   const m = h("div", { class: "modal find", role: "dialog", tabindex: "-1", "aria-label": "Cari" }, inp, box), scrim = h("div", { class: "scrim top", onmousedown: (e) => { if (e.target === scrim) { UI.modalEl = null; render(true); } } }, m);
+  const dq = [...document.querySelectorAll("input.quick")].find((e) => e.id && e.value); UI.draftQuick = dq ? { id: dq.id, value: dq.value, at: quickAt() } : null;
   UI.modalEl = scrim; UI.focus = "find"; paint(); render(true);
 }
 

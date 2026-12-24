@@ -6,15 +6,23 @@ Satu sistem, tiga bagian yang saling sinkron:
 
 | Bagian | Versi terbaru | Isi |
 |---|---|---|
-| 🖥️ **PC (Windows)** | **0.12.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
-| 📱 **HP (Android)** | **2.10** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
-| ☁️ **Server** | **0.9.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
+| 🖥️ **PC (Windows)** | **0.13.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
+| 📱 **HP (Android)** | **2.11** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
+| ☁️ **Server** | **0.10.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
 
 Urutan: terbaru di atas. Semua tanggal 2026.
 
 ---
 
 ## 🖥️ PC (Windows)
+
+### 0.13.0 — 24 Des · Berulang, kapasitas, angka mingguan
+- **Task berulang**: baris **Ulangi** di panel task. Harian, mingguan, atau bulanan, boleh dengan jam dan tanggal akhir. Yang terlewat tidak menumpuk.
+  - Mengubah atau menghapus: pilih "Yang ini saja" atau semua berikutnya. Semua aturan ada di halaman Loop, "Berulang".
+- **Kapasitas harian** (Settings, bawaan 6 jam): peringatan saat hari itu kepenuhan, dengan tombol pindah ke hari terdekat yang muat. Tidak pernah melarang. Cicil otomatis melewati hari penuh. Kalender menampilkan "5 / 6 jam".
+- **Tinjauan mingguan** dibuka dengan angka: task selesai, jam fokus, dan pembagiannya per Loop.
+- Perbaikan Cari: teks "+ Tambah" yang sedang diketik tidak hilang, Tab tetap di dalam dialog, link tanpa nama tampil alamatnya.
+- Task berulang perlu server 0.10.
 
 ### 0.12.0 — 24 Des · Today dan fokus
 - **Perlu perhatian** di Today: paling banyak 3 hal, tiap baris punya tombol aksi (Sudah, Tagih, Jadwalkan, Pilih langkah). Jenisnya digilir, jadi satu jenis tidak memenuhi semuanya. Sisanya di "Lihat lagi".
@@ -201,6 +209,11 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 
 ## 📱 HP (Android)
 
+### 2.11 — 24 Des · Berulang, kapasitas, angka mingguan
+- **Task berulang, kapasitas harian, angka mingguan**: sama dengan PC 0.13.0. Alarm pengulangan tetap berbunyi tanpa internet.
+- Perbaikan: status project di Perlu perhatian selalu terbaru, dan alarm Pomodoro lama berhenti saat fokus baru dimulai.
+- Task berulang perlu server 0.10.
+
 ### 2.10 — 24 Des · Today dan fokus
 - **Perlu perhatian, Penting belum dijadwalkan, pilih task saat fokus, Cari**: sama dengan PC 0.12.0. Cari ada di ikon kaca pembesar.
 - **Alarm Pomodoro seperti di PC**: berbunyi berulang sampai ditutup, paling lama 20 detik, dengan tombol Oke, Lewati, Stop. Tetap mengikuti mode senyap HP.
@@ -296,6 +309,11 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## ☁️ Server
+
+### 0.10.0 — 24 Des
+- **Task berulang**: pengulangan disiapkan dua minggu ke depan sebagai task biasa, jadi aplikasi versi lama pun ikut berdering.
+- Cicil dan penjadwalan lewat Claude memperhitungkan kapasitas harian.
+- Konektor Claude: membuat, mengubah, dan menjeda task berulang, serta angka mingguan. Tetap tanpa alat hapus.
 
 ### 0.9.0 — 24 Des
 - **Perbaikan penting**: permintaan yang datang bersamaan bisa saling tertukar. Akibatnya HP atau PC kadang ter-logout sendiri atau gagal sinkron. Bug ini sudah ada sejak versi sebelumnya.
