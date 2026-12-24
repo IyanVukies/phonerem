@@ -72,7 +72,7 @@ function voiceAppend({ d, key }, s) {
 const voiceDrop = () => { V.queue = []; if (V.err && V.err.go === voicePump) V.err = null; mic("cancel").catch(() => {}); voicePaint(); };
 
 /* ------------------------------------------------------------------ pengenal suara (model) */
-const voiceStatus = () => (PC_VOICE() ? mic("status").then((x) => { V.pc = x; }, () => { V.pc = { engine: false }; }).then(voicePaint) : null);
+const voiceStatus = () => (PC_VOICE() ? mic("status").then((x) => { V.pc = x || { engine: false }; }, () => { V.pc = { engine: false }; }).then(voicePaint) : null);
 async function voiceDownload() {
   if (V.dl) return; const me = (V.dl = { got: V.pc.part || 0, all: V.pc.size }); V.dlErr = ""; voicePaint();
   try { await mic("download"); } catch (e) { if (V.dl === me && e !== "batal") V.dlErr = String(e); }

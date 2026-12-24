@@ -1,25 +1,31 @@
 """Aplikasi yang TERPASANG di Windows, dengan mikrofon tiruan berisi ucapan asli: unduh model dari layarnya, rekam, teks muncul, dering tetap bunyi.
    python suara_windows.py <timeloo.exe> <mik.wav> <teks1> <teks2>"""
-import os, re, subprocess, sys, time
+import os, re, subprocess, sys, time, winreg
 from pathlib import Path
 import psutil
 from playwright.sync_api import sync_playwright
 
 exe, wav, *refs = sys.argv[1:]; port = 9333
-env = dict(os.environ, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-port={port} --use-fake-device-for-media-stream --use-file-for-fake-audio-capture={Path(wav).resolve()}%noloop")
-app = subprocess.Popen([exe], env=env); words = lambda s: re.findall(r"\w+", s.lower())
+args = f"--remote-debugging-port={port} --use-fake-device-for-media-stream --use-file-for-fake-audio-capture={Path(wav).resolve()}%noloop"
+for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):  # proses admin mengabaikan variabel lingkungan, jadi lewat kebijakan WebView2
+    with winreg.CreateKey(root, r"Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments") as k: winreg.SetValueEx(k, "timeloo.exe", 0, winreg.REG_SZ, args)
+for q in psutil.process_iter(["name"]):  # sisa tes sebelumnya memakai folder data yang sama
+    if q.info["name"] == "msedgewebview2.exe": q.kill()
+time.sleep(2); app = subprocess.Popen([exe], env=dict(os.environ, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=args)); words = lambda s: re.findall(r"\w+", s.lower())
 kids = lambda: [q for q in psutil.process_iter(["name"]) if q.info["name"] == "whisper-cli.exe"]
 
 
 def wait(f, sec, what):
-    end = time.time() + sec
+    end, last = time.time() + sec, None
     while time.time() < end:
         try:
             v = f()
             if v: return v
-        except Exception: pass
+        except Exception as e: last = e
         time.sleep(.1)
-    raise SystemExit("GAGAL: " + what)
+    for q in psutil.process_iter(["name"]):
+        if q.info["name"] in ("timeloo.exe", "msedgewebview2.exe"): print(q.pid, " ".join(q.cmdline())[:900])
+    raise SystemExit(f"GAGAL: {what} ({last})")
 
 
 with sync_playwright() as pw:
