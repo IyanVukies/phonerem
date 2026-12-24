@@ -1,0 +1,39 @@
+# Kontrak: Catat dengan suara (server 0.11.0, HP 2.12)
+
+Bicara bebas sampai beberapa menit, AI menyusun beberapa usulan task, **pengguna mengecek dan menyetujui dulu**, baru disimpan. Kontrak lama tetap berlaku (`manage-project.md`, `berulang-kapasitas.md`).
+Ruang lingkup: hanya **membuat** (task, sesi, berulang, menunggu). Tidak mengubah, menyelesaikan, atau menghapus yang sudah ada.
+
+## Alur di HP
+1. Tombol mikrofon di header Beranda (dan pintasan ikon aplikasi "Catat suara"). Layar **Catat suara**: Rekam → teks muncul sambil bicara → Selesai. Teks bisa diketik, ditempel, atau dibetulkan sebelum dikirim, jadi layar ini juga jalan tanpa izin mikrofon.
+2. **Susun task** → `POST /v1/voice/parse` → layar **Cek dulu**: satu kartu per usulan.
+3. Tiap kartu: centang (bawaan ikut), judul, ringkasan (Loop/Project, waktu, durasi, ulangi, menunggu), tanda "Cek: …" untuk isi `unsure`, kutipan ucapannya, ketuk untuk mengubah, dan Buang. Bentrok dan kapasitas ditampilkan dengan aturan yang sudah ada.
+4. **Simpan N task** → operasi biasa lewat antrean offline yang ada, satu bar **Urungkan** untuk semuanya. Tidak ada yang tersimpan sebelum tombol ini.
+- Teks disimpan sebagai draf di HP sampai task-nya disimpan atau dibuang: tidak hilang kalau aplikasi tertutup, internet putus, atau AI gagal. Menyusun butuh internet; teksnya bisa ditulis tanpa internet.
+- Pengenal suara: `SpeechRecognizer` bawaan, `id-ID`, hasil sementara tampil, sesi disambung otomatis sampai pengguna menekan Selesai (batas 10 menit). Audio tidak disimpan. Kalimat di layar: "Suara diproses layanan suara HP ini. Teksnya dikirim ke AI yang dipasang di servermu."
+
+## Endpoint
+`GET /v1/voice/status` → `{"ready": bool, "model": str|null, "host": str|null}`. 404 = server lama → "Server perlu di-update".
+
+`POST /v1/voice/parse` `{"text": 1..12000 huruf}` → 200:
+```json
+{"items": [{
+  "title": "Revisi bab 3", "notes": "", "project_id": "…|null", "plan_id": "…|null",
+  "kind": "work|reminder", "priority": 1, "estimate_min": 60, "due": "YYYY-MM-DD|null",
+  "start": "YYYY-MM-DDTHH:MM|null",
+  "repeat": {"freq": "week", "every": 1, "days": [1, 4], "month_day": null, "time": "19:00|null", "start_date": "YYYY-MM-DD", "until": null} ,
+  "waiting": {"for": "Pak Budi", "what": "data suplai", "chase": "YYYY-MM-DD"},
+  "unsure": ["start"], "quote": "potongan ucapan"
+}], "note": "kalimat pendek atau kosong"}
+```
+- `repeat` dan `waiting` null kalau tidak ada. `start` waktu lokal Asia/Jakarta. Kalau `repeat` terisi, `start` dan `due` null.
+- `unsure`: nama kolom yang ditebak atau tidak jelas (`title, loop, kind, priority, estimate, due, start, repeat, waiting`). Boleh kosong.
+- `items` kosong = tidak ada pekerjaan di ucapannya; `note` menjelaskan.
+- Endpoint ini **tidak menulis apa pun** ke database.
+- Galat, `detail` siap tampil: 409 "AI belum dipasang di server" · 422 teks kosong/terlalu panjang · 429 batas harian · 502 AI menolak/salah jawab (kunci salah, saldo habis, bukan JSON) · 504 AI tidak menjawab. Teks draf tetap ada, tombol Coba lagi.
+- Bisa sampai 60 detik: klien memakai batas waktu 75 detik, tidak lewat antrean, dan bisa dibatalkan.
+
+## Server
+- Pengaturan di `ai.json` pada folder data (0600): `url`, `key`, `model`. Dibaca tiap permintaan. API apa pun dengan format OpenAI Chat Completions. Dipasang dengan `bash server/deploy/pasang-ai.sh` (bawaan DeepSeek `https://api.deepseek.com`, `deepseek-flash`). Kunci tidak pernah muncul di log, balasan, ekspor, atau cadangan.
+- Yang dikirim ke AI: teks ucapan, tanggal dan jam sekarang, nama Loop dan Project yang aktif. Tidak ada task lain, catatan, atau id.
+- Jawaban AI tidak dipercaya begitu saja: tiap kolom diperiksa server; yang tidak masuk akal dikosongkan dan masuk `unsure`. Instruksi di dalam ucapan tidak bisa menghasilkan apa pun selain usulan.
+- Batas 100 permintaan per hari dan satu permintaan berjalan sekaligus.

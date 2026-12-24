@@ -1,6 +1,6 @@
 # Ide yang disimpan (belum dikerjakan)
 
-## Catat dengan suara (24 Des 2026, ide Tegar)
+## Catat dengan suara (24 Des 2026, ide Tegar): sedang dibuat, lihat suara.md
 Masalah: malas menata task sendiri. Cukup bicara, mis. rekam 3 menit berisi 4 pekerjaan, lalu AI menyusun 4 task. **Tidak langsung dibuat**: semuanya ditampilkan dulu untuk dicek dan dikonfirmasi. Tidak perlu live. API AI-nya bebas dipilih (sudah punya DeepSeek).
 
 Alur: rekam → teks → AI menyusun usulan → layar cek (ubah, buang, setujui) → disimpan, dengan satu Urungkan.
