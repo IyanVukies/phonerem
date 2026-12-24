@@ -10,6 +10,7 @@ Semua endpoint di bawah /v1 butuh `Authorization: Bearer <token>` dari /v1/auth/
 """
 
 import asyncio
+import functools
 import json
 import logging
 import os
@@ -23,10 +24,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
-from . import auth, db, store
+from . import auth, db, repeat, store
 from .store import TABLES, Who, parse_dt as _parse_dt, row as _row
 
-api = FastAPI(title="Timeloo API", version="0.9.0")
+api = FastAPI(title="Timeloo API", version="0.10.0")
 
 
 class MethodOverride:
@@ -144,6 +145,72 @@ class TaskPatch(BaseModel):
     waiting_since: Date | None = None
     chase: Date | None = None
     chase_count: int | None = Field(None, ge=0, le=1000)
+
+
+def _days(v):
+    """[4, 0] -> "0,4"; teks "0,4" juga diterima."""
+    if v is None:
+        return None
+    try:
+        d = {int(x) for x in (v.split(",") if isinstance(v, str) else v)}
+    except (TypeError, ValueError):
+        d = {-1}
+    if not d <= set(range(7)):
+        raise ValueError("hari berupa angka 0 (Minggu) sampai 6 (Sabtu)")
+    return ",".join(map(str, sorted(d))) or None
+
+
+CLOCK = r"^([01]\d|2[0-3]):[0-5]\d$"
+StartDate = Annotated[Date, Field(ge=Date(2000, 1, 1), le=Date(2200, 1, 1))]
+
+
+class RepeatIn(BaseModel):
+    """Aturan task berulang; docs/berulang-kapasitas.md"""
+    id: str | None = Field(None, max_length=50)  # id pengulangan = rt-<id>-<tanggal>, tetap <= 64
+    task_id: str | None = Field(None, description="task yang ada, dijadikan pengulangan pertama")
+    title: str = Field(min_length=1, max_length=300)
+    notes: str = Field("", max_length=10_000)
+    project_id: str | None = None
+    plan_id: str | None = None
+    priority: int | None = Field(2, ge=1, le=3)
+    complexity: int | None = Field(None, ge=1, le=3)
+    kind: Kind = Kind.reminder
+    estimate_min: int | None = Field(None, ge=1, le=24 * 60, description="kosong = sesi 60 menit")
+    freq: Literal["day", "week", "month"]
+    every: int = Field(1, ge=1, le=12)
+    days: str | None = Field(None, description="dikirim sebagai daftar angka, 0 = Minggu; hanya freq week")
+    month_day: int | None = Field(None, ge=1, le=31)
+    time: str | None = Field(None, pattern=CLOCK)
+    ring: bool = True
+    ring_lead_min: int = Field(10, ge=0, le=24 * 60)
+    start_date: StartDate | None = Field(None, description="kosong = hari ini")
+    until: Date | None = None
+    paused: bool = False
+
+    _d = field_validator("days", mode="before")(_days)
+
+
+class RepeatPatch(BaseModel):
+    title: str | None = Field(None, min_length=1, max_length=300)
+    notes: str | None = Field(None, max_length=10_000)
+    project_id: str | None = None
+    plan_id: str | None = None
+    priority: int | None = Field(None, ge=1, le=3)
+    complexity: int | None = Field(None, ge=1, le=3)
+    kind: Kind | None = None
+    estimate_min: int | None = Field(None, ge=1, le=24 * 60)
+    freq: Literal["day", "week", "month"] | None = None
+    every: int | None = Field(None, ge=1, le=12)
+    days: str | None = None
+    month_day: int | None = Field(None, ge=1, le=31)
+    time: str | None = Field(None, pattern=CLOCK)
+    ring: bool | None = None
+    ring_lead_min: int | None = Field(None, ge=0, le=24 * 60)
+    start_date: StartDate | None = None
+    until: Date | None = None
+    paused: bool | None = None
+
+    _d = field_validator("days", mode="before")(_days)
 
 
 class SubtaskIn(BaseModel):
@@ -304,6 +371,7 @@ def _insert(table: str, values: dict, response: Response | None = None) -> dict:
 
 def _update(table: str, id_: str, body: BaseModel, user: dict | None, base_rev: int | None) -> dict:
     ch = _plain(body.model_dump(exclude_unset=True))
+    repeat.fresh()
     with db.tx() as con:
         done = ch.pop("done", None) if "done_at" in TABLES[table] else None
         if done is not None and done != bool(store.get(con, table, id_)["done_at"]):
@@ -312,6 +380,7 @@ def _update(table: str, id_: str, body: BaseModel, user: dict | None, base_rev: 
 
 
 def _delete(table: str, id_: str, batch: str | None, tasks: str = "keep") -> Response:
+    repeat.fresh()
     with db.tx() as con:
         store.delete(con, table, id_, batch, tasks)
     return Response(status_code=204)
@@ -460,6 +529,7 @@ def list_tasks(
     include_done: bool = True,
     user=Depends(auth.current_user),
 ):
+    repeat.fresh()
     sql = ("SELECT t.*, "
            "(SELECT COUNT(*) FROM subtasks s WHERE s.task_id = t.id AND s.deleted = 0) AS subtasks_total, "
            "(SELECT COUNT(*) FROM subtasks s WHERE s.task_id = t.id AND s.deleted = 0 AND s.done = 1) AS subtasks_done "
@@ -487,6 +557,35 @@ def update_task(id_: str, body: TaskPatch, base_rev: BaseRev = None, user=Depend
 @api.delete("/v1/tasks/{id_}", status_code=204)
 def delete_task(id_: str, batch: Batch = None, user=Depends(auth.current_user)):
     return _delete("tasks", id_, batch)
+
+
+# --- task berulang: aturannya; tiap pengulangan muncul sebagai task biasa
+@api.get("/v1/repeats")
+def list_repeats(user=Depends(auth.current_user)):
+    return [_row(r) for r in db.get_con().execute("SELECT * FROM repeats WHERE deleted = 0 ORDER BY created_at")]
+
+
+@api.post("/v1/repeats", status_code=201)
+def create_repeat(body: RepeatIn, response: Response = None, user=Depends(auth.current_user)):
+    """Balasan {repeat, tasks, blocks}: aturan + semua pengulangan yang sudah disiapkan."""
+    repeat.fresh()
+    v = _plain(body.model_dump(exclude={"task_id"}))
+    v["start_date"] = v["start_date"] or repeat.today()
+    with db.tx() as con:
+        res, created = repeat.create(con, v, body.task_id)
+    _status(response, created)
+    return res
+
+
+@api.patch("/v1/repeats/{id_}")
+def update_repeat(id_: str, body: RepeatPatch, base_rev: BaseRev = None, user=Depends(auth.current_user)):
+    """Ini dan berikutnya: pengulangan terbuka mulai hari ini ikut berubah, kecuali yang pernah diubah sendiri."""
+    return _update("repeats", id_, body, user, base_rev)
+
+
+@api.delete("/v1/repeats/{id_}", status_code=204)
+def delete_repeat(id_: str, batch: Batch = None, user=Depends(auth.current_user)):
+    return _delete("repeats", id_, batch)
 
 
 # --- subtask (checklist di dalam task)
@@ -524,6 +623,7 @@ def list_blocks(
         a, b = int(_parse_dt(from_).timestamp()), int(_parse_dt(to).timestamp())
     except ValueError as e:
         raise HTTPException(422, str(e))
+    repeat.fresh()
     rows = db.get_con().execute(
         "SELECT * FROM blocks WHERE deleted = 0 AND start_ts < ? AND end_ts > ? ORDER BY start_ts", (b, a)
     )
@@ -571,6 +671,7 @@ def today(
     day = date or datetime.now(zone).date()
     start = datetime(day.year, day.month, day.day, tzinfo=zone)
     a, b = int(start.timestamp()), int((start + timedelta(days=1)).timestamp())
+    repeat.fresh()
     con = db.get_con()
     blocks = [_row(r) for r in con.execute(
         "SELECT b.*, t.title AS task_title, t.status AS task_status, t.project_id, p.name AS project_name, "
@@ -749,6 +850,7 @@ def put_pref(key: str, body: PrefIn, user=Depends(auth.current_user)):
 def sync(since: int = Query(0, ge=0), user=Depends(auth.current_user)):
     """Semua perubahan (termasuk yang dihapus, deleted=true) sejak rev tertentu.
     epoch berganti setelah pemulihan cadangan: klien membuang salinannya lalu mengambil ulang dari since=0."""
+    repeat.fresh()
     with db.read() as con:
         out: dict[str, Any] = {"rev": db.current_rev(), "epoch": db.epoch(con)}
         for table in TABLES:
@@ -832,12 +934,13 @@ _MCP_PREFIXES = ("/mcp", "/.well-known/", "/register", "/authorize", "/token", "
 
 
 async def _purge_daily() -> None:
-    """Kosongkan isi tempat sampah yang lewat 30 hari: saat server mulai, lalu sekali sehari."""
+    """Siapkan task berulang dan kosongkan isi tempat sampah yang lewat 30 hari: saat server mulai, lalu sekali sehari."""
     while True:
-        try:
-            await asyncio.to_thread(store.purge)
-        except Exception:  # jangan sampai server ikut mati
-            logging.getLogger("uvicorn.error").exception("gagal membersihkan tempat sampah")
+        for job in (functools.partial(repeat.fresh, True), store.purge):
+            try:
+                await asyncio.to_thread(job)
+            except Exception:  # jangan sampai server ikut mati
+                logging.getLogger("uvicorn.error").exception("tugas harian gagal")
         await asyncio.sleep(86400)
 
 
