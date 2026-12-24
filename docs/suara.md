@@ -1,4 +1,4 @@
-# Kontrak: Catat dengan suara (server 0.11.0, HP 2.12)
+# Kontrak: Catat dengan suara (server 0.11.0, HP 2.12, PC 0.14.0)
 
 Bicara bebas sampai beberapa menit, AI menyusun beberapa usulan task, **pengguna mengecek dan menyetujui dulu**, baru disimpan. Kontrak lama tetap berlaku (`manage-project.md`, `berulang-kapasitas.md`).
 Ruang lingkup: hanya **membuat** (task, sesi, berulang, menunggu). Tidak mengubah, menyelesaikan, atau menghapus yang sudah ada.
@@ -10,6 +10,13 @@ Ruang lingkup: hanya **membuat** (task, sesi, berulang, menunggu). Tidak menguba
 4. **Simpan N task** → operasi biasa lewat antrean offline yang ada, satu bar **Urungkan** untuk semuanya. Tidak ada yang tersimpan sebelum tombol ini.
 - Teks disimpan sebagai draf di HP sampai task-nya disimpan atau dibuang: tidak hilang kalau aplikasi tertutup, internet putus, atau AI gagal. Menyusun butuh internet; teksnya bisa ditulis tanpa internet.
 - Pengenal suara: `SpeechRecognizer` bawaan, `id-ID`, hasil sementara tampil, sesi disambung otomatis sampai pengguna menekan Selesai (batas 10 menit). Audio tidak disimpan. Kalimat di layar: "Suara diproses layanan suara HP ini. Teksnya dikirim ke AI yang dipasang di servermu."
+
+## Alur di PC
+Sama dengan HP (Rekam → teks → Susun task → Cek dulu → Simpan N task, satu Urungkan), dibuka dari tombol "Catat suara" di sidebar dekat Cari dan Ctrl+Shift+M. Bedanya hanya suara ke teks:
+- **Whisper lokal** (`small`, versi ringkas `ggml-small-q5_1.bin`, 190 MB, sha256 `ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb`), bahasa `id`. Suara tidak keluar dari PC dan jalan tanpa internet. Hasil uji di laptop Tegar: 1 menit suara diproses 19 sampai 39 detik.
+- Model diunduh sekali saat pertama dipakai, setelah pengguna menekan "Unduh (190 MB)"; ada kemajuan, bisa dibatalkan, dilanjutkan, dan diperiksa sha256-nya. Sebelum itu pengguna tetap bisa mengetik atau menempel teks.
+- Selagi merekam, ucapan yang sudah selesai (jeda) langsung diproses di belakang supaya teks muncul bertahap. Paling banyak setengah jumlah core, prioritas rendah, maks 10 menit. Berkas audio sementara dihapus segera setelah diproses dan saat aplikasi mulai.
+- Kalimat di layar: "Suara diproses di PC ini. Teksnya dikirim ke AI yang dipasang di servermu."
 
 ## Endpoint
 `GET /v1/voice/status` → `{"ready": bool, "model": str|null, "host": str|null}`. 404 = server lama → "Server perlu di-update".
