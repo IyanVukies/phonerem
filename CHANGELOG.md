@@ -6,8 +6,8 @@ Satu sistem, tiga bagian yang saling sinkron:
 
 | Bagian | Versi terbaru | Isi |
 |---|---|---|
-| 🖥️ **PC (Windows)** | **0.14.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
-| 📱 **HP (Android)** | **2.12** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
+| 🖥️ **PC (Windows)** | **0.15.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
+| 📱 **HP (Android)** | **2.13** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
 | ☁️ **Server** | **0.11.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
 
 Urutan: terbaru di atas. Semua tanggal 2026.
@@ -15,6 +15,13 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## 🖥️ PC (Windows)
+
+### 0.15.0 — 24 Des · Catat suara dari widget dan Toki
+- **Widget punya tombol Catat.** Sekali tekan langsung merekam: jam dan teksnya tampil di widget, dengan tombol Batal dan Selesai. Saat ada jadwal atau pertanyaan, tombolnya jadi ikon mikrofon.
+- **Toki: klik kanan → Catat suara.** Klik Toki sekali untuk selesai.
+- Setelah Selesai, jendela Timeloo terbuka di **Cek dulu**. Tidak ada yang tersimpan sebelum disetujui.
+- Rekaman dari widget tetap jalan walau jendela utama tertutup. Kalau masih ada draf atau usulan yang belum disimpan, yang dibuka adalah draf itu.
+- Menu klik kanan Toki dirapatkan supaya semua pilihannya muat, juga di ukuran 0,75×.
 
 ### 0.14.0 — 24 Des · Catat suara
 - **Catat suara** di sidebar, atau Ctrl+Shift+M: bicara bebas sampai 10 menit, teksnya muncul bertahap dan bisa dibetulkan. Mengetik atau menempel teks juga bisa.
@@ -215,6 +222,11 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## 📱 HP (Android)
+
+### 2.13 — 24 Des · Mikrofon di widget
+- **Tombol mikrofon di widget** kecil, sedang, tipis, besar, dan Toki lebar: membuka Catat suara dan langsung merekam.
+- Kalau masih ada usulan yang belum disimpan, yang dibuka adalah usulan itu, bukan rekaman baru.
+- Widget tipis: ikonnya tidak lagi menempel di tepi.
 
 ### 2.12 — 24 Des · Catat suara
 - **Catat suara**: ikon mikrofon di Beranda, atau tekan lama ikon aplikasi. Bicara bebas sampai 10 menit, betulkan teksnya, lalu **Susun task**.

@@ -283,7 +283,7 @@ def tagih(br, a, d):
     x.loop("Kuliah"); p.locator(".lsec-h .tabs button", has_text="Ringkasan").click(); chk("menunggu tidak masuk prioritas", "Telat tapi menunggu" not in p.inner_text(".sum-wrap")); p.locator(".lsec-h .tabs button", has_text="Papan").click(); chk("menunggu tetap terlihat di papan", "Telat tapi menunggu" in p.inner_text(".waits")); x.shot("papan-menunggu")
     for name, size in (("pet", (210, 200)), ("widget", (300, 276))):
         q = x.page(*size); q.add_init_script(STUB.replace("SCALE", "1")); q.goto(f"{U}/{name}.html"); q.wait_for_timeout(900); q.evaluate("document.body.style.background='#D8E4EA'"); q.screenshot(path=str(OUT / f"tagih-{name}.png")); tx = q.inner_text("body"); chk(f"{name} menagih", "sudah ada?" in tx and "Tagih" in tx, tx)
-        q.locator("button", has_text=re.compile("^Tagih$")).click(); q.locator("button", has_text=re.compile("^Sudah$")).click(); chk(f"{name} mengirim aksi", q.evaluate("__ev") == ["chase:" + d["t3"], "got:" + d["t3"]], q.evaluate("__ev"))
+        q.locator("button", has_text=re.compile("^Tagih$")).click(); q.locator("button", has_text=re.compile("^Sudah$")).click(); chk(f"{name} mengirim aksi", q.evaluate("__ev") == ["voice:hello", "chase:" + d["t3"], "got:" + d["t3"]], q.evaluate("__ev"))
         if name == "pet": q.locator("button", has_text="Nanti").click(); q.wait_for_timeout(300); chk("Nanti 3 jam: Toki diam", "sudah ada?" not in q.inner_text("#bubble")); p.evaluate("Stale.unlater('chase:%s')" % d["t3"])
         q.close()
     p.evaluate("dailyAction('chase:%s')" % d["t3"]); p.wait_for_timeout(200); chk("Tagih dari Toki membuka pesannya", p.evaluate("document.activeElement.id") == "msg-" + d["t3"]); p.keyboard.press("End"); p.keyboard.type(" Makasih!"); p.click("text=Salin pesan"); x.idle(); r = a.rows("tasks")[d["t3"]]
@@ -364,7 +364,7 @@ def lama_tetap(br, a, d):
     due = day(1); P = a("POST", "/v1/projects", {"name": "Percobaan"})["id"]; t1 = a("POST", "/v1/tasks", {"title": "Ambil data SPBU Coco", "project_id": d["L"]["Kuliah"], "due": due})["id"]; b1 = a("POST", "/v1/blocks", {"task_id": t1, "start": at(-2, 9), "end": at(-2, 10), "ring_lead_min": 80})["id"]
     t2 = a("POST", "/v1/tasks", {"title": "PPT kick-off", "kind": "work"})["id"]; a("POST", "/v1/blocks", {"task_id": t2, "start": at(-1, 9), "end": at(-1, 10)}); t3 = a("POST", "/v1/tasks", {"title": "Coba-coba", "project_id": P})["id"]
     x = App(br, stub=True); p = x.p; x.S(REVIEWED); x.nav("Today"); x.shots("today"); p.click("text=/^Lihat \\d+ lagi$/"); chk("2 kartu sudah?", p.locator(".attn .stale").count() == 2)
-    q = x.page(210, 200); q.add_init_script(STUB.replace("SCALE", "1")); q.goto(U + "/pet.html"); q.wait_for_timeout(900); q.locator("#bubble .q button").nth(0).click(); q.locator("#bubble .q button").nth(1).click(); chk("Toki: done & move", q.evaluate("__ev") == ["done:" + t2, "move:" + t2], q.evaluate("__ev")); q.close()
+    q = x.page(210, 200); q.add_init_script(STUB.replace("SCALE", "1")); q.goto(U + "/pet.html"); q.wait_for_timeout(900); q.locator("#bubble .q button").nth(0).click(); q.locator("#bubble .q button").nth(1).click(); chk("Toki: done & move", q.evaluate("__ev") == ["voice:hello", "done:" + t2, "move:" + t2], q.evaluate("__ev")); q.close()
     w = x.page(300, 276); w.add_init_script(STUB.replace("SCALE", "1")); w.goto(U + "/widget.html"); w.wait_for_timeout(500); chk("widget bertanya", "SUDAH?" in w.inner_text("body")); w.close()
     p.locator(".stale", has_text="SPBU").locator("text=Geser").click(); p.locator(".modal .btn.primary").click(); x.idle(); nb = [b for b in a.rows("blocks").values() if b["task_id"] == t1]; chk("geser pengingat: sesi yang sama", len(nb) == 1 and nb[0]["id"] == b1 and nb[0]["start"][:10] == due and nb[0]["ring_lead_min"] == 80, nb)
     p.locator(".stale", has_text="PPT").locator("text=Geser").click(); p.locator(".modal .btn.primary").click(); x.idle(); chk("geser kerja: sesi baru", len([b for b in a.rows("blocks").values() if b["task_id"] == t2]) == 2 and p.locator(".stale").count() == 0)
@@ -571,6 +571,60 @@ def suara(br, a, d):
     chk("Selesai tetap kena selagi teks datang", x.S("V.rec") is None and p.input_value("#vc-text").endswith("Masuk."), p.input_value("#vc-text")); x.end("suara")
 
 
+def suara_widget(br, a, d):
+    """Merekam dari widget dan Toki: jendela utama yang bekerja (tersembunyi), jendelanya baru dibuka di Cek dulu. Kejadian antar jendela diteruskan dari sini."""
+    x = voice_app(br, say=["Besok rapat."], wait=300); p = x.p; st = {"code": 200, "wait": 0}
+    def reply(r):
+        if r.request.method != "POST": return r.continue_()
+        if st["wait"]: time.sleep(st["wait"])
+        r.fulfill(status=st["code"], json={"items": [ITEM(title="Rapat lab")], "note": ""} if st["code"] == 200 else {"detail": "Saldo AI habis."}, headers={"Access-Control-Allow-Origin": "*"})
+    x.cx.route("**/v1/voice/status", lambda r: r.fulfill(json={"ready": True, "model": "m", "host": "h"}, headers={"Access-Control-Allow-Origin": "*"})); x.cx.route("**/v1/voice/parse", reply)
+    ST = STUB.replace("SCALE", "1"); w = x.page(300, 276); w.add_init_script(ST); w.goto(U + "/widget.html"); t = x.page(210, 200); t.add_init_script(ST); t.goto(U + "/pet.html"); w.wait_for_timeout(500)
+    p.evaluate("()=>{window.__mini=[];const e=window.__TAURI__.event,old=e.emit;e.emit=async(n,v)=>{if(n==='voice-mini')window.__mini.push(v);return old&&old(n,v)};window.__open=()=>window.__calls.filter(c=>c[0]==='open_main').length}")
+    seen = {w: 0, t: 0}
+    def pump(ms=0):
+        """Meneruskan perintah widget/Toki ke jendela utama dan keadaannya kembali."""
+        end = time.time() + ms / 1000
+        while True:
+            for q in (w, t):
+                ev = q.evaluate("__ev"); new, seen[q] = ev[seen[q]:], len(ev)
+                for k in new: p.evaluate("(k)=>{dailyAction(k)}", k)
+            for s in p.evaluate("()=>window.__mini.splice(0)"):
+                for q in (w, t): q.evaluate("(s)=>window.__on['voice-mini']({payload:s})", s)
+            if time.time() >= end: return
+            time.sleep(.05)
+    def until(f, what, ms=8000):
+        end = time.time() + ms / 1000
+        while time.time() < end:
+            pump()
+            if f(): pump(); return True
+            time.sleep(.05)
+        chk(what, False, (w.inner_text("body"), t.inner_text("#bubble"), p.evaluate("JSON.stringify([V.mini,V.busy,V.queue.length,V.err,V.micErr,V.d])"))); return False
+    btn = lambda s: w.locator(".w-btn", has_text=s); opened = lambda: p.evaluate("__open()"); W = lambda n: w.screenshot(path=str(OUT / f"{n}.png")); K = lambda n: t.screenshot(path=str(OUT / f"{n}.png")); view = p.evaluate("UI.view")
+    W("widget-suara-awal"); chk("tombol Catat ada", w.locator("[aria-label='Catat suara']").count() == 1); w.locator("[aria-label='Catat suara']").click()
+    until(lambda: btn("Selesai").count(), "widget masuk mode merekam"); W("widget-suara-rekam"); t.wait_for_timeout(500); K("toki-suara-rekam"); chk("jendela utama tidak dibuka dan tidak pindah halaman", opened() == 0 and p.evaluate("UI.view") == view); chk("Toki ikut", "Merekam" in t.inner_text("#bubble") and "Selesai" in t.inner_text("#bubble"), t.inner_text("#bubble"))
+    p.evaluate("window.__on['main-hidden']&&window.__on['main-hidden']({})"); chk("jendela utama ditutup: rekaman jalan terus", p.evaluate("!!V.rec"))
+    p.evaluate("__v.talk(true)"); pump(1200); p.evaluate("__v.talk(false)"); until(lambda: "Besok rapat." in w.inner_text("body"), "teks tampil di widget selagi merekam"); pump(1200); W("widget-suara-teks"); chk("jam berjalan", w.inner_text("#w-time") not in ("0.00", ""), w.inner_text("#w-time")); chk("widget muat", w.evaluate("document.documentElement.scrollHeight<=276&&document.querySelector('#w').scrollHeight<=document.querySelector('#w').clientHeight+1"))
+    st["wait"] = .6; btn("Selesai").click(); until(lambda: "MENYUSUN" in w.inner_text("body"), "menyusun tampil"); W("widget-suara-susun"); until(lambda: opened() == 1, "jendela dibuka"); chk("langsung di Cek dulu", "Cek dulu" in p.inner_text("h1") and "Rapat lab" in p.inner_text(".vc"), p.inner_text(".main")); chk("belum ada yang tersimpan", a.one("tasks", title="Rapat lab") is None); pump(100); chk("widget kembali biasa", "MEREKAM" not in w.inner_text("body") and btn("Batal").count() == 0, w.inner_text("body")); st["wait"] = 0
+    # usulan lama belum disimpan: tidak merekam di atasnya
+    w.locator("[aria-label='Catat suara']").click(); until(lambda: opened() == 2, "dibuka ke usulan lama"); chk("usulan lama tetap, tidak merekam", p.evaluate("!V.rec&&!V.mini&&V.d.items.length===1"))
+    p.evaluate("voiceClear()"); p.evaluate("__v.say=['Salah.','Beli tinta.','Gagal.']")
+    # Batal selagi merekam dan selagi AI menyusun: tidak ada sisa
+    w.locator("[aria-label='Catat suara']").click(); until(lambda: btn("Selesai").count(), "merekam lagi"); p.evaluate("__v.talk(true)"); pump(800); p.evaluate("__v.talk(false)"); until(lambda: "Salah." in w.inner_text("body"), "teks kedua"); btn("Batal").click(); pump(400); chk("Batal: bersih, mikrofon mati, jendela tidak dibuka", p.evaluate("!V.rec&&!V.mini&&!V.d.text&&__v.track.readyState==='ended'") and opened() == 2)
+    # Toki: klik kanan, lalu klik sekali untuk selesai
+    t.locator("#toki").click(button="right"); K("toki-suara-menu")
+    for hh in (200, 170): t.set_viewport_size({"width": 210, "height": hh}); chk(f"menu Toki muat {hh}", t.evaluate("document.getElementById('menu').getBoundingClientRect().top>=0"))
+    t.set_viewport_size({"width": 210, "height": 200}); t.click("#m-voice"); until(lambda: "Merekam" in t.inner_text("#bubble"), "Toki merekam"); p.evaluate("__v.talk(true)"); pump(900); t.locator("#toki").click(); chk("klik Toki tidak membuka widget", "pet_to_widget" not in [c[0] for c in t.evaluate("__calls")]); until(lambda: opened() == 3, "Toki: jendela dibuka"); chk("Toki: Cek dulu", p.evaluate("V.d.step") == "check" and p.evaluate("V.d.text") == "Beli tinta."); p.evaluate("voiceClear()")
+    # yang gagal: jendela dibuka dengan penjelasannya, teks tidak hilang
+    st["code"] = 502; w.locator("[aria-label='Catat suara']").click(); until(lambda: btn("Selesai").count(), "merekam untuk galat"); p.evaluate("__v.talk(true)"); pump(900); btn("Selesai").click(); until(lambda: opened() == 4, "AI gagal: jendela dibuka"); chk("AI gagal: pesan dan teksnya ada", "Saldo AI habis" in p.inner_text(".vc-err") and p.input_value("#vc-text") == "Gagal.", p.inner_text(".vc")); p.evaluate("voiceClear()")
+    w.locator("[aria-label='Catat suara']").click(); until(lambda: btn("Selesai").count(), "merekam sunyi"); pump(5600); W("widget-suara-sunyi"); chk("sunyi: diberi tahu di widget", "Belum ada suara" in w.inner_text("body"), w.inner_text("body")); btn("Selesai").click(); until(lambda: opened() == 5, "sunyi: jendela dibuka"); chk("sunyi: penjelasan", "Tidak ada suara" in p.inner_text(".vc"), p.inner_text(".vc"))
+    p.evaluate("__v.mic='NotAllowedError'"); w.locator("[aria-label='Catat suara']").click(); until(lambda: opened() == 6, "mikrofon ditolak: jendela dibuka"); chk("mikrofon ditolak: penjelasan", p.evaluate("!!V.micErr&&!V.mini") and p.evaluate("V.micErr") in p.inner_text(".vc"), p.inner_text(".vc")); p.evaluate("__v.mic=null;__v.model=false")
+    w.locator("[aria-label='Catat suara']").click(); until(lambda: opened() == 7, "belum diunduh: jendela dibuka"); p.wait_for_timeout(200); chk("belum diunduh: tombol unduh", "Unduh" in p.inner_text("#vc-rec"), p.inner_text(".vc"))
+    pump(200); S0 = "(s)=>{window.__on['voice-mini']({payload:s})}"; long = "Senin jam sepuluh rapat TMMIN di Sunter, terus revisi bab tiga paling lambat Jumat, sama kirim laporan mingguan. " * 2
+    w.evaluate(S0, {"on": True, "step": "rec", "t0": int(time.time() * 1000) - 42000, "text": long[-200:]}); W("widget-suara-panjang"); chk("kata terakhir terlihat", w.evaluate("()=>{const a=document.querySelector('.w-say'),b=a.firstElementChild;return b.getBoundingClientRect().bottom<=a.getBoundingClientRect().bottom+1}"))
+    w.evaluate(S0, {"on": True, "step": "ask", "t0": 0, "text": "Besok rapat."}); W("widget-suara-susun"); w.evaluate(S0, {"on": False}); w.evaluate("()=>{const s=JSON.parse(localStorage.pengingat);s.blocks={};s.tasks={};localStorage.pengingat=JSON.stringify(s);render()}"); W("widget-suara-kosong"); w.close(); t.close(); x.end("suara_widget")
+
+
 def suara_sulit(br, a, d):
     """Unduhan, mikrofon bermasalah, pengenal gagal, server lama, AI belum dipasang, offline, ketikan selagi merekam."""
     x = voice_app(br, model=False, dlfail="Unduhan terputus. Cek internet, lalu lanjutkan.", slow=60); p = x.p; H = {"Access-Control-Allow-Origin": "*"}; top = lambda: p.inner_text(".vc-top")
@@ -579,7 +633,7 @@ def suara_sulit(br, a, d):
     p.click("#vc-rec"); p.wait_for_timeout(100); p.click("#vc-rec"); p.wait_for_timeout(200); chk("unduhan dibatalkan", "Lanjutkan unduhan" in top() and "terputus" not in top(), top()); p.click("#vc-rec"); p.wait_for_function("document.getElementById('vc-rec').innerText==='Rekam lagi'"); chk("selesai diunduh: langsung bisa merekam", x.S("V.pc.model"))
     for e, s in (("NotAllowedError", "tidak diizinkan"), ("NotFoundError", "Tidak ada mikrofon"), ("NotReadableError", "aplikasi lain")): p.evaluate("(e)=>{__v.mic=e}", e); p.click("#vc-rec"); p.wait_for_timeout(120); chk(f"mikrofon {e}", s in top(), top())
     x.shots("suara-mikrofon"); p.evaluate("()=>{__v.mic=null;__v.say=['Satu.','Dua.'];__v.fail='Pengenal suara gagal (kode 1).'}"); p.click("#vc-rec"); p.wait_for_selector("#vc-time"); p.wait_for_timeout(5700); x.shot("suara-sunyi"); chk("diberi tahu kalau sunyi", p.locator("#vc-quiet").is_visible())
-    p.evaluate("__v.talk(true)"); p.wait_for_timeout(1000); p.click("#vc-rec"); p.wait_for_selector(".vc-err"); chk("pengenal gagal: suaranya disimpan untuk dicoba lagi", "kode 1" in p.inner_text(".vc-err")); p.locator(".vc-err .btn").click(); p.wait_for_function("document.getElementById('vc-text').value==='Bayar listrik Satu.'", timeout=4000)
+    p.evaluate("__v.talk(true)"); p.wait_for_timeout(1000); p.click("#vc-rec"); p.wait_for_selector(".vc-err >> text=kode 1"); chk("pengenal gagal: suaranya disimpan untuk dicoba lagi", "kode 1" in p.inner_text(".vc-err"), p.inner_text(".vc")); p.locator(".vc-err .btn").click(); p.wait_for_function("document.getElementById('vc-text').value==='Bayar listrik Satu.'", timeout=4000)
     # dicabut, dan mengetik selagi teks bertambah
     p.evaluate("__v.wait=700"); p.click("#vc-rec"); p.wait_for_selector("#vc-time"); p.evaluate("__v.talk(true)"); p.wait_for_timeout(900); p.evaluate("()=>{const t=__v.track;t.stop();t.dispatchEvent(new Event('ended'))}"); p.wait_for_timeout(80); p.locator("#vc-text").click(); p.keyboard.press("Control+Home"); p.keyboard.type("Jangan lupa "); p.wait_for_function("document.getElementById('vc-text').value.endsWith('Dua.')", timeout=4000); p.keyboard.type("juga ")
     chk("mikrofon dicabut: yang terekam tetap diproses, ketikan tidak terganggu", p.input_value("#vc-text") == "Jangan lupa juga Bayar listrik Satu. Dua." and "terputus" in top(), (p.input_value("#vc-text"), top()))
@@ -607,7 +661,7 @@ def suara_server(br, a, d):
 
 def main():
     global DIR
-    want = sys.argv[1:]; all_ = [layar, milestone_selesai, buat, konflik, offline, pulih, ketahanan, tagih, tinjau, cadangan, hari_ini, today_sulit, berulang, berulang_offline, kapasitas, angka, suara, suara_sulit, suara_server, lama_tetap, server_09, server_lama]
+    want = sys.argv[1:]; all_ = [layar, milestone_selesai, buat, konflik, offline, pulih, ketahanan, tagih, tinjau, cadangan, hari_ini, today_sulit, berulang, berulang_offline, kapasitas, angka, suara, suara_widget, suara_sulit, suara_server, lama_tetap, server_09, server_lama]
     try:
         PROCS.append(subprocess.Popen([sys.executable, "-m", "http.server", str(WEB), "-d", str(ROOT / "desktop/ui")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)); time.sleep(.8)
         with sync_playwright() as pw:

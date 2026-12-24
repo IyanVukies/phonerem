@@ -63,7 +63,13 @@ class VoiceActivity : Screen() {
         // dimatikan tepat sesudah Simpan: usulannya sudah jadi task, jangan ditawarkan lagi
         d = Voice.load(this)
         if (d.items.isNotEmpty()) { val have = (Cloud.rows(this, "tasks") + Cloud.rows(this, "repeats")).map { it.optString("id") }.toSet(); if (d.items.any { it.id in have }) { d = Voice.done(this, d) } }
+        if (b == null) fromWidget(intent)
     }
+
+    companion object { const val RECORD = "com.pengingat.jadwal.REKAM" }
+    /** Dari tombol mikrofon di widget: merekam begitu layarnya tampil. Usulan yang belum disimpan dan layar yang dibuka lagi dari daftar aplikasi terakhir tidak ikut merekam. */
+    private fun fromWidget(i: Intent?) { if (i?.action != RECORD || i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return; saved = null; d = Voice.load(this); ask = !(d.review && d.items.isNotEmpty()) }
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); fromWidget(i) }
 
     override fun onSaveInstanceState(o: Bundle) { super.onSaveInstanceState(o); o.putStringArrayList("saved", saved); o.putString("editing", editing); o.putString("note", note) }
 

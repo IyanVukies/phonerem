@@ -36,6 +36,11 @@
   .w-dbar { width: 44px; height: 5px; border-radius: 99px; background: var(--soft); overflow: hidden; }
   .w-dbar i { display: block; height: 100%; background: var(--accent); }
   .w-l { margin-top: 0; }
+  .w-mic { display: inline-flex; vertical-align: -2px; } .w-btn:not(.w-ico) .w-mic { margin-right: 5px; } .w-ico { padding: 4px 8px; } .w-hm { display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+  .w-dot { width: 9px; height: 9px; border-radius: 99px; background: var(--muted); flex: none; } .w-dot.on { background: #B5452E; animation: w-pulse 1.6s infinite; } @keyframes w-pulse { 50% { opacity: .35; } }
+  .w-h b { font-variant-numeric: tabular-nums; color: var(--ink); }
+  .w-say { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; } .w-say div { margin-bottom: auto; } .w-say.muted { color: var(--muted); justify-content: flex-start; padding-top: 4px; }
+  @media (prefers-reduced-motion: reduce) { .w-dot.on { animation: none; } }
 </style>
 </head>
 <body>

@@ -1,6 +1,6 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent"
-    android:orientation="horizontal" android:background="@drawable/w_bg" android:padding="0dp" android:gravity="center_vertical" android:paddingStart="14dp" android:paddingEnd="16dp">
+    android:orientation="horizontal" android:background="@drawable/w_bg" android:gravity="center_vertical" android:paddingStart="14dp" android:paddingEnd="12dp">
     <FrameLayout android:layout_width="40dp" android:layout_height="40dp" android:background="@drawable/w_accent_circle">
         <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/ic_w_bell_ring" android:tint="#FFFFFF" android:importantForAccessibility="no" android:layout_gravity="center"/>
     </FrameLayout>
@@ -16,4 +16,8 @@
         <TextView android:id="@+id/tv_unit" android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:text="mnt lagi" android:textSize="11sp" android:textColor="@color/w_muted" />
     </LinearLayout>
+    <FrameLayout android:id="@+id/btn_mic" android:layout_width="40dp" android:layout_height="40dp" android:layout_marginStart="10dp"
+        android:background="@drawable/w_btn_outline" android:contentDescription="Catat suara">
+        <ImageView android:layout_width="18dp" android:layout_height="18dp" android:layout_gravity="center" android:src="@drawable/ic_t_mic" android:tint="@color/w_btn_ink" android:importantForAccessibility="no" />
+    </FrameLayout>
 </LinearLayout>

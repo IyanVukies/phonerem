@@ -49,6 +49,14 @@ with sync_playwright() as pw:
     wait(lambda: p.evaluate("document.getElementById('vc-text').value.length>20"), 120, "menunggu di halaman: " + p.inner_text(".vc-top")); live = p.locator("#vc-time").count(); print(f"teks pertama {time.time() - t0:.0f} dtk setelah Rekam, masih merekam: {bool(live)}"); assert live
     time.sleep(max(0, float(os.environ.get("MIK_DETIK", "0")) + 1 - (time.time() - t0))); p.click("#vc-rec"); t = time.time(); wait(lambda: p.evaluate("!V.busy&&!V.queue.length"), 180, "menunggu di halaman: " + p.inner_text(".vc-top"))
     got = p.input_value("#vc-text"); ref = words(" ".join(refs)); hit = sum(w in words(got) for w in ref) / len(ref); print(f"selesai {time.time() - t:.0f} dtk setelah berhenti, {hit:.0%} kata ketemu\n  {got}"); assert hit > .7, got
+    # dari widget, dengan jendela utama tersembunyi di tray: mikrofon, pewaktu, dan pengenal tetap jalan
+    p.evaluate("()=>{voiceClear();window.__TAURI__.event.emit('daily-action','voice:start')}"); wait(lambda: p.evaluate("!!V.rec&&V.mini===true"), 20, "widget: tidak merekam"); page = lambda n: (p.evaluate("1"), next((q for q in pages() if n in q.url), None))[1]  # evaluate: Playwright baru membaca kabar halaman baru saat dipanggil
+    p.evaluate("()=>{window.__TAURI__.core.invoke('widget_to_pet')}"); t = wait(lambda: page("pet.html"), 15, "Toki tidak muncul: " + str([q.url for q in pages()]))  # halaman yang baru dibuka harus langsung tahu sedang merekam
+    wait(lambda: "Merekam" in t.inner_text("#bubble") or "Belum terdengar" in t.inner_text("#bubble"), 10, "Toki tidak menampilkan rekaman: " + t.inner_text("#bubble")); print("Toki:", t.inner_text("#bubble").replace("\n", " | ")); p.evaluate("()=>{window.__TAURI__.core.invoke('pet_to_widget')}")
+    wv = wait(lambda: page("widget.html"), 15, "halaman widget"); wait(lambda: wv.locator("#w-time").count(), 10, "widget tidak menampilkan rekaman: " + wv.inner_text("body"))
+    u.ShowWindow(u.FindWindowW(None, "Timeloo"), 0); hid = lambda: not u.IsWindowVisible(u.FindWindowW(None, "Timeloo")); wait(hid, 5, "jendela utama tidak tersembunyi"); n0 = p.evaluate("V.rec.cut.level"); a0 = p.evaluate("V.rec.last"); time.sleep(12)
+    print("tersembunyi 12 dtk:", p.evaluate("[!!V.rec, V.mini, (Date.now()-V.rec.last), V.rec.last]"), "widget:", wv.inner_text("#w-time")); assert p.evaluate("!!V.rec&&Date.now()-V.rec.last<3000&&V.rec.last>" + str(a0 + 8000)), "mikrofon berhenti saat jendela tersembunyi"
+    wv.evaluate("daily('voice:cancel')"); wait(lambda: p.evaluate("!V.rec&&!V.mini&&!V.d.text"), 10, "Batal dari widget"); print("widget OK")
     # keluar saat pengenal sedang jalan: proses anaknya ikut mati
     p.evaluate("()=>{window.__TAURI__.core.invoke('voice_transcribe',new Uint8Array(32000*20).map((_,i)=>i%7)).catch(()=>{})}"); wait(kids, 10, "pengenal kedua"); app.kill(); wait(lambda: not kids(), 5, "whisper-cli tertinggal setelah aplikasi mati"); print("whisper-cli ikut berhenti")
 print("SUARA OK")
