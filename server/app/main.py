@@ -14,6 +14,7 @@ import functools
 import json
 import logging
 import os
+import re
 from contextlib import suppress
 from datetime import date as Date, datetime, timedelta, timezone
 from enum import Enum
@@ -24,10 +25,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
-from . import auth, db, repeat, store, voice
+from . import auth, db, repeat, store, toki, voice
 from .store import TABLES, Who, parse_dt as _parse_dt, row as _row
 
-api = FastAPI(title="Timeloo API", version="0.11.0")
+api = FastAPI(title="Timeloo API", version="0.12.0")
 
 
 class MethodOverride:
@@ -827,6 +828,16 @@ def put_pref(key: str, body: PrefIn, user=Depends(auth.current_user)):
         if not all(d in tuple("0123456") for d in days):
             raise HTTPException(422, "hari berupa angka 0 (Minggu) sampai 6 (Sabtu), dipisah koma")
         value = ",".join(sorted(set(days)))
+    elif key == "voice.terms":  # istilah yang sering disebut, dipisah koma
+        value = " ".join(str(body.value).replace("\x00", "").split())
+        if len(value) > 600:
+            raise HTTPException(422, "paling banyak 600 huruf")
+    elif m := re.fullmatch(r"ai\.(rules|loop|read)(?:\.([\w-]{1,64}))?", key):  # aturan pribadi, keterangan dan izin baca per Loop
+        value, most = str(body.value).replace("\x00", "").strip(), {"rules": 2000, "loop": 300, "read": 1}[m[1]]
+        if (m[1] == "rules") == bool(m[2]):
+            raise HTTPException(404, "pengaturan tidak dikenal")
+        if len(value) > most or m[1] == "read" and value not in ("0", "1"):
+            raise HTTPException(422, "nilai harus 0 atau 1" if m[1] == "read" else f"paling banyak {most} huruf")
     elif key in PREFS:
         lo, hi = PREFS[key]
         try:
@@ -902,6 +913,28 @@ class VoiceIn(BaseModel):
 @api.get("/v1/voice/status")
 def voice_status(user=Depends(auth.current_user)):
     return voice.status()
+
+
+class SoundIn(BaseModel):
+    audio: str = Field(max_length=1_400_000)  # base64 dari 30 detik
+    before: str = Field("", max_length=2_000)
+
+
+@api.post("/v1/voice/hear")
+def voice_hear(body: SoundIn, user=Depends(auth.current_user)):
+    """Satu potongan suara (PCM 16 kHz mono 16-bit, base64) -> teks. Tidak menyimpan apa pun. docs/suara.md"""
+    return {"text": voice.hear(body.audio, body.before)}
+
+
+class ChatIn(BaseModel):
+    text: str = Field(max_length=200_000)
+    state: dict | None = Field(None, description="dari balasan sebelumnya, dikirim balik apa adanya")
+
+
+@api.post("/v1/voice/chat")
+def voice_chat(body: ChatIn, user=Depends(auth.current_user)):
+    """Satu giliran ngobrol dengan Toki -> balasan dan usulan. Tidak menyimpan apa pun. docs/toki.md"""
+    return toki.chat(body.text, body.state)
 
 
 @api.post("/v1/voice/parse")

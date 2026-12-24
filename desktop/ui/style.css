@@ -533,3 +533,6 @@ textarea.input.note-in { height: 44px; min-height: 44px; padding: 11px 14px; res
 .vc-form { display: flex; flex-direction: column; gap: 12px; } .vc-3 { display: flex; gap: 10px; } .vc-3 > .field { flex: 1 1 0; min-width: 0; } .vc-3 > .field.vc-nar { flex: 0 0 104px; } .vc-form textarea.input { height: 64px; }
 .field.cek > span { color: #6B4E0C; font-weight: 600; } .field.cek .input, .field.cek .seg3 { box-shadow: 0 0 0 2px #EBD9A6; }
 @media (max-height: 760px) { .side > .nav { padding-top: 7px; padding-bottom: 7px; } .side .brand { padding-bottom: 12px; } .side-h { padding-top: 12px; } .side .proj { padding-top: 6px; padding-bottom: 6px; } }
+.vc-terms { width: 300px; min-height: 64px; resize: vertical; font-size: 13px; line-height: 1.45; }
+.vc-auto { color: var(--ok); font-size: 13px; }
+.ai-loop { width: 360px; gap: 12px; } .ai-loop .input { flex: 1; min-width: 0; } #ai-rules { width: 360px; min-height: 96px; }

@@ -45,9 +45,22 @@ Sama dengan HP (Rekam → teks → Susun task → Cek dulu → Simpan N task, sa
 - Jawaban AI tidak dipercaya begitu saja: tiap kolom diperiksa server; yang tidak masuk akal dikosongkan dan masuk `unsure`. Instruksi di dalam ucapan tidak bisa menghasilkan apa pun selain usulan.
 - Batas 100 permintaan per hari dan satu permintaan berjalan sekaligus.
 
-## Dari widget dan Toki (PC 0.15, HP 2.13)
+## Dari widget dan Toki (PC 0.15, HP 2.13; sejak PC 0.17 lihat toki.md)
 
 - **PC:** perekamnya tetap jendela utama, walau tersembunyi di tray. Widget dan Toki mengirim `daily-action` berisi `voice:start`, `voice:stop`, `voice:cancel`, atau `voice:hello` (minta keadaan terakhir). Jendela utama membalas lewat kejadian `voice-mini`: `{on, step: start|rec|text|ask, t0, quiet, text}` (200 huruf terakhir).
 - `V.mini` menandai rekaman dari widget. Selesai → semua suara jadi teks → `voiceParse()` → `open_main` di Cek dulu. Kalau ada yang gagal, jendela dibuka dengan teks dan penjelasannya.
 - Tidak merekam baru kalau ada draf, usulan, atau rekaman lain: jendela utama dibuka ke sana. Batal hanya membuang rekaman itu.
 - **HP:** `btn_mic` di widget membuka `VoiceActivity` dengan aksi `REKAM`. Rekaman mulai sekali saat layar tampil; tidak saat layar diputar, dibuka dari riwayat aplikasi, atau masih ada usulan.
+
+## Suara lewat server (server 0.12, PC 0.16)
+
+- `POST /v1/voice/hear` `{audio: base64 PCM 16 kHz mono 16-bit, 0,2–30 detik; before: teks sebelumnya}` → `{text}`. Diteruskan ke `<url>/audio/transcriptions` (format OpenAI) dengan `language=id` dan `prompt` = istilah, nama Loop dan Project, lalu 200 huruf terakhir. Tidak disimpan dan tidak dicatat.
+- Pengaturan di `telinga.json` (0600), dipasang dengan `pasang-suara.sh`. `GET /v1/voice/status` menambah `hear: {model, host}` atau null. Galat: 409 belum dipasang, 429 jatah habis, 502/504 penyedianya bermasalah.
+- Istilah ada di pengaturan `voice.terms` (dipisah koma, paling banyak 600 huruf, ikut sinkron).
+- PC: `listen()` memakai server kalau ada, selain itu whisper.cpp lokal. Kalau gagal dan model lokal ada, lokal dipakai selama semenit sebelum mencoba server lagi. Pilihan "PC ini" (`voiceLocal`) berlaku per PC dan membuat suara tidak pernah dikirim.
+- HP tetap memakai pengenal suara Android.
+
+## Jam dipilihkan (server 0.12, PC 0.17)
+
+- AI mengisi `day` kalau harinya disebut tanpa jam. `arrange()` di server memilihkan `start` untuk usulan tanpa jam, pengulangan, atau menunggu: di jam kesukaan Cicil, tidak bentrok, dalam kapasitas harian, paling lambat hari deadline. Kerja sedini mungkin mulai besok, pengingat di hari deadline-nya. Kalau harinya pasti atau deadline-nya dekat dan jam kesukaan penuh: dari jam 8. Tanpa slot = tanpa jadwal.
+- Yang dipilihkan ditandai `auto: true` dan `start` di `unsure`. PC menulisnya di kartu; HP lama menampilkan "Cek: waktu".

@@ -6,21 +6,7 @@ const BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "O
 const pad = (n) => String(n).padStart(2, "0");
 const hm = (d) => `${pad(d.getHours())}.${pad(d.getMinutes())}`;
 const sameDay = (a, b) => a.toDateString() === b.toDateString();
-const safeColor = (c) => (/^#[0-9a-f]{6}$/i.test(c || "") ? c : "#D97757");
 
-function h(tag, attrs, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v == null) continue;
-    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (k === "class") el.className = v;
-    else if (k === "style") Object.assign(el.style, v);
-    else if (k === "svg") el.innerHTML = v;
-    else el.setAttribute(k, v);
-  }
-  for (const c of kids.flat()) if (c != null && c !== false) el.append(c instanceof Node ? c : document.createTextNode(String(c)));
-  return el;
-}
 function dur(ms) {
   const m = Math.max(1, Math.round(ms / 60e3));
   if (m < 60) return `${m} mnt`;
@@ -47,26 +33,34 @@ function focusBtn(taskId, title) {
 
 /* Catat suara dari widget. Perekamnya jendela utama (voice.js, bagian "dari widget dan Toki"). */
 let vm = { on: false };
-const MIC = '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>';
 const recTime = () => { const s = Math.max(0, Math.floor((Date.now() - vm.t0) / 1000)); return `${Math.floor(s / 60)}.${pad(s % 60)}`; };
 /** Dengan tulisan kalau ruangnya ada, selain itu ikon saja. */
-const micBtn = (cls, label) => h("button", { class: cls, title: "Catat suara: ngomong, lalu dicek dulu sebelum disimpan", "aria-label": "Catat suara", onclick: () => daily("voice:start") }, h("span", { class: "w-mic", svg: SV(MIC) }), label || null);
+const micBtn = (cls, label) => h("button", { class: cls, title: "Ngobrol dengan Toki: ngomong, lalu cek usulannya sebelum disimpan", "aria-label": "Catat suara", onclick: () => daily(vm.kept ? "voice:type" : "voice:start") }, h("span", { class: "w-mic", svg: SV(MIC) }), label || null); // obrolan yang ditutup tanpa disimpan: buka lagi
 const winBtns = () => [h("button", { class: "w-x", title: "Kecilkan jadi Toki", "aria-label": "Kecilkan jadi Toki", onclick: () => T && T.invoke("widget_to_pet") }, "▾"),
   h("button", { class: "w-x", title: "Sembunyikan widget (bisa dimunculkan lagi dari ikon tray)", "aria-label": "Sembunyikan widget", onclick: () => T && T.invoke("hide_widget") }, "✕")];
+/** Jendela ditinggikan selama mengobrol, lalu kembali (main.rs menjaga supaya tidak keluar layar). */
+let tall = false;
+function setTall(on) { if (on !== tall) { tall = on; if (T) T.invoke("widget_tall", { on }).catch(() => {}); } }
 function renderVoice(S) {
-  const rec = vm.step === "rec", old = document.getElementById("w-rec"), title = { start: "MENYALAKAN MIKROFON", rec: "MEREKAM ", text: "JADI TEKS", ask: "MENYUSUN TASK" }[vm.step];
-  const say = vm.text ? (vm.text.length >= 200 ? "…" : "") + vm.text : vm.quiet ? "Belum ada suara yang terdengar. Cek mikrofonnya." : rec ? "Ceritakan apa saja yang harus dikerjakan. Teksnya menyusul sedikit." : "Sebentar…";
+  const rec = vm.step === "rec", old = document.getElementById("w-rec"), title = { start: "MENYALAKAN MIKROFON", rec: "MEREKAM ", text: "JADI TEKS" }[vm.step];
+  const say = vm.text ? (vm.text.length >= 200 ? "…" : "") + vm.text : vm.quiet ? "Belum ada suara yang terdengar. Cek mikrofonnya." : rec ? (vm.more ? "Jawab atau ralat, bebas." : "Ceritakan apa saja yang harus dikerjakan, atau tanya jadwalmu.") : "Sebentar…";
   if (old && old.dataset.k === vm.step + say) { const t = document.getElementById("w-time"); if (t) t.textContent = recTime(); return; } // tombolnya jangan diganti saat ditekan
   document.getElementById("w").replaceChildren(h("div", { class: "w-h", id: "w-rec", "data-k": vm.step + say }, h("i", { class: "w-dot" + (rec ? " on" : "") }), h("span", { "data-tauri-drag-region": "" }, title, rec ? h("b", { id: "w-time" }, recTime()) : null), h("div", { class: "sp", "data-tauri-drag-region": "" }), winBtns()),
     h("div", { class: "w-say" + (vm.text ? "" : " muted"), role: "status" }, h("div", {}, say)),
-    h("div", { class: "w-cr" }, h("span", {}), h("button", { class: "w-btn", onclick: () => daily("voice:cancel") }, "Batal"), rec ? h("button", { class: "w-btn w-go", onclick: () => daily("voice:stop") }, "Selesai") : null),
+    h("div", { class: "w-cr" }, h("span", {}), h("button", { class: "w-btn", onclick: () => daily("voice:cancel") }, "Batal"), rec && !vm.more ? h("button", { class: "w-btn", onclick: () => daily("voice:type") }, "Ketik") : null, rec ? h("button", { class: "w-btn w-go", onclick: () => daily("voice:stop") }, "Selesai") : null),
     dailyBar(S));
+}
+
+/* Obrolan dengan Toki: isinya dari chat.js, sama dengan yang di sekitar Toki. */
+function renderChat() {
+  const c = chatParts(vm, "w-chat"); if (!c) return;
+  document.getElementById("w").replaceChildren(h("div", { class: "w-h", id: "w-chat" }, h("img", { class: "logo", src: "logo.svg", alt: "" }), h("span", { "data-tauri-drag-region": "" }, "TOKI"), h("div", { class: "sp", "data-tauri-drag-region": "" }), c.tools),
+    c.log, ...c.foot, h("div", { class: "w-inp" }, c.input, c.mic)); c.settle();
 }
 
 /* Baris Daily Life di bawah widget: +1 teguk, urungkan, Sleep/Wake. Aksinya dijalankan jendela utama
    (lewat event), supaya hanya ada satu penulis data dan antrean offline tetap satu. */
 const daily = (kind) => window.__TAURI__ && window.__TAURI__.event.emit("daily-action", kind);
-const SV = (d) => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 function dailyBar(S) {
   const d0 = new Date(); d0.setHours(0, 0, 0, 0);
   const rows = Object.values(S.hydration || {}).filter((r) => r.ts * 1000 >= d0.getTime());
@@ -109,6 +103,8 @@ function renderPomo(S) {
 function render() {
   let S = {};
   try { S = JSON.parse(localStorage.getItem("pengingat")) || {}; } catch { /* kosong */ }
+  const chatting = vm.on && !!S.token && ["chat", "ask"].includes(vm.step); setTall(chatting || (vm.on && !!vm.more)); if (!chatting) chatOff();
+  if (chatting) { renderChat(); return; }
   if (vm.on && S.token) { renderVoice(S); return; }
   if (pomo && pomo.active && S.token) { renderPomo(S); return; }
   const now = new Date(), blocks = Object.values(S.blocks || {}).sort((a, b) => a.start_ts - b.start_ts);
@@ -146,7 +142,7 @@ function render() {
         h("button", { class: "w-btn", title: "Tanya lagi 3 jam lagi", onclick: () => { Stale.later("chase:" + chase.id); render(); } }, "Nanti")));
   } else if (!next) {
     kids.push(h("div", { class: "w-t", onclick: openMain }, "Tidak ada jadwal"), h("div", { class: "w-e" }, "Buka Calendar untuk menjadwalkan task."));
-    if (S.token) kids.push(h("div", { class: "w-cr" }, h("span", {}), micBtn("w-btn", "Catat"), focusBtn(null, "")));
+    if (S.token) kids.push(h("div", { class: "w-cr" }, h("span", {}), micBtn("w-btn", vm.kept ? "Lanjut" : "Catat"), focusBtn(null, "")));
   } else {
     const t = (S.tasks || {})[next.task_id], p = t && (S.projects || {})[t.project_id];
     const bs = new Date(next.start_ts * 1000), be = new Date(next.end_ts * 1000), live = bs <= now;

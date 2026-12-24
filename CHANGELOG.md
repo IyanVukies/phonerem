@@ -6,15 +6,33 @@ Satu sistem, tiga bagian yang saling sinkron:
 
 | Bagian | Versi terbaru | Isi |
 |---|---|---|
-| 🖥️ **PC (Windows)** | **0.15.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
+| 🖥️ **PC (Windows)** | **0.17.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
 | 📱 **HP (Android)** | **2.13** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
-| ☁️ **Server** | **0.11.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
+| ☁️ **Server** | **0.12.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
 
 Urutan: terbaru di atas. Semua tanggal 2026.
 
 ---
 
 ## 🖥️ PC (Windows)
+
+### 0.17.0 — 25 Des · Ngobrol dengan Toki
+- **Tombol mikrofon di widget dan Toki sekarang membuka obrolan.** Toki membalas dengan teks, menampilkan usulannya, dan bertanya kalau ada yang kurang jelas (paling banyak dua kali). Jawab dengan tombol, suara, atau ketikan.
+- **Langsung di Tokinya:** arahkan kursor ke Toki, muncul tombol ketik dan mikrofon. Balasannya jadi balon di atas Toki, tanpa pindah ke widget. Esc untuk menutup.
+- **Ralat sambil ngobrol:** "yang pertama malam jam 8 aja". Tidak ada yang tersimpan sebelum **Simpan**, dan satu Urungkan membatalkan semuanya.
+- **Bisa membuat yang belum ada:** Loop dan Project (dengan milestone) diusulkan bersama task-nya.
+- **Bisa ditanya soal jadwal:** "besok ngapain?"
+- **Settings › Toki:** aturan buat AI dengan bahasa bebas, keterangan tiap Loop, dan saklar boleh dibaca AI atau tidak. Loop pekerjaan migas tertutup sampai dinyalakan.
+- Widget meninggi selama mengobrol. Obrolan yang ditutup tanpa disimpan masih ada saat dibuka lagi.
+- **Usulan sudah ada jamnya.** Kalau jamnya tidak disebut, Timeloo memilihkan dari waktu kosong. Di kartunya tertulis "Jamnya dipilihkan dari waktu kosongmu".
+- **Memilih tanggal saja cukup:** jamnya terisi sendiri dan tetap bisa diganti.
+- Layar Catat suara memberi tahu kalau suara masih diproses di PC karena Groq belum dipasang.
+
+### 0.16.0 — 25 Des · Suara lebih teliti lewat Groq
+- **Suara jadi teks lewat Groq** (Whisper large-v3), tanpa mengunduh apa pun di PC. Perlu server 0.12 dan `pasang-suara.sh`.
+- **Cadangan otomatis:** kalau internet putus atau jatah habis, pengenal di PC yang dipakai (kalau sudah diunduh), dan layarnya memberi tahu.
+- **Pilihan "PC ini"** di Settings › Catat suara, untuk ucapan yang tidak boleh keluar dari laptop.
+- **Istilah yang sering disebut** di Settings: nama tempat, orang, dan singkatan dikirim sebagai petunjuk, bersama nama Loop dan Project.
 
 ### 0.15.0 — 24 Des · Catat suara dari widget dan Toki
 - **Widget punya tombol Catat.** Sekali tekan langsung merekam: jam dan teksnya tampil di widget, dengan tombol Batal dan Selesai. Saat ada jadwal atau pertanyaan, tombolnya jadi ikon mikrofon.
@@ -44,6 +62,14 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 - **Pilih task saat fokus**: sesi Kerja yang sedang berjalan langsung dipakai. Selain itu bisa pilih task atau Fokus umum.
 - **Cari dengan Ctrl+K**: Loop, Project, milestone, task, dan catatan. Jalan juga tanpa internet.
 - Bagian "Terlambat" pindah ke Perlu perhatian.
+
+### 0.12.0 — 25 Des · Pengenal suara Groq
+- `POST /v1/voice/hear`: satu potongan suara jadi teks, lewat Groq atau API lain dengan format OpenAI. Suara tidak disimpan di server. Paling banyak 4 jam per hari.
+- `POST /v1/voice/chat`: satu giliran ngobrol dengan Toki. Tidak menyimpan apa pun, percakapannya dipegang aplikasi.
+- Aturan pribadi dan keterangan Loop juga dipakai saat Susun task di HP. Batas AI jadi 300 kali per hari.
+- Usulan tanpa jam dipilihkan jamnya: tidak bentrok, dalam kapasitas harian, sebelum deadline. Berlaku juga untuk HP tanpa pembaruan aplikasi, di sana ditandai "Cek: waktu".
+- `pasang-suara.sh`: memasang kuncinya, terpisah dari kunci penyusun task.
+- Penyusun task membetulkan salah dengar yang jelas ("hari keinggu" jadi hari Minggu) dan menandainya untuk dicek.
 
 ### 0.11.0 — 24 Des · Manage Project
 - **Loop**: pengelompokan di kiri (Lab, Tesis, OnG, Kuliah) sekarang bernama Loop. Isinya tidak berubah.
