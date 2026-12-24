@@ -170,5 +170,38 @@ class VoiceTest : TestKit() {
         fun mic(x: View): View? = if (x.contentDescription == "Catat suara") x else if (x is ViewGroup) (0 until x.childCount).firstNotNullOfOrNull { mic(x.getChildAt(it)) } else null
         mic(root(a))!!.performClick(); assertEquals(VoiceActivity::class.java.name, shadowOf(a).nextStartedActivity.component!!.className)
     }
+    // ------------------------------------------------------------------ temuan tinjauan
+
+    @Test fun hasilSementaraYangMulaiDariAwalTidakHilang() {
+        val (d, h) = dict(); d.start(); mic.ev!!.partial("besok jam sembilan rapat"); mic.ev!!.partial("beli"); mic.ev!!.partial("beli kabel"); mic.ev!!.result("beli kabel"); assertEquals("besok jam sembilan rapat beli kabel", h.text); later(100)
+        mic.ev!!.partial("telepon pak budi soal data"); mic.ev!!.result("soal data"); assertEquals("hasil akhir hanya ekornya", "besok jam sembilan rapat beli kabel telepon pak budi soal data", h.text); later(100)
+        val n = h.text; mic.ev!!.partial("satu dua tiga empat"); mic.ev!!.partial("lima"); mic.ev!!.result("Satu dua, tiga empat lima"); assertEquals("teks penuh di akhir tidak dobel", "$n satu dua tiga empat lima", h.text); later(100)
+        val m = h.text; mic.ev!!.partial("ini ti"); mic.ev!!.partial("inisial"); mic.ev!!.result("inisial"); assertEquals("ralat biasa bukan mulai baru", "$m inisial", h.text); d.abort(null)
+    }
+    @Test fun hasilSementaraSisaSegmenTidakDobel() {
+        val (d, h) = dict(true); d.start(); mic.ev!!.segment("beli kabel"); mic.ev!!.partial("beli kabel"); mic.ev!!.end(); assertEquals("beli kabel", h.text); later(100)
+        mic.ev!!.segment("satu"); mic.ev!!.partial("satu dua"); mic.ev!!.error(7); assertEquals("beli kabel satu dua", h.text); later(100)
+        mic.ev!!.segment("satu"); mic.ev!!.result("satuan baru"); assertEquals("kata utuh", "beli kabel satu dua satu satuan baru", h.text); d.abort(null)
+    }
+    @Test fun tombolSelesaiTetapKenaSaatTeksBergerak() {
+        val a = open().get(); tap(root(a), "Rekam"); mic.ev!!.partial("beli"); settle(); val b = find(root(a), "Selesai")!!; val p = IntArray(2).also { b.getLocationInWindow(it) }; val t = android.os.SystemClock.uptimeMillis()
+        fun touch(act: Int) { root(a).dispatchTouchEvent(android.view.MotionEvent.obtain(t, android.os.SystemClock.uptimeMillis(), act, p[0] + b.width / 2f, p[1] + b.height / 2f, 0)); settle() }
+        touch(android.view.MotionEvent.ACTION_DOWN); mic.ev!!.partial("beli kabel"); settle(); touch(android.view.MotionEvent.ACTION_UP); assertEquals(1, mic.stops); assertEquals("beli kabel", edit(a).text.toString())
+    }
+    @Test fun teksSebelumMasukPertamaKaliTidakHilang() {
+        Prefs(ctx).run { token = ""; username = "" }; Voice.save(ctx, Voice.Draft("beli kabel")); Cloud.login(ctx, s.url, "tegar", "x"); settle(); assertEquals("beli kabel", Voice.load(ctx).text)
+        Cloud.login(ctx, s.url, "lain", "x"); settle(); assertEquals("orang lain", "", Voice.load(ctx).text)
+    }
+    @Test fun catatanAiTerlihatDiCekDulu() {
+        val a = open().get(); edit(a).setText("teks"); s.voice = { 200 to """{"items":[],"note":"Tidak ada pekerjaan yang ketemu di teks itu."}""" }; tap(root(a), "Susun task"); until("kosong") { texts(root(a)).any { it.startsWith("Tidak ada pekerjaan") } }; assertFalse("dua kali", texts(root(a)).any { it.split("Tidak ada pekerjaan").size > 2 })
+        s.voice = { 200 to items(o("title" to "x")).put("note", "Hapus rapat lama dilakukan di aplikasi.").toString() }; tap(root(a), "Susun task"); until("usulan") { texts(root(a)).contains("Cek dulu") }; has(root(a), "Hapus rapat lama dilakukan di aplikasi.")
+    }
+    @Test fun teksTambahanSesudahDisusunTidakIkutTerhapus() {
+        val a = propose(); @Suppress("DEPRECATION") a.onBackPressed(); tap(root(a), "Rekam lagi"); mic.ev!!.result("besok beli kabel"); tap(root(a), "Selesai"); settle(); assertEquals("teks besok beli kabel", Voice.load(ctx).text)
+        tap(root(a), "Lihat 4 usulan tadi"); tap(root(a), "Simpan 4 task"); settle(); assertEquals("besok beli kabel", Voice.load(ctx).text); assertTrue(Voice.load(ctx).items.isEmpty()); has(root(a), "belum disusun"); tap(root(a), "Catat lagi"); assertEquals("besok beli kabel", edit(a).text.toString())
+    }
+    @Test fun ulanganYangBerakhirHariIniTetapDiterimaServer() {
+        val r = Repeat.Rule("day", time = "00:00", start = today, until = today); assertEquals("sampai tidak boleh sebelum mulai (server: 422)", today, Voice.startable(r).start); assertEquals(day(1), Voice.startable(r.copy(until = null)).start)
+    }
     private fun find(v: View, t: String): View? = if (v is android.widget.TextView && v.text.startsWith(t)) v else if (v is ViewGroup) (0 until v.childCount).firstNotNullOfOrNull { find(v.getChildAt(it), t) } else null
 }
