@@ -659,9 +659,34 @@ def suara_server(br, a, d):
     p.click("#vc-save"); x.idle(); s = a.one("tasks", title="Rapat vendor"); rp = a.one("repeats", title="Lari pagi"); chk("tersimpan", s and s["plan_id"] == d["plan"] and rp and p.evaluate(REP, rp["id"]) == srv_rep(a, rp["id"]) and a.one("tasks", title="Kabar vendor")["chase"] == day(4)); w.shutdown(); x.end("suara_server")
 
 
+def suara_groq(br, a, d):
+    """Suara lewat server asli ke pengenal tiruan; gagal → pengenal di PC; pilihan PC ini; istilah."""
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    seen, box = [], {"code": 200, "text": "Pelajari FT Bangka.", "wait": 0}
+    class H(BaseHTTPRequestHandler):
+        def do_POST(s):
+            seen.append(s.rfile.read(int(s.headers["Content-Length"]))); time.sleep(box["wait"]); b = json.dumps({"text": box["text"]}).encode(); s.send_response(box["code"]); s.send_header("Content-Length", str(len(b))); s.end_headers(); s.wfile.write(b)
+        def log_message(s, *a): pass
+    w = HTTPServer(("127.0.0.1", 0), H); threading.Thread(target=w.serve_forever, daemon=True).start(); (DIR / "telinga.json").write_text(json.dumps({"url": f"http://127.0.0.1:{w.server_port}", "key": "k", "model": "whisper-large-v3"}))
+    x = voice_app(br, model=False, say=["Dari PC."]); p = x.p; val = lambda: p.input_value("#vc-text")
+    def talk(ms=900): p.click("#vc-rec"); p.wait_for_selector("#vc-time"); p.evaluate("__v.talk(true)"); p.wait_for_timeout(ms); p.evaluate("__v.talk(false)"); p.wait_for_timeout(200); p.click("#vc-rec"); p.wait_for_function("!V.busy")
+    p.keyboard.press("Control+Shift+M"); p.wait_for_function("cloudOn()&&document.getElementById('vc-rec')?.innerText==='Rekam'"); x.shots("groq-siap"); chk("tanpa unduhan sudah bisa merekam, tujuan suaranya ditulis", "Suara dikirim ke 127.0.0.1" in p.inner_text(".vc-foot"), p.inner_text(".vc-foot"))
+    talk(); chk("teks dari Groq", val() == "Pelajari FT Bangka." and not any(c[0] == "voice_transcribe" for c in x.S("__calls")), val()); chk("nama Loop, istilah, dan WAV ikut", b"FT Banggai" in seen[0] and b"Tesis" in seen[0] and b"RIFF" in seen[0]); box["text"] = "Laporan hari Minggu."; talk(); chk("teks sebelumnya ikut jadi petunjuk", b"Pelajari FT Bangka." in seen[1] and val() == "Pelajari FT Bangka. Laporan hari Minggu.", val())
+    # gagal tanpa pengenal cadangan: suaranya disimpan
+    box["code"] = 429; talk(); chk("jatah habis: pesan, suara disimpan", "Jatah pengenal suara" in p.inner_text(".vc-err") and x.S("V.queue.length") == 1, p.inner_text(".vc")); x.shots("groq-galat"); box.update(code=200, text="Lanjut."); p.locator(".vc-err .btn").click(); p.wait_for_function("!V.busy&&!V.queue.length"); chk("Coba lagi berhasil", val().endswith("Lanjut."), val())
+    # gagal dengan cadangan: langsung PC, tidak mencoba server lagi selama semenit
+    p.evaluate("()=>{__v.model=true;return voiceStatus()}"); x.offline(True); n = len(seen); talk(); chk("offline: pengenal di PC", val().endswith("Dari PC."), val()); x.offline(False); p.evaluate("__v.say=['Lagi.']"); p.click("#vc-rec"); p.wait_for_selector("#vc-time"); x.shots("groq-cadangan"); chk("diberi tahu", "kurang teliti" in p.inner_text(".vc-top"), p.inner_text(".vc-top")); p.evaluate("__v.talk(true)"); p.wait_for_timeout(700); p.evaluate("__v.talk(false)"); p.click("#vc-rec"); p.wait_for_function("!V.busy"); chk("semenit tidak mencoba server", val().endswith("Lagi.") and len(seen) == n, val())
+    p.evaluate("V.tired=0"); box["text"] = "Pulih."; talk(); chk("kembali ke Groq", val().endswith("Pulih.") and x.S("V.slow") == "", val())
+    # Hentikan selagi menunggu Groq
+    box.update(wait=2, text="Telat."); p.click("#vc-rec"); p.wait_for_selector("#vc-time"); p.evaluate("__v.talk(true)"); p.wait_for_timeout(700); p.evaluate("__v.talk(false)"); p.click("#vc-rec"); p.wait_for_timeout(1600); p.click("text=Hentikan"); p.wait_for_function("!V.busy"); p.wait_for_timeout(1500); chk("dihentikan: tidak ada teks susulan", val().endswith("Pulih.") and x.S("V.queue.length") == 0 and x.S("V.err") is None, val()); box["wait"] = 0
+    # Settings: PC ini, dan istilah
+    x.nav("Settings"); g = p.locator(".sgroup", has_text="Suara jadi teks"); g.scroll_into_view_if_needed(); x.shots("groq-settings"); p.fill("#vc-terms", "Banggai, TMMIN"); g.locator("button", has_text="PC ini").click(); x.idle(); chk("istilah tersimpan di server", a.rows("prefs")["voice.terms"]["value"] == "Banggai, TMMIN"); n = len(seen)
+    p.keyboard.press("Control+Shift+M"); p.evaluate("__v.say=['Rahasia.']"); chk("PC ini: ditulis tidak dikirim", "Suara diproses di PC ini" in p.inner_text(".vc-foot")); talk(); chk("PC ini: suara tidak keluar", val().endswith("Rahasia.") and len(seen) == n, val()); w.shutdown(); x.end("suara_groq")
+
+
 def main():
     global DIR
-    want = sys.argv[1:]; all_ = [layar, milestone_selesai, buat, konflik, offline, pulih, ketahanan, tagih, tinjau, cadangan, hari_ini, today_sulit, berulang, berulang_offline, kapasitas, angka, suara, suara_widget, suara_sulit, suara_server, lama_tetap, server_09, server_lama]
+    want = sys.argv[1:]; all_ = [layar, milestone_selesai, buat, konflik, offline, pulih, ketahanan, tagih, tinjau, cadangan, hari_ini, today_sulit, berulang, berulang_offline, kapasitas, angka, suara, suara_widget, suara_sulit, suara_server, suara_groq, lama_tetap, server_09, server_lama]
     try:
         PROCS.append(subprocess.Popen([sys.executable, "-m", "http.server", str(WEB), "-d", str(ROOT / "desktop/ui")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)); time.sleep(.8)
         with sync_playwright() as pw:

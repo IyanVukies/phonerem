@@ -6,15 +6,21 @@ Satu sistem, tiga bagian yang saling sinkron:
 
 | Bagian | Versi terbaru | Isi |
 |---|---|---|
-| 🖥️ **PC (Windows)** | **0.15.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
+| 🖥️ **PC (Windows)** | **0.16.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
 | 📱 **HP (Android)** | **2.13** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
-| ☁️ **Server** | **0.11.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
+| ☁️ **Server** | **0.12.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
 
 Urutan: terbaru di atas. Semua tanggal 2026.
 
 ---
 
 ## 🖥️ PC (Windows)
+
+### 0.16.0 — 25 Des · Suara lebih teliti lewat Groq
+- **Suara jadi teks lewat Groq** (Whisper large-v3), tanpa mengunduh apa pun di PC. Perlu server 0.12 dan `pasang-suara.sh`.
+- **Cadangan otomatis:** kalau internet putus atau jatah habis, pengenal di PC yang dipakai (kalau sudah diunduh), dan layarnya memberi tahu.
+- **Pilihan "PC ini"** di Settings › Catat suara, untuk ucapan yang tidak boleh keluar dari laptop.
+- **Istilah yang sering disebut** di Settings: nama tempat, orang, dan singkatan dikirim sebagai petunjuk, bersama nama Loop dan Project.
 
 ### 0.15.0 — 24 Des · Catat suara dari widget dan Toki
 - **Widget punya tombol Catat.** Sekali tekan langsung merekam: jam dan teksnya tampil di widget, dengan tombol Batal dan Selesai. Saat ada jadwal atau pertanyaan, tombolnya jadi ikon mikrofon.
@@ -44,6 +50,11 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 - **Pilih task saat fokus**: sesi Kerja yang sedang berjalan langsung dipakai. Selain itu bisa pilih task atau Fokus umum.
 - **Cari dengan Ctrl+K**: Loop, Project, milestone, task, dan catatan. Jalan juga tanpa internet.
 - Bagian "Terlambat" pindah ke Perlu perhatian.
+
+### 0.12.0 — 25 Des · Pengenal suara Groq
+- `POST /v1/voice/hear`: satu potongan suara jadi teks, lewat Groq atau API lain dengan format OpenAI. Suara tidak disimpan di server. Paling banyak 4 jam per hari.
+- `pasang-suara.sh`: memasang kuncinya, terpisah dari kunci penyusun task.
+- Penyusun task membetulkan salah dengar yang jelas ("hari keinggu" jadi hari Minggu) dan menandainya untuk dicek.
 
 ### 0.11.0 — 24 Des · Manage Project
 - **Loop**: pengelompokan di kiri (Lab, Tesis, OnG, Kuliah) sekarang bernama Loop. Isinya tidak berubah.

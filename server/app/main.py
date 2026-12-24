@@ -27,7 +27,7 @@ from pydantic import BaseModel, Field, field_validator
 from . import auth, db, repeat, store, voice
 from .store import TABLES, Who, parse_dt as _parse_dt, row as _row
 
-api = FastAPI(title="Timeloo API", version="0.11.0")
+api = FastAPI(title="Timeloo API", version="0.12.0")
 
 
 class MethodOverride:
@@ -827,6 +827,10 @@ def put_pref(key: str, body: PrefIn, user=Depends(auth.current_user)):
         if not all(d in tuple("0123456") for d in days):
             raise HTTPException(422, "hari berupa angka 0 (Minggu) sampai 6 (Sabtu), dipisah koma")
         value = ",".join(sorted(set(days)))
+    elif key == "voice.terms":  # istilah yang sering disebut, dipisah koma
+        value = " ".join(str(body.value).replace("\x00", "").split())
+        if len(value) > 600:
+            raise HTTPException(422, "paling banyak 600 huruf")
     elif key in PREFS:
         lo, hi = PREFS[key]
         try:
@@ -902,6 +906,17 @@ class VoiceIn(BaseModel):
 @api.get("/v1/voice/status")
 def voice_status(user=Depends(auth.current_user)):
     return voice.status()
+
+
+class SoundIn(BaseModel):
+    audio: str = Field(max_length=1_400_000)  # base64 dari 30 detik
+    before: str = Field("", max_length=2_000)
+
+
+@api.post("/v1/voice/hear")
+def voice_hear(body: SoundIn, user=Depends(auth.current_user)):
+    """Satu potongan suara (PCM 16 kHz mono 16-bit, base64) -> teks. Tidak menyimpan apa pun. docs/suara.md"""
+    return {"text": voice.hear(body.audio, body.before)}
 
 
 @api.post("/v1/voice/parse")

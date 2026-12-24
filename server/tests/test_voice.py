@@ -149,10 +149,10 @@ def test_galat_siap_tampil_dan_kunci_tidak_bocor(c, ai, caplog, monkeypatch):
 
 
 def test_status_belum_dipasang_dan_wajib_login(c, ai):
-    assert c.get("/v1/voice/status").json() == {"ready": True, "model": "uji", "host": "127.0.0.1"}
+    assert c.get("/v1/voice/status").json() == {"ready": True, "model": "uji", "host": "127.0.0.1", "hear": None}
     assert stat.S_IMODE(os.stat(voice.conf_path()).st_mode) == 0o600
     voice.save("http://contoh.com", KEY, "uji"); assert c.get("/v1/voice/status").json()["ready"] is False  # kunci tidak boleh lewat http
-    os.remove(voice.conf_path()); assert c.get("/v1/voice/status").json() == {"ready": False, "model": None, "host": None}
+    os.remove(voice.conf_path()); assert c.get("/v1/voice/status").json() == {"ready": False, "model": None, "host": None, "hear": None}
     r = c.post("/v1/voice/parse", json={"text": "x"}); assert r.status_code == 409 and "belum dipasang" in r.json()["detail"]
     assert KEY not in json.dumps(c.get("/v1/export").json())
     k = TestClient(app); assert k.get("/v1/voice/status").status_code == 401 and k.post("/v1/voice/parse", json={"text": "x"}).status_code == 401
@@ -236,3 +236,112 @@ def test_perintah_ai_tidak_bertentangan(c, ai):
 @pytest.mark.skipif(os.getuid() != 0, reason="butuh root")
 def test_dipasang_sebagai_root_tetap_terbaca_layanan(c, ai, tmp_path):
     os.chown(tmp_path, 65534, 65534); voice.save(ai["url"], KEY, "uji"); s = os.stat(voice.conf_path()); assert (s.st_uid, s.st_gid, stat.S_IMODE(s.st_mode)) == (65534, 65534, 0o600)
+
+
+# ------------------------------------------------------------------ suara jadi teks
+class Ear:
+    """Penyedia tiruan berformat OpenAI: mencatat isi multipart, menjawab sesuai `reply`."""
+    def __init__(self):
+        me = self
+        self.seen, self.reply = [], (200, {"text": "Pelajari FT Bangka."})
+
+        class H(BaseHTTPRequestHandler):
+            def do_POST(self):
+                raw = self.rfile.read(int(self.headers["Content-Length"]))
+                mark = b"--" + self.headers["Content-Type"].split("boundary=")[1].encode()
+                parts = {}
+                for x in raw.split(mark)[1:-1]:
+                    head, body = x.strip(b"\r\n").split(b"\r\n\r\n", 1) if b'name="file"' not in x else x[2:-2].split(b"\r\n\r\n", 1)
+                    parts[head.split(b'name="')[1].split(b'"')[0].decode()] = body
+                me.seen.append((self.path, self.headers["Authorization"], parts))
+                code, out = me.reply
+                b = out if isinstance(out, bytes) else json.dumps(out).encode()
+                self.send_response(code); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+
+            def log_message(self, *a):
+                pass
+        self.s = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.s.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.s.server_port}"
+
+
+@pytest.fixture()
+def ear(c):
+    e = Ear()
+    voice._heard.update(day="", s=0.0)
+    voice.save(e.url, KEY, "whisper-large-v3", "telinga")
+    yield e
+    e.s.shutdown()
+
+
+def send(c, n=32_000, before="", audio=None):
+    import base64
+    return c.post("/v1/voice/hear", json={"audio": base64.b64encode(b"\x01\x02" * (n // 2)).decode() if audio is None else audio, "before": before})
+
+
+def test_suara_dikirim_dengan_nama_dan_istilah(c, ear):
+    loop = c.post("/v1/projects", json={"name": "OnG"}).json()["id"]
+    c.post("/v1/plans", json={"loop_id": loop, "name": "FS Kalbar", "milestones": []})
+    assert send(c, before="Besok pagi.").json() == {"text": "Pelajari FT Bangka."}
+    path, key, f = ear.seen[0]
+    assert path == "/audio/transcriptions" and key == "Bearer " + KEY and f["model"] == b"whisper-large-v3" and f["language"] == b"id"
+    assert f["file"][:4] == b"RIFF" and len(f["file"]) == 44 + 32_000 and f["file"][44:] == b"\x01\x02" * 16_000
+    assert f["prompt"].decode() == "FT Bangka, FT Banggai, FT Kalbar, kertas kerja, OnG, FS Kalbar. Besok pagi."
+    assert c.put("/v1/prefs/voice.terms", json={"value": " Banggai,  TMMIN , banggai"}).json()["value"] == "Banggai, TMMIN , banggai"
+    send(c)
+    assert ear.seen[1][2]["prompt"].decode().strip() == "Banggai, TMMIN, OnG, FS Kalbar."
+    c.put("/v1/prefs/voice.terms", json={"value": ""})
+    send(c, before="x" * 2000)
+    assert len(ear.seen[2][2]["prompt"]) < 650
+    assert c.put("/v1/prefs/voice.terms", json={"value": "a" * 601}).status_code == 422
+
+
+def test_suara_status_dan_salah_bentuk(c, ear):
+    assert c.get("/v1/voice/status").json()["hear"] == {"model": "whisper-large-v3", "host": "127.0.0.1"}
+    for r in (send(c, audio="bukan base64!"), send(c, audio=""), send(c, n=100), send(c, n=voice.MAX_SECONDS * 32_000 + 2)):
+        assert r.status_code == 422
+    assert not ear.seen
+    assert TestClient(app).post("/v1/voice/hear", json={"audio": ""}).status_code == 401
+    os.remove(voice.conf_path("telinga"))
+    assert send(c).status_code == 409 and c.get("/v1/voice/status").json()["hear"] is None
+
+
+@pytest.mark.parametrize("code,out,want,msg", [(401, {}, 502, "pasang-suara.sh"), (404, {}, 502, "nama model"), (429, {}, 429, "Jatah"), (500, {}, 502, "500"), (200, b"<html>", 502, "tidak bisa dibaca"), (200, {"x": 1}, 502, "tidak bisa dibaca")])
+def test_suara_galat(c, ear, code, out, want, msg):
+    ear.reply = (code, out)
+    r = send(c)
+    assert r.status_code == want and msg in r.json()["detail"] and KEY not in r.text
+
+
+def test_suara_mati_petunjuk_bocor_dan_jatah(c, ear, monkeypatch):
+    ear.reply = (200, {"text": "FT Bangka, FT Banggai, FT Kalbar."})  # suaranya tidak jelas: Whisper membacakan petunjuknya
+    assert send(c).json() == {"text": ""}
+    ear.reply = (200, {"text": "FT Bangka."})
+    assert send(c).json() == {"text": "FT Bangka."}
+    monkeypatch.setattr(voice, "EAR_PER_DAY", 30)
+    assert send(c).status_code == 200 and send(c).status_code == 429
+    voice._heard.update(s=0.0)
+    ear.s.shutdown(); ear.s.server_close()
+    r = send(c)
+    assert r.status_code == 502 and "tidak bisa menghubungi" in r.json()["detail"]
+
+
+def test_pasang_pengenal_suara(c, ear, monkeypatch, capsys):
+    import getpass
+    os.remove(voice.conf_path("telinga"))
+    before = open(voice.conf_path()).read()
+    monkeypatch.setattr("builtins.input", lambda q: ear.url if "Alamat" in q else "")
+    monkeypatch.setattr(getpass, "getpass", lambda q: KEY)
+    ear.reply = (401, {})
+    assert voice.main("telinga") == 1 and voice.conf("telinga") is None
+    ear.reply = (200, {"text": ""})
+    assert voice.main("telinga") == 0 and voice.conf("telinga")["model"] == "whisper-large-v3"
+    assert stat.S_IMODE(os.stat(voice.conf_path("telinga")).st_mode) == 0o600 and open(voice.conf_path()).read() == before
+    assert KEY not in capsys.readouterr().out
+
+
+def test_istilah_ikut_ke_penyusun(c, ai):
+    c.put("/v1/prefs/voice.terms", json={"value": "Banggai, kertas kerja"})
+    say(c, ai)
+    p = ai["seen"][-1][2]["messages"][0]["content"]
+    assert "Istilah yang sering dia sebut: Banggai, kertas kerja" in p and "Salah dengar" in p

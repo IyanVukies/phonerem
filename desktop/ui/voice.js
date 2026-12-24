@@ -1,8 +1,11 @@
 "use strict";
 /* Catat suara: rekam → teks → Susun task → Cek dulu → Simpan. Logikanya di speech.js, pengenal suaranya di voice.rs. Kontrak: docs/suara.md.
    V.d = draf (teks, usulan) yang tersimpan per akun sampai disimpan atau dibuang. Rekaman tetap jalan walau pindah halaman. */
-const V = { d: null, key: "", pc: null, ai: null, rec: null, starting: 0, queue: [], busy: false, dl: null, ask: null, err: null, micErr: "", open: null, from: "today", mini: false };
+const V = { d: null, key: "", pc: null, ai: null, rec: null, starting: 0, queue: [], busy: false, dl: null, ask: null, err: null, micErr: "", open: null, from: "today", mini: false, hear: null, tired: 0, slow: "" }; // hear = pengenal suara di server { host, model }
 const PC_VOICE = () => !!(TAURI && navigator.mediaDevices && window.AudioWorkletNode);
+const VOICE_LOCAL = "voiceLocal", hearKey = () => `timeloo.telinga:${S.server}`; // pilihan "PC ini" berlaku di PC ini saja
+const cloudOn = () => !!V.hear && localStorage.getItem(VOICE_LOCAL) !== "1", canRec = () => cloudOn() || !!(V.pc && V.pc.engine && V.pc.model);
+const setHear = (x) => { V.hear = x || null; try { if (x) localStorage.setItem(hearKey(), JSON.stringify(x)); else localStorage.removeItem(hearKey()); } catch { /* hanya ingatan supaya bisa langsung merekam */ } };
 const mb = (n) => Math.round(n / 1e6), mic = (cmd, args) => TAURI.invoke("voice_" + cmd, args);
 
 /* ------------------------------------------------------------------ draf */
@@ -17,7 +20,7 @@ const voiceClear = (left = "") => { Object.assign(V.d, { text: left, sent: "", i
 /* ------------------------------------------------------------------ rekam */
 const MIC_ERR = { NotAllowedError: "Mikrofon tidak diizinkan. Buka Settings Windows, Privacy & security, Microphone, lalu izinkan aplikasi desktop.", NotFoundError: "Tidak ada mikrofon yang terpasang.", NotReadableError: "Mikrofon tidak bisa dipakai. Mungkin sedang dipakai aplikasi lain." };
 async function recStart() {
-  if (V.rec || V.starting || !PC_VOICE() || !V.pc || !V.pc.model) return;
+  if (V.rec || V.starting || !PC_VOICE() || !canRec()) return;
   const me = (V.starting = Date.now()), d = voiceDraft(); V.micErr = ""; V.err = null; voicePaint(); let stream = null, ctx = null;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
@@ -48,6 +51,21 @@ function recStop(why = "") {
 }
 const recClose = (r) => { clearInterval(r.timer); r.stream.getTracks().forEach((t) => t.stop()); r.ctx.close().catch(() => {}); };
 function voiceQueue(r, parts) { if (!parts.length) return; V.queue.push(...parts.map((pcm) => ({ pcm, d: r.d, key: r.key }))); voicePump(); }
+const b64 = (u) => { let s = ""; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); };
+/** Lewat server (Groq). Kalau gagal dan pengenal lokal ada: pakai yang lokal, dan jangan mencoba server lagi selama satu menit. */
+async function listen(pcm, before) {
+  const raw = new Uint8Array(pcm.buffer), local = !!(V.pc && V.pc.engine && V.pc.model);
+  if (cloudOn() && !(local && Date.now() < V.tired)) {
+    const stop = (V.hearing = new AbortController());
+    try { const r = await api("POST", "/v1/voice/hear", { audio: b64(raw), before: before.slice(-300) }, S.server, { ms: 32_000, stop }); V.tired = 0; V.slow = ""; return r.text; }
+    catch (e) {
+      if (stop.signal.aborted && !e.late) throw e;
+      if (e.status === 404 || e.status === 409) setHear(null); if (!local) throw e;
+      V.tired = Date.now() + 60_000; V.slow = `${e.message} Sementara diproses di PC ini, hasilnya kurang teliti.`;
+    } finally { if (V.hearing === stop) V.hearing = null; }
+  } else if (!cloudOn()) V.slow = "";
+  return mic("transcribe", raw);
+}
 /** Satu per satu. Yang gagal tetap di antrean sampai Coba lagi. */
 async function voicePump() {
   if (V.busy || !V.queue.length) return;
@@ -55,7 +73,7 @@ async function voicePump() {
   while (V.queue.length) {
     const head = V.queue[0], same = V.queue.filter((x, i) => V.queue.slice(0, i + 1).every((y) => y.d === head.d)), { n, pcm } = Speech.batch(same.map((x) => x.pcm)), mine = V.queue.slice(0, n);
     try {
-      const s = Speech.tidy(await mic("transcribe", new Uint8Array(pcm.buffer))); if (V.queue[0] !== head) continue; // dihentikan pengguna
+      const s = Speech.tidy(await listen(pcm, head.d.text)); if (V.queue[0] !== head) continue; // dihentikan pengguna
       V.queue.splice(0, n); if (s) voiceAppend(head, s);
     } catch (e) {
       if (V.queue[0] !== mine[0]) continue;
@@ -70,7 +88,7 @@ function voiceAppend({ d, key }, s) {
     const a = voiceArea, [x, y, end] = [a.selectionStart, a.selectionEnd, a.selectionEnd === a.value.length]; a.value = d.text; if (!end) a.setSelectionRange(x, y); else a.scrollTop = a.scrollHeight; }
   voiceKeep(d, key);
 }
-const voiceDrop = () => { V.queue = []; if (V.err && V.err.go === voicePump) V.err = null; mic("cancel").catch(() => {}); voicePaint(); };
+const voiceDrop = () => { V.queue = []; if (V.err && V.err.go === voicePump) V.err = null; if (V.hearing) V.hearing.abort(); mic("cancel").catch(() => {}); voicePaint(); };
 
 /* ------------------------------------------------------------------ dari widget dan Toki
    Yang merekam tetap jendela ini (boleh tersembunyi); widget hanya mengirim perintah dan menampilkan keadaannya. Jendela baru dibuka untuk Cek dulu atau kalau ada yang perlu dibaca. */
@@ -85,7 +103,7 @@ async function miniStart() {
   if (V.mini) return miniTell(true);
   if (!S.token) { TAURI.invoke("open_main").catch(() => {}); return; }
   const d = voiceDraft(), busy = V.rec || V.starting || V.busy || V.queue.length || V.ask; if (!busy) { V.mini = "wait"; miniTell(); V.pc = null; await voiceStatus(); if (!V.mini) return; }
-  if (busy || !V.pc || !V.pc.model || d.text.trim() || d.items.length) return miniOpen(); // ada draf lama, atau pengenal suaranya belum diunduh: lanjut di jendela utama
+  if (busy || !canRec() || d.text.trim() || d.items.length) return miniOpen(); // ada draf lama, atau pengenal suaranya belum diunduh: lanjut di jendela utama
   V.mini = true; miniTell(); await recStart(); if (V.mini && !V.rec) miniOpen();
 }
 /** Dipanggil tiap satu tahap selesai: teks lengkap → susun → buka Cek dulu. */
@@ -114,6 +132,7 @@ function voiceInit() {
   voiceArea = h("textarea", { class: "input", id: "vc-text", maxlength: null, spellcheck: "false", "aria-label": "Teks ucapan", placeholder: "Teks ucapanmu muncul di sini. Bisa juga diketik atau ditempel.",
     oninput: (e) => { const had = !!V.d.text.trim(); V.d.text = e.target.value; voiceKeep(); if (had !== !!V.d.text.trim()) voicePaint(); } });
   document.addEventListener("mouseup", () => setTimeout(() => { if (V.later) voicePaint(); }, 0));
+  V.hear = safeParse(localStorage.getItem(hearKey())); if (PC_VOICE() && S.token) setTimeout(voiceAi, 3000);
   if (!TAURI) return;
   window.__TAURI__.event.listen("voice-dl", ({ payload: [got, all] }) => { if (!V.dl) return; Object.assign(V.dl, { got, all }); for (const e of document.querySelectorAll(".vc-dl")) { e.querySelector("i").style.width = (got / all) * 100 + "%"; e.querySelector("span").textContent = dlText(); } });
   window.__TAURI__.event.listen("main-hidden", () => V.mini || recStop("Rekaman dihentikan karena jendela Timeloo ditutup."));
@@ -122,13 +141,19 @@ const dlBar = () => h("div", { class: "vc-dl" }, h("div", { class: "ms-bar" }, h
 function voiceSettings() {
   if (!PC_VOICE()) return null; if (!V.pc) { voiceStatus().then(() => render()); return null; }
   const on = V.pc.model, gone = async () => { recStop(); voiceDrop(); await mic("remove").then(() => toast("Pengenal suara dihapus. Bisa diunduh lagi kapan saja."), (e) => toast(String(e))); await voiceStatus(); render(true); };
-  return sgroup("Catat suara", [srow("Pengenal suara", V.dlErr || (on ? `Terpasang, memakai ${mb(V.pc.size)} MB. Suara diproses di PC ini.` : "Dibutuhkan untuk merekam. Mengetik atau menempel teks tetap bisa tanpa ini."),
-    V.dl ? h("div", { class: "row vc-set" }, dlBar(), h("button", { class: "btn", onclick: () => { voiceDlCancel(); render(true); } }, "Batal")) : on ? h("button", { class: "btn danger", onclick: gone }, "Hapus") : V.pc.engine ? h("button", { class: "btn", onclick: () => { voiceDownload(); render(true); } }, dlLabel()) : null)]);
+  const terms = S.prefs["voice.terms"], hostName = V.hear && V.hear.host.replace(/^api\./, "");
+  return sgroup("Catat suara", [
+    srow("Suara jadi teks", V.hear ? `Lewat ${hostName} jauh lebih teliti, tapi rekamannya dikirim ke sana. PC ini: suara tidak keluar dari laptop.` : "Di PC ini. Supaya lebih teliti, pasang Groq: jalankan pasang-suara.sh sekali di server.",
+      V.hear ? segc([[false, hostName], [true, "PC ini"]], !cloudOn(), (v) => { localStorage.setItem(VOICE_LOCAL, v ? "1" : "0"); render(true); }) : null),
+    srow("Istilah yang sering disebut", "Nama tempat, orang, atau singkatan, dipisah koma. Nama Loop dan Project sudah ikut sendiri.",
+      h("textarea", { class: "input vc-terms", id: "vc-terms", maxlength: "600", spellcheck: "false", "aria-label": "Istilah yang sering disebut", value: terms && !terms.deleted ? String(terms.value) : "FT Bangka, FT Banggai, FT Kalbar, kertas kerja", onchange: (e) => setPref("voice.terms", e.target.value.trim()) })),
+    srow(V.hear ? "Pengenal suara cadangan" : "Pengenal suara", V.dlErr || (on ? `Terpasang, memakai ${mb(V.pc.size)} MB. Suara diproses di PC ini.` : V.hear ? "Dipakai saat internet putus atau kalau memilih PC ini." : "Dibutuhkan untuk merekam. Mengetik atau menempel teks tetap bisa tanpa ini."),
+      V.dl ? h("div", { class: "row vc-set" }, dlBar(), h("button", { class: "btn", onclick: () => { voiceDlCancel(); render(true); } }, "Batal")) : on ? h("button", { class: "btn danger", onclick: gone }, "Hapus") : V.pc.engine ? h("button", { class: "btn", onclick: () => { voiceDownload(); render(true); } }, dlLabel()) : null)]);
 }
 
 /* ------------------------------------------------------------------ Susun task */
 const OLD_SERVER = "Server perlu di-update supaya ucapan bisa disusun jadi task.";
-const voiceAi = () => api("GET", "/v1/voice/status").then((r) => { V.ai = r && r.ready ? "" : "AI belum dipasang di server. Jalankan pasang-ai.sh sekali di server."; }, (e) => { V.ai = e.status === 404 ? OLD_SERVER : ""; }).then(voicePaint);
+const voiceAi = () => api("GET", "/v1/voice/status").then((r) => { if (r) setHear(r.hear); V.ai = r && r.ready ? "" : "AI belum dipasang di server. Jalankan pasang-ai.sh sekali di server."; }, (e) => { V.ai = e.status === 404 ? OLD_SERVER : ""; }).then(voicePaint);
 async function voiceParse() {
   const d = voiceDraft(), text = d.text.trim(); if (!text || V.ask || V.rec || V.busy) return;
   if (text.length > Speech.MAX_TEXT) { V.err = { msg: `Teksnya ${text.length.toLocaleString("id-ID")} huruf, paling banyak ${Speech.MAX_TEXT.toLocaleString("id-ID")}. Pendekkan dulu, atau susun dua kali.` }; return voicePaint(); }
@@ -173,16 +198,16 @@ function textView() {
   const d = V.d, has = !!d.text.trim(), r = V.rec, top = (t, s, ...btns) => [h("div", { class: "grow" }, h("div", { class: "vc-t" }, t), s ? h("div", { class: "vc-s" }, s) : null), ...btns];
   const prim = has && !r ? "btn" : "btn primary", rec = (label, on) => btnIcon(prim, "mic", label, on, { id: "vc-rec", disabled: !!V.ask || !!V.starting });
   vcTop.className = "vc-top" + (r ? " on" : "") + (V.micErr ? " bad" : "");
-  swapKids(vcTop, ...(r ? [h("span", { class: "vc-dot" }), ...top(["Merekam ", h("span", { id: "vc-time" }, recTime(r))], [h("div", { class: "vc-lv" }, h("i", { id: "vc-level" })), h("span", { id: "vc-quiet", hidden: true }, "Belum ada suara yang terdengar. Cek mikrofonnya."), V.busy ? h("span", {}, "Teks menyusul") : null], h("button", { type: "button", class: "btn primary", id: "vc-rec", onclick: () => recStop() }, "Selesai"))]
+  swapKids(vcTop, ...(r ? [h("span", { class: "vc-dot" }), ...top(["Merekam ", h("span", { id: "vc-time" }, recTime(r))], [h("div", { class: "vc-lv" }, h("i", { id: "vc-level" })), h("span", { id: "vc-quiet", hidden: true }, "Belum ada suara yang terdengar. Cek mikrofonnya."), V.slow ? h("span", { class: "vc-slow" }, V.slow) : V.busy ? h("span", {}, "Teks menyusul") : null], h("button", { type: "button", class: "btn primary", id: "vc-rec", onclick: () => recStop() }, "Selesai"))]
     : !PC_VOICE() ? top("Merekam hanya bisa di aplikasi Windows", "Ketik atau tempel teksnya di bawah.")
-    : !V.pc ? top("Menyiapkan…") : !V.pc.engine ? top("Pengenal suara tidak ada di instalasi ini", "Pasang ulang Timeloo. Mengetik atau menempel teks tetap bisa.")
+    : !V.pc ? top("Menyiapkan…") : !V.pc.engine && !cloudOn() ? top("Pengenal suara tidak ada di instalasi ini", "Pasang ulang Timeloo. Mengetik atau menempel teks tetap bisa.")
     : V.dl ? top("Mengunduh pengenal suara", dlBar(), h("button", { type: "button", class: "btn", id: "vc-rec", onclick: voiceDlCancel }, "Batal"))
-    : !V.pc.model ? top("Unduh pengenal suara dulu", V.dlErr || `Cukup sekali, lalu merekam jalan tanpa internet. Mengetik di bawah tetap bisa.${V.pc.part ? ` Sudah ${mb(V.pc.part)} dari ${mb(V.pc.size)} MB.` : ""}`, h("button", { type: "button", class: prim, id: "vc-rec", onclick: voiceDownload }, dlLabel()))
+    : !canRec() ? top("Unduh pengenal suara dulu", V.dlErr || `Cukup sekali, lalu merekam jalan tanpa internet. Mengetik di bawah tetap bisa.${V.pc.part ? ` Sudah ${mb(V.pc.part)} dari ${mb(V.pc.size)} MB.` : ""}`, h("button", { type: "button", class: prim, id: "vc-rec", onclick: voiceDownload }, dlLabel()))
     : V.busy || (V.queue.length && !V.err) ? top("Mengubah suara jadi teks", "Sebentar, bagian terakhir sedang diproses.", h("button", { type: "button", class: "btn", id: "vc-rec", onclick: voiceDrop }, "Hentikan"))
     : V.micErr ? top(V.micErr, null, rec(has ? "Rekam lagi" : "Coba lagi", recStart)) : top(has ? "Ada yang mau ditambah?" : "Ceritakan apa saja yang harus dikerjakan", has ? "Rekaman berikutnya disambung di akhir teks." : "Mis. besok jam 9 rapat TMMIN, revisi bab 3 paling lambat Jumat.", rec(V.starting ? "Menyalakan…" : has ? "Rekam lagi" : "Rekam", recStart))));
   const wait = !!(r || V.busy || V.queue.length), e = V.err;
   swapKids(vcFoot, ...[e || V.ai ? h("div", { class: "vc-err", role: "alert" }, h("span", { class: "grow" }, e ? e.msg : V.ai, !e || e.go === voiceParse ? " Teksmu tetap tersimpan." : ""), e && e.go ? h("button", { type: "button", class: "btn", onclick: () => { V.err = null; e.go(); } }, "Coba lagi") : null) : null,
-    h("div", { class: "row" }, h("span", { class: "muted small grow" }, PC_VOICE() ? "Suara diproses di PC ini. Teksnya dikirim ke AI yang dipasang di servermu." : "Teksnya dikirim ke AI yang dipasang di servermu."),
+    h("div", { class: "row" }, h("span", { class: "muted small grow" }, PC_VOICE() ? `${cloudOn() ? `Suara dikirim ke ${V.hear.host} lewat servermu.` : "Suara diproses di PC ini."} Teksnya dikirim ke AI yang dipasang di servermu.` : "Teksnya dikirim ke AI yang dipasang di servermu."),
       has && !V.ask && !wait ? h("button", { type: "button", class: "btn ghost", onclick: () => { const old = { ...d }; voiceClear(); voicePaint(); actToast("Teks dihapus", "Urungkan", () => { if (!V.d.text && !V.d.items.length) { Object.assign(V.d, old); voiceKeep(); render(true); } }); } }, "Hapus") : null,
       d.items.length && !V.ask && !wait ? h("button", { type: "button", class: "btn", onclick: () => { d.step = "check"; voiceKeep(); voicePaint(); } }, `Lihat ${d.items.length} usulan`) : null,
       V.ask ? [h("span", { class: "muted" }, "Menyusun, bisa sampai satu menit"), h("button", { type: "button", class: "btn", onclick: voiceStopAsk }, "Batal")]
