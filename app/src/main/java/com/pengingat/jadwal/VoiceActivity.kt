@@ -42,7 +42,7 @@ class VoiceActivity : Screen() {
     private lateinit var bar: LinearLayout
     private lateinit var barText: TextView
     private lateinit var below: LinearLayout
-    private var mine = false; private var shown = ""
+    private var mine = false; private var shown = ""; private var steady = false
     private val h = Handler(Looper.getMainLooper())
     private val tick = object : Runnable { override fun run() { if (talk?.state == Dictation.State.REC) { barText.text = clock(); h.postDelayed(this, 500) } } }
     private val parsed: () -> Unit = { val was = d.review; d = Voice.load(this); render(); if (d.review != was) scroll.scrollTo(0, 0) }
@@ -62,7 +62,7 @@ class VoiceActivity : Screen() {
         Ui.applyInsets(root, dp(16)); noAutoFocus(root); setContentView(root)
         // dimatikan tepat sesudah Simpan: usulannya sudah jadi task, jangan ditawarkan lagi
         d = Voice.load(this)
-        if (d.items.isNotEmpty()) { val have = (Cloud.rows(this, "tasks") + Cloud.rows(this, "repeats")).map { it.optString("id") }.toSet(); if (d.items.any { it.id in have }) { Voice.clear(this); d = Voice.Draft() } }
+        if (d.items.isNotEmpty()) { val have = (Cloud.rows(this, "tasks") + Cloud.rows(this, "repeats")).map { it.optString("id") }.toSet(); if (d.items.any { it.id in have }) { d = Voice.done(this, d) } }
     }
 
     override fun onSaveInstanceState(o: Bundle) { super.onSaveInstanceState(o); o.putStringArrayList("saved", saved); o.putString("editing", editing); o.putString("note", note) }
@@ -129,6 +129,9 @@ class VoiceActivity : Screen() {
         edit.isEnabled = !rec && !busy
         if (rec) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
+        // selagi merekam hanya teksnya yang berubah: tombol yang sedang ditekan jangan diganti, nanti ketukannya hilang
+        if (steady && st == Dictation.State.REC) return
+        steady = st == Dictation.State.REC
         below.removeAllViews(); foot.removeAllViews()
         val has = d.text.isNotBlank(); val mic = Voice.speech(this) != null
         if (!rec && !busy) {
@@ -178,6 +181,7 @@ class VoiceActivity : Screen() {
         Voice.valid(this, d.items).let { if (it != d.items) put(d.copy(items = it)) }
         body.removeAllViews(); foot.removeAllViews(); window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         body.addView(Ui.text(this, "Belum ada yang disimpan. Ketuk usulan untuk mengubahnya.", 14f, C.MUTED))
+        if (d.note.isNotBlank()) body.addView(info(d.note))
         val loops = Cloud.projects(this).associate { it.id to it.name }; val plans = Cloud.plans(this).associate { it.id to it.name }; val warn = Voice.warn(this, d.items)
         for (i in d.items) body.addView(if (i.gone) row(Ui.text(this, "“${i.title}” dibuang", 14f, C.MUTED).apply { layoutParams = grow(); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }, textLink("Kembalikan") { up(i.id) { it.copy(gone = false) }; render() }).apply { layoutParams = wide().apply { topMargin = dp(12) } }
             else card(i, listOfNotNull(plans[i.plan] ?: loops[i.loop], "Kerja".takeIf { i.work }, if (i.priority != 2) "Kepentingan ${PRIO[i.priority]!!.lowercase()}" else null), warn[i.id]))
@@ -282,7 +286,7 @@ class VoiceActivity : Screen() {
         if (l.isEmpty() || saved != null) return // ketukan kedua
         act({
             val u = Cloud.createAll(this, l)
-            Voice.clear(this); d = Voice.Draft(); note = null
+            d = Voice.done(this, d); note = null
             saved = ArrayList(l.map { it.id } + l.map { i -> i.title + (times(i).firstOrNull { it != "Belum dijadwalkan" }?.let { "\n$it" } ?: "") })
             undoable(u)
         }) { scroll.scrollTo(0, 0) }
@@ -297,6 +301,7 @@ class VoiceActivity : Screen() {
             else for (x in lines) addView(row(icon(R.drawable.ic_t_check, C.OK, 18), column(Ui.text(this@VoiceActivity, x.substringBefore('\n'), 15f, C.INK)).apply { if ('\n' in x) addView(Ui.text(this@VoiceActivity, x.substringAfter('\n'), 13f, C.MUTED)); layoutParams = grow().apply { marginStart = dp(10) } }).apply { setPadding(0, dp(4), 0, dp(4)) })
             if (ok && !Cloud.online(this@VoiceActivity)) addView(Ui.text(this@VoiceActivity, "Dikirim ke server saat tersambung. Alarm tetap berbunyi.", 13f, C.MUTED))
         })
+        if (d.text.isNotBlank()) body.addView(info("Teks yang ditambahkan terakhir belum disusun. Teksnya masih ada di Catat lagi."))
         body.addView(buttons(smallButton("Catat lagi") { saved = null; render() }, smallButton("Selesai", primary = true) { finish() }))
     }
 }

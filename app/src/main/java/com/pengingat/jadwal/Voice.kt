@@ -26,7 +26,11 @@ object Voice {
         val use get() = on && !gone
         val len get() = min ?: 60
     }
-    data class Draft(val text: String = "", val items: List<Item> = emptyList(), val review: Boolean = false, val note: String = "") { val live get() = items.filter { !it.gone } }
+    data class Draft(val text: String = "", val items: List<Item> = emptyList(), val review: Boolean = false, val note: String = "", /** Teks yang disusun jadi [items]. */ val from: String = "") {
+        val live get() = items.filter { !it.gone }
+        /** Teks yang ditambahkan sesudah disusun, jadi belum ada usulannya. */
+        val rest get() = text.trimStart().let { if (from.isNotEmpty() && it.startsWith(from)) it.drop(from.length).trim() else "" }
+    }
 
     fun join(a: String, b: String) = if (a.isBlank()) b.trim() else if (b.isBlank()) a else if (a.last().isWhitespace()) a + b.trim() else "$a ${b.trim()}"
 
@@ -35,10 +39,13 @@ object Voice {
     private fun sp(ctx: Context) = ctx.applicationContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
     fun load(ctx: Context): Draft = try {
         val o = JSONObject(sp(ctx).getString("draft", null) ?: "{}")
-        Draft(o.optString("text"), o.optJSONArray("items")?.objs().orEmpty().mapNotNull { try { read(it) } catch (_: Exception) { null } }, o.optBoolean("review"), o.optString("note"))
+        Draft(o.optString("text"), o.optJSONArray("items")?.objs().orEmpty().mapNotNull { try { read(it) } catch (_: Exception) { null } }, o.optBoolean("review"), o.optString("note"), o.optString("from"))
     } catch (_: Exception) { Draft() }
-    fun save(ctx: Context, d: Draft) = sp(ctx).edit().putString("draft", JSONObject().put("text", d.text).put("items", JSONArray(d.items.map { write(it) })).put("review", d.review).put("note", d.note).toString()).apply()
+    fun save(ctx: Context, d: Draft) = sp(ctx).edit().putString("draft", JSONObject().put("text", d.text).put("items", JSONArray(d.items.map { write(it) })).put("review", d.review).put("note", d.note).put("from", d.from).toString()).apply()
     fun clear(ctx: Context) { cancel(); error = null; sp(ctx).edit().clear().apply() }
+
+    /** Usulannya sudah jadi task: buang drafnya, kecuali teks yang belum disusun. */
+    fun done(ctx: Context, d: Draft): Draft { clear(ctx); return Draft(d.rest).also { if (it.text.isNotEmpty()) save(ctx, it) } }
 
     private fun write(i: Item) = JSONObject().put("id", i.id).put("block", i.block).put("title", i.title).put("notes", i.notes).put("loop", i.loop).put("plan", i.plan).put("work", i.work).put("priority", i.priority)
         .put("min", i.min).put("due", i.due).put("start", i.start).put("rule", i.rule?.let { Cloud.body(it) }).put("who", i.who).put("what", i.what).put("chase", i.chase)
@@ -114,7 +121,7 @@ object Voice {
                 val a = o.getJSONArray("items"); val note = str(o, "note").orEmpty()
                 valid(app, (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { item(it) }) to note
             }
-            main.post { end { r.fold({ (l, note) -> save(app, load(app).copy(items = l, review = l.isNotEmpty(), note = if (l.isEmpty()) "Tidak ada pekerjaan yang ketemu di teks ini. $note".trim() else note)) }) { error = explain(app, it) } } }
+            main.post { end { r.fold({ (l, note) -> save(app, load(app).copy(items = l, review = l.isNotEmpty(), from = text, note = if (l.isEmpty() && !note.startsWith("Tidak ada pekerjaan")) "Tidak ada pekerjaan yang ketemu di teks ini. $note".trim() else note)) }) { error = explain(app, it) } } }
         }.start()
     }
     private const val LATE = "AI belum menjawab. Teksnya aman, coba lagi sebentar lagi."
@@ -147,8 +154,8 @@ object Voice {
 
     class Warn(val lines: List<String>, val move: Long?)
 
-    /** Jam hari ini sudah lewat: mulai besok, sama dengan [makeRepeat]. */
-    fun startable(r: Repeat.Rule, now: Long = System.currentTimeMillis()) = if (r.time != null && r.start == Repeat.today(now) && Repeat.atMs(r.start, r.time) <= now) r.copy(start = Plan.addDays(r.start, 1)) else r
+    /** Jam hari ini sudah lewat: mulai besok, sama dengan [makeRepeat]. Kecuali berakhir hari ini: mulai sesudah berakhir ditolak server. */
+    fun startable(r: Repeat.Rule, now: Long = System.currentTimeMillis()) = if (r.time != null && r.start == Repeat.today(now) && r.until != r.start && Repeat.atMs(r.start, r.time) <= now) r.copy(start = Plan.addDays(r.start, 1)) else r
 
     private fun sessions(i: Item, now: Long): List<Cloud.Block> {
         val today = Repeat.today(now)

@@ -102,18 +102,28 @@ class Dictation(private val eng: Speech, private var segmented: Boolean, private
         val id = ++sid; open = true; got = false; why = null; segs = ""; at = SystemClock.elapsedRealtime()
         fun mine(work: () -> Unit) { if (id == sid && open) work() }
         eng.start(segmented, object : Speech.Events {
-            override fun partial(s: String) = mine { if (s.isNotBlank()) { partial = s.trim(); fails = 0; onChange() } }
-            override fun segment(s: String) = mine { val x = s.ifBlank { partial }.trim(); segs = Voice.join(segs, x); commit(x) }
-            override fun result(s: String) = mine { commit(rest(s)); segmented = segmented && segs.isNotEmpty(); next(false) }
-            override fun end() = mine { commit(partial); next(false) }
-            override fun error(code: Int) = mine { commit(partial); failed(code) }
+            override fun partial(s: String) = mine { if (s.isNotBlank()) { hold(s); partial = s.trim(); fails = 0; onChange() } }
+            override fun segment(s: String) = mine { val x = if (s.isNotBlank() && hold(s)) rest(s) else s.ifBlank { partial }.trim(); segs = Voice.join(segs, x); commit(x) }
+            override fun result(s: String) = mine { if (s.isNotBlank()) hold(s); commit(rest(s)); segmented = segmented && segs.isNotEmpty(); next(false) }
+            override fun end() = mine { commit(rest(partial)); next(false) }
+            override fun error(code: Int) = mine { commit(rest(partial)); failed(code) }
         })
     }
 
-    /** Sebagian mesin mengirim seluruh teks sekali lagi di akhir sesi bersegmen: ambil yang belum diterima saja. */
+    private fun words(s: String) = s.split(' ', '\n').filter { it.isNotBlank() }
+    private fun key(l: List<String>) = l.map { w -> w.lowercase().filter { it.isLetterOrDigit() } }
+
+    /** Sebagian mesin mulai dari awal lagi sesudah jeda: teksnya mendadak jauh lebih pendek. Yang lama disimpan dulu. */
+    private fun hold(s: String): Boolean {
+        val old = words(partial).size
+        if (old < 3 || words(s).size * 2 > old) return false
+        val x = rest(partial); segs = Voice.join(segs, x); commit(x); return true
+    }
+
+    /** Sebagian mesin mengirim seluruh teks sekali lagi di akhir sesi: ambil yang belum diterima saja. */
     private fun rest(s: String): String {
-        val x = s.trim()
-        return if (x.isEmpty()) partial else if (segs.isEmpty()) x else if (segs.endsWith(x, true)) "" else if (x.startsWith(segs, true)) x.drop(segs.length) else x
+        val x = words(s.ifBlank { partial }); val a = key(x); val b = key(words(segs))
+        return (if (b.isNotEmpty() && b.takeLast(a.size) == a) emptyList() else if (b.isNotEmpty() && a.take(b.size) == b) x.drop(b.size) else x).joinToString(" ")
     }
 
     private fun commit(s: String) {

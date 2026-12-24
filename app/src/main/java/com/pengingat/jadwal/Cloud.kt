@@ -90,7 +90,7 @@ object Cloud {
         val res = request(ctx, "POST", "/v1/auth/login",
             JSONObject().put("username", user).put("password", password).put("device", device), auth = false, base = url) as JSONObject
         // Sesi berakhir lalu masuk lagi sebagai orang yang sama: antrean yang belum terkirim tetap dipakai.
-        if (!same) clearCache(ctx)
+        if (!same) clearCache(ctx, draft = p.username.isNotBlank()) // masuk pertama kali: teks yang sudah ditulis di Catat suara tetap ada
         p.serverUrl = url; p.username = user; p.token = res.getString("token")
     }
 
@@ -217,10 +217,10 @@ object Cloud {
         return true
     }
 
-    fun clearCache(ctx: Context) = synchronized(lock) {
+    fun clearCache(ctx: Context, draft: Boolean = true) = synchronized(lock) {
         for (n in listOf("cloud.json", "queue.json")) AtomicFile(File(ctx.filesDir, n)).delete()
         store = null
-        Voice.clear(ctx)
+        if (draft) Voice.clear(ctx)
     }
 
     // ------------------------------------------------------------------ tulis: satu jalur untuk semua perubahan
