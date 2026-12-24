@@ -14,7 +14,7 @@ function drawAsk() {
   const c = chatParts(vm, "a-x"); if (!c) return;
   const send = h("button", { class: "w-btn send", "aria-label": "Kirim", disabled: vm.step === "ask" || !c.input.value.trim() || null, onclick: sayIt }, h("span", { class: "w-mic", svg: SV('<path d="M12 19V5M6 11l6-6 6 6"/>') }));
   c.input.oninput = () => { send.disabled = chatStep === "ask" || !c.input.value.trim(); };
-  box.replaceChildren(h("button", { class: "w-btn", id: "a-x", title: "Tutup (Esc)", "aria-label": "Tutup kotak ketik", onclick: () => daily("voice:close") }, GL.x), c.input, c.mic, send); c.settle();
+  box.replaceChildren(h("button", { class: "w-btn", id: "a-x", title: "Tutup (Esc)", "aria-label": "Tutup kotak ketik", onclick: () => daily("voice:close") }, GL.x), c.input, c.mic, send); c.settle(); if (document.activeElement === document.body) c.input.focus(); // hanya di halaman ini, tidak merebut fokus dari aplikasi lain
 }
 function draw() { if (!chatting()) { chatOff(); fit = 0; return; } if (isTalk) drawTalk(); else drawAsk(); }
 if (T) {
