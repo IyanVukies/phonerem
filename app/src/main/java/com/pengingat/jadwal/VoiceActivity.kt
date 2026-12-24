@@ -242,7 +242,7 @@ class VoiceActivity : Screen() {
         val loops = Cloud.projects(this)
         label13(b, "Loop"); choice(b, listOf<Pair<String?, String>>(null to "Tanpa Loop") + loops.map { it.id to it.name }, first.loop, loops.associate { it.id to parseColor(it.color) }) { l -> up(id, "loop") { if (it.loop == l) it else it.copy(loop = l, plan = null) }; paintPlan() }
         paintPlan(); b.addView(plan)
-        label13(b, "Jenis"); choice(b, listOf(false to "🔔 Pengingat", true to "🎯 Kerja"), first.work) { w -> up(id, "kind") { it.copy(work = w) } }
+        label13(b, "Jenis"); choice(b, listOf(false to "${Ic.RING} Pengingat", true to "${Ic.KERJA} Kerja"), first.work) { w -> up(id, "kind") { it.copy(work = w) } }
 
         val time = column(); b.addView(time)
         fun pick(label: String, run: () -> Unit) = smallButton(label) { run() }.apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT) }

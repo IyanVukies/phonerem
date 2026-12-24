@@ -180,7 +180,7 @@ abstract class Screen : Activity() {
         val sub = SpannableStringBuilder()
         t.priority?.takeIf { it != 2 }?.let { pr ->
             val s = sub.length
-            sub.append("⚑ ${PRIO[pr]}")
+            sub.append("${Ic.FLAG} ${PRIO[pr]}")
             sub.setSpan(ForegroundColorSpan(prioColor(pr)), s, sub.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             sub.setSpan(StyleSpan(Typeface.BOLD), s, sub.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
@@ -193,14 +193,14 @@ abstract class Screen : Activity() {
         }
         fun part(x: String) { if (sub.isNotEmpty()) sub.append("  ·  "); sub.append(x) }
         if (t.id in unsent) part("Belum terkirim")
-        if (t.waiting) { part("${Chase.since(t)}, tagih ${prettyDay(t.chase!!)}"); col.addView(Ui.text(this, "", 12f, C.MUTED).apply { text = sub }); row.addView(col); return row }
-        if (t.isWork) part("🎯 Kerja")
-        if (subs.isNotEmpty()) part("☑ ${subs.count { it.done }}/${subs.size}")
-        focusStats[t.id]?.let { part("🍅 ${it.first}") }
+        if (t.waiting) { part("${Chase.since(t)}, tagih ${prettyDay(t.chase!!)}"); col.addView(Ui.text(this, "", 12f, C.MUTED).apply { text = Ic.of(context, sub) }); row.addView(col); return row }
+        if (t.isWork) part("${Ic.KERJA} Kerja")
+        if (subs.isNotEmpty()) part("${subs.count { it.done }}/${subs.size} subtask")
+        focusStats[t.id]?.let { part("${Ic.TOMAT} ${it.first}") }
         t.due?.let { part("deadline ${prettyDate(it)}") }
         t.estimateMin?.let { part("$it mnt") }
         nextBlock?.let { part("jadwal ${Scheduler.fmt("EEE HH.mm", it.startTs * 1000)}") }
-        if (sub.isNotEmpty()) col.addView(Ui.text(this, "", 12f, C.MUTED).apply { text = sub })
+        if (sub.isNotEmpty()) col.addView(Ui.text(this, "", 12f, C.MUTED).apply { text = Ic.of(context, sub) })
         row.addView(col)
         return row
     }
@@ -226,7 +226,7 @@ abstract class Screen : Activity() {
             kindChips.forEach { (v, c) -> styleChip(c, v == work) }
             strip.visibility = if (work || mine) View.VISIBLE else View.GONE
         }
-        listOf(false to "🔔 Pengingat", true to "🎯 Kerja").forEach { (v, label) ->
+        listOf(false to "${Ic.RING} Pengingat", true to "${Ic.KERJA} Kerja").forEach { (v, label) ->
             val c = chip(label, null, v == work) { work = v; paintKind() }
             kindChips += v to c; kindRow.addView(c)
         }
@@ -309,7 +309,7 @@ abstract class Screen : Activity() {
                     setOnCheckedChangeListener { _, on -> act({ Cloud.setSubtaskDone(this@Screen, st.id, on) }) { paintSubs() } }
                 })
                 addView(TextView(this@Screen).apply {
-                    text = "✕"
+                    text = Ic.of(context, Ic.X)
                     textSize = 16f
                     setTextColor(C.MUTED)
                     contentDescription = "Hapus subtask ${st.title}"
@@ -451,14 +451,14 @@ abstract class Screen : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val dark = Color.parseColor("#7E3820")
-        col.addView(Ui.text(this, if (st == null) "Belum ada 🍅" else "🍅 ${st.first} · ${st.second} mnt fokus", 15f, dark, bold = true))
+        col.addView(Ui.text(this, if (st == null) "Belum ada ${Ic.TOMAT}" else "${Ic.TOMAT} ${st.first} · ${st.second} mnt fokus", 15f, dark, bold = true))
         col.addView(Ui.text(this, when {
             running -> "Sedang berjalan · ${Pomodoro.label(s.phase)}"
             last != null -> "Terakhir: ${Scheduler.fmt("EEE d MMM, HH.mm", last.endTs * 1000)}"
             else -> "${Pomodoro.config(this).work} mnt fokus, lalu istirahat"
         }, 12f, dark))
         strip.addView(col)
-        strip.addView(smallButton(if (running) "Buka" else "▶ Fokus", primary = true) {
+        strip.addView(smallButton(if (running) "Buka" else "${Ic.PLAY} Fokus", primary = true) {
             beforeStart()
             if (running) startActivity(Intent(this, FocusActivity::class.java)) else FocusActivity.startFor(this, t.id, t.title)
         })
@@ -509,7 +509,7 @@ abstract class Screen : Activity() {
     }
 
     fun smallButton(label: String, primary: Boolean = false, onClick: () -> Unit) = Button(this).apply {
-        text = label; isAllCaps = false; textSize = 14f; stateListAnimator = null; maxLines = 1
+        text = Ic.of(context, label); isAllCaps = false; textSize = 14f; stateListAnimator = null; maxLines = 1
         minHeight = dp(48); minimumHeight = dp(48); minWidth = dp(48); minimumWidth = dp(48)
         setPadding(dp(12), 0, dp(12), 0)
         setTextColor(if (primary) C.DARK_BG else C.INK)
@@ -529,7 +529,7 @@ abstract class Screen : Activity() {
         val sb = SpannableStringBuilder()
         if (dotColor != null) { sb.append("● "); sb.setSpan(ForegroundColorSpan(dotColor), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
         sb.append(label)
-        text = sb; textSize = 14f; gravity = Gravity.CENTER; minHeight = dp(48); minWidth = dp(48); maxLines = 2
+        text = Ic.of(context, sb); textSize = 14f; gravity = Gravity.CENTER; minHeight = dp(48); minWidth = dp(48); maxLines = 2
         setPadding(dp(14), 0, dp(14), 0)
         setOnClickListener { onClick() }
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) }

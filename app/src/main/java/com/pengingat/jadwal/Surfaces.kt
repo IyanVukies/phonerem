@@ -490,7 +490,7 @@ object Surfaces {
             val name = short(p.title.ifBlank { "Fokus umum" })
             val work = p.phase == Pomodoro.Phase.WORK
             return if (p.paused) Mood(if (work) R.drawable.toki_fokus else R.drawable.toki_istirahat, "DIJEDA", name, "Sisa ${Pomodoro.mmss(p.pausedLeft)}")
-            else if (work) Mood(R.drawable.toki_fokus, "FOKUS 🍅 ${p.done + 1}", name, "", p.endAt, "Fokus ")
+            else if (work) Mood(R.drawable.toki_fokus, "FOKUS ${p.done + 1}", name, "", p.endAt, "Fokus ")
             else Mood(R.drawable.toki_istirahat, Pomodoro.label(p.phase).uppercase(), "Istirahat dulu~", "lalu $name", p.endAt, "Istirahat ")
         }
         val loggedIn = Cloud.loggedIn(ctx)
@@ -520,7 +520,7 @@ object Surfaces {
             blocks.filter { sameDay(it.startTs * 1000, now) }.mapNotNull { it.taskId }
         val todayTasks = shown.filter { it.id in todayIds && !it.waiting }
         if (todayTasks.isNotEmpty() && todayTasks.all { it.status == "done" } && !st.nextToday)
-            return Mood(R.drawable.toki_level_up, "LEVEL UP!", "Semua task hari ini beres", "Mantap 🎉")
+            return Mood(R.drawable.toki_level_up, "LEVEL UP!", "Semua task hari ini beres", "Mantap!")
         val h = Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.HOUR_OF_DAY)
         if (h >= 21 || h < 6 || (!st.nextToday && h >= 17))
             return Mood(R.drawable.toki_tidur, "ZZZ…", if (next != null) "Berikutnya ${short(next.title)}" else "Tidak ada jadwal",
@@ -561,7 +561,7 @@ object Surfaces {
     private fun buildDaily(ctx: Context): RemoteViews = RemoteViews(ctx.packageName, R.layout.widget_daily).apply {
         val today = Daily.sipsToday(ctx)
         val sips = today.sumOf { it.sips }; val ml = today.sumOf { it.ml }; val tgt = Daily.targetMl(ctx)
-        setTextViewText(R.id.tv_sips, if (ml >= tgt) "$sips teguk ✓" else "$sips teguk · ≈ $ml ml")
+        setTextViewText(R.id.tv_sips, if (ml >= tgt) "$sips teguk, target tercapai" else "$sips teguk · ≈ $ml ml")
         setProgressBar(R.id.pb_hyd, 100, (ml * 100 / tgt.coerceAtLeast(1)).coerceIn(0, 100), false)
         val asleep = Daily.activeSleep(ctx) != null
         setTextViewText(R.id.bt_sleep, if (asleep) "Wake" else "Sleep")

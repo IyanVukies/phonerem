@@ -6,8 +6,8 @@ Satu sistem, tiga bagian yang saling sinkron:
 
 | Bagian | Versi terbaru | Isi |
 |---|---|---|
-| 🖥️ **PC (Windows)** | **0.17.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
-| 📱 **HP (Android)** | **2.13** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
+| 🖥️ **PC (Windows)** | **0.18.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
+| 📱 **HP (Android)** | **2.14** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
 | ☁️ **Server** | **0.12.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
 
 Urutan: terbaru di atas. Semua tanggal 2026.
@@ -15,6 +15,11 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## 🖥️ PC (Windows)
+
+### 0.18.0 — 25 Des · Ikon sendiri dan Toki bicara
+- **Emoji diganti ikon Timeloo:** tomat, pensil, lonceng, bendera, dan lainnya, satu keluarga dengan ikon di sidebar.
+- **Toki bicara saat membalas:** mulutnya bergerak dan teksnya muncul huruf demi huruf, paling lama 1,8 detik. Klik balonnya untuk langsung lengkap.
+- **Toki tidak lagi pindah atau berkedip saat diajak ngobrol.** Balon dan kotak ketiknya jendela sendiri. Kalau Toki ada di pinggir atas, balonnya muncul di bawah. Balon juga ikut saat Toki diseret.
 
 ### 0.17.0 — 25 Des · Ngobrol dengan Toki
 - **Tombol mikrofon di widget dan Toki sekarang membuka obrolan.** Toki membalas dengan teks, menampilkan usulannya, dan bertanya kalau ada yang kurang jelas (paling banyak dua kali). Jawab dengan tombol, suara, atau ketikan.
@@ -248,6 +253,9 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## 📱 HP (Android)
+
+### 2.14 — 25 Des · Ikon sendiri
+- Emoji di aplikasi diganti ikon Timeloo, sama dengan di PC.
 
 ### 2.13 — 24 Des · Mikrofon di widget
 - **Tombol mikrofon di widget** kecil, sedang, tipis, besar, dan Toki lebar: membuka Catat suara dan langsung merekam.

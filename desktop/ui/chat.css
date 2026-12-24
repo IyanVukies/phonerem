@@ -17,4 +17,4 @@
 .w-opts { display: flex; flex-wrap: wrap; gap: 6px; } .w-inp { display: flex; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; } .w-in { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: #fff; padding: 5px 9px; font: inherit; font-size: 13px; color: var(--ink); } .w-in:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
 @keyframes w-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .w-b.wait i { animation: none; } }
-.w-hide { opacity: 0; } .w-cards, .w-opts, .w-cr.w-acts { transition: opacity .18s; } .typing .w-cards, .typing .w-opts, .typing .w-acts { opacity: 0; } .typing { cursor: pointer; }
+.w-hide { opacity: 0; } .w-cards, .w-opts, .w-cr.w-acts { transition: opacity .18s; } .typing .w-cards, .typing .w-opts, .typing .w-acts { opacity: 0; transition: none; } .typing { cursor: pointer; }

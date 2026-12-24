@@ -74,7 +74,7 @@ class FocusActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
             addView(countText)
-            addView(roundIcon("⚙", "Atur durasi") { configDialog() })
+            addView(roundIcon(Ic.GEAR, "Atur durasi") { configDialog() })
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         phaseText = Ui.text(this, "", 12f, C.ORANGE_DARK, bold = true).apply {
@@ -142,7 +142,7 @@ class FocusActivity : Activity() {
 
         val every = cfg.every
         val cur = if (s.phase == Pomodoro.Phase.WORK) s.done + 1 else s.done
-        countText.text = if (idle) "Fokus" else "Fokus · 🍅 $cur dari $every"
+        countText.text = Ic.of(this, if (idle) "Fokus" else "Fokus · ${Ic.TOMAT} $cur dari $every")
         phaseText.text = when {
             idle -> "SIAP FOKUS"
             s.paused -> "DIJEDA"
@@ -174,7 +174,7 @@ class FocusActivity : Activity() {
                 }
             }, LinearLayout.LayoutParams(d(12), d(12)).apply { marginEnd = d(6) })
         }
-        dots.addView(Ui.text(this, "istirahat panjang setelah 🍅 ke-$every", 12f, C.MUTED).apply { setPadding(d(6), 0, 0, 0) })
+        dots.addView(Ui.text(this, "istirahat panjang setelah ${Ic.TOMAT} ke-$every", 12f, C.MUTED).apply { setPadding(d(6), 0, 0, 0) })
 
         buttons.removeAllViews()
         if (idle) {
@@ -187,7 +187,7 @@ class FocusActivity : Activity() {
             buttons.addView(pill("Stop", danger = true) { Pomodoro.stop(this); lastKey = "" })
         }
 
-        nextText.text = if (idle) "Mulai dari task: buka task lalu ketuk ▶ Fokus" else {
+        nextText.text = if (idle) Ic.of(this, "Mulai dari task: buka task lalu ketuk ${Ic.PLAY} Fokus") else {
             val n = Pomodoro.nextPhase(this, s)
             val at = if (s.paused) "" else " · ${Scheduler.fmt("HH.mm", s.endAt)}"
             "Berikutnya: ${Pomodoro.label(n)} ${Pomodoro.minutesOf(this, n)} mnt$at"
@@ -207,7 +207,7 @@ class FocusActivity : Activity() {
         val w = num("Fokus (menit)", c.work)
         val s = num("Istirahat (menit)", c.short)
         val l = num("Istirahat panjang (menit)", c.long)
-        val e = num("Istirahat panjang setiap … 🍅", c.every)
+        val e = num("Istirahat panjang setiap … ${Ic.TOMAT}", c.every)
         AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
             .setTitle("Atur Pomodoro")
             .setView(box)
@@ -223,7 +223,7 @@ class FocusActivity : Activity() {
     }
 
     private fun roundIcon(glyph: String, desc: String, onClick: () -> Unit) = TextView(this).apply {
-        text = glyph; textSize = 20f; gravity = Gravity.CENTER; setTextColor(C.INK); contentDescription = desc
+        text = Ic.of(context, glyph); textSize = 20f; gravity = Gravity.CENTER; setTextColor(C.INK); contentDescription = desc
         background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#EFEDE4")) }
         layoutParams = LinearLayout.LayoutParams(Ui.dp(this@FocusActivity, 44), Ui.dp(this@FocusActivity, 44))
         setOnClickListener { onClick() }

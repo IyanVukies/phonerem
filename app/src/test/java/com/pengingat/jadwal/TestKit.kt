@@ -155,8 +155,15 @@ abstract class TestKit {
     fun root(a: Activity): View = a.window.decorView
     fun root(d: Dialog): View = d.window!!.decorView
 
+    /** Huruf ikon (Ic) yang lupa dijadikan gambar akan tampil sebagai kotak kosong. */
+    fun glyphs(v: View) {
+        if (v is android.widget.TextView) v.text.let { t -> t.forEachIndexed { i, ch -> if (ch in '\uE001'..'\uE00B') assertTrue("ikon tidak tergambar: $t", t is android.text.Spanned && t.getSpans(i, i + 1, android.text.style.ReplacementSpan::class.java).isNotEmpty()) } }
+        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) glyphs(v.getChildAt(i))
+    }
+
     /** Gambar tampilan ke build/shots; isi yang bisa digulir ikut digambar penuh. */
     fun shot(v: View, name: String) {
+        glyphs(v)
         shadowOf(Looper.getMainLooper()).idle()
         val b = Bitmap.createBitmap(v.width.coerceAtLeast(1), v.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         v.draw(Canvas(b)); File("build/shots").apply { mkdirs() }.resolve("$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }

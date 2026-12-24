@@ -259,7 +259,7 @@ class MainActivity : Activity() {
     }
 
     private fun row(label: String, ok: Boolean, fix: () -> Unit) {
-        val t = Ui.text(this, (if (ok) "✓   " else "○   ") + label + if (ok) "" else "  ·  ketuk untuk atur", 15f,
+        val t = Ui.text(this, (if (ok) "${Ic.OK}   " else "○   ") + label + if (ok) "" else "  ·  ketuk untuk atur", 15f,
             if (ok) C.OK else C.BAD, bold = !ok)
         t.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6))
         if (!ok) { t.minHeight = Ui.dp(this, 48); t.gravity = android.view.Gravity.CENTER_VERTICAL }

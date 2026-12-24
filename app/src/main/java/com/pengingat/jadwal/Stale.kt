@@ -107,7 +107,7 @@ object Stale {
             .setContentText("Jadwalnya ${Scheduler.fmt("EEE HH.mm", a.block.startTs * 1000)}–${Scheduler.fmt("HH.mm", a.block.endTs * 1000)}")
             .setCategory(Notification.CATEGORY_REMINDER)
             .setContentIntent(move).setAutoCancel(true)
-            .addAction(Notification.Action.Builder(null, "✓ Sudah", action(ctx, A_DONE, a)).build())
+            .addAction(Notification.Action.Builder(null, "Sudah", action(ctx, A_DONE, a)).build())
             .addAction(Notification.Action.Builder(null, "Geser", move).build())
             .addAction(Notification.Action.Builder(null, "Nanti", action(ctx, A_LATER, a)).build())
             .build()

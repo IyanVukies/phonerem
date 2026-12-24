@@ -243,7 +243,7 @@ object Pomodoro {
         if (!s.active) { nm.cancel(NOTIF); return }
         ensureChannels(ctx)
         val every = config(ctx).every
-        val count = if (s.phase == Phase.WORK) "🍅 ${s.done + 1}/$every" else "🍅 ${s.done}/$every"
+        val count = if (s.phase == Phase.WORK) "Fokus ${s.done + 1}/$every" else "Fokus ${s.done}/$every"
         val b = Notification.Builder(ctx, CH)
             .setSmallIcon(R.drawable.ic_stat)
             .setColor(C.ORANGE)
@@ -281,8 +281,8 @@ object Pomodoro {
         ensureChannels(ctx)
         val text = when (next) {
             Phase.WORK -> "Istirahat selesai. Lanjut fokus ${minutesOf(ctx, next)} mnt: ${title.ifBlank { "Fokus umum" }}"
-            Phase.LONG -> "🍅 selesai! Istirahat panjang ${minutesOf(ctx, next)} mnt."
-            else -> "🍅 selesai! Istirahat ${minutesOf(ctx, next)} mnt."
+            Phase.LONG -> "Fokus selesai. Istirahat panjang ${minutesOf(ctx, next)} mnt."
+            else -> "Fokus selesai. Istirahat ${minutesOf(ctx, next)} mnt."
         }
         val n = Notification.Builder(ctx, CH_ALERT)
             .setSmallIcon(R.drawable.ic_stat)

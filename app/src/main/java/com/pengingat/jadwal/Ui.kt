@@ -49,7 +49,7 @@ object Ui {
         ctx: Context, s: String, sizeSp: Float = 15f, color: Int = C.INK,
         bold: Boolean = false, serif: Boolean = false,
     ) = TextView(ctx).apply {
-        text = s
+        text = Ic.of(ctx, s)
         textSize = sizeSp
         setTextColor(color)
         val family = if (serif) serifFont(ctx) else Typeface.SANS_SERIF
@@ -69,7 +69,7 @@ object Ui {
 
     fun button(ctx: Context, label: String, style: Style = Style.PRIMARY, dark: Boolean = false, onClick: () -> Unit) =
         Button(ctx).apply {
-            text = label
+            text = Ic.of(ctx, label)
             isAllCaps = false
             textSize = 16f
             stateListAnimator = null

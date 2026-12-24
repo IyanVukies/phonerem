@@ -238,12 +238,12 @@ class HomeActivity : Screen() {
                 .maxByOrNull { o -> minOf(o.endTs, b.endTs) - maxOf(o.startTs, b.startTs) }
             val clashText = clash?.let { o ->
                 val mins = (minOf(o.endTs, b.endTs) - maxOf(o.startTs, b.startTs)) / 60
-                "\n⚠ Bentrok dengan “${o.taskId?.let { id -> tasks[id]?.title } ?: o.title ?: "Blok waktu"}” · $mins mnt"
+                "\n${Ic.WARN} Bentrok dengan “${o.taskId?.let { id -> tasks[id]?.title } ?: o.title ?: "Blok waktu"}” · $mins mnt"
             } ?: ""
             val isDone = t?.status == "done"
             val from = t?.planId?.let { id -> plans[id]?.name } ?: pr?.name
             items += Item(s, e, t?.let { it.mark + it.title } ?: b.title ?: "Blok waktu",
-                if (isDone) listOfNotNull(from, "✓ selesai").joinToString(" · ") else listOfNotNull(from, ring, "Belum terkirim".takeIf { b.id in unsent || t?.id in unsent }).joinToString(" · ") + clashText,
+                if (isDone) listOfNotNull(from, "${Ic.OK} selesai").joinToString(" · ") else listOfNotNull(from, ring, "Belum terkirim".takeIf { b.id in unsent || t?.id in unsent }).joinToString(" · ") + clashText,
                 pr?.let { parseColor(it.color) } ?: C.ORANGE, true, t?.id)
         }
         val chosen = Prefs(this).calendarIds
@@ -278,7 +278,7 @@ class HomeActivity : Screen() {
             var nowShown = false
             for (it in items) {
                 if (!nowShown && it.start > now) { card.addView(nowLine()); nowShown = true }
-                card.addView(timelineRow(it, past = it.end <= now || it.sub.contains("✓ selesai")))
+                card.addView(timelineRow(it, past = it.end <= now || it.sub.contains("${Ic.OK} selesai")))
             }
             if (!nowShown) card.addView(nowLine())
         }
@@ -304,7 +304,7 @@ class HomeActivity : Screen() {
             addView(buttons(*b.mapIndexed { i, (t, f) -> smallButton(t, primary = primary && i == 0) { f() } }.toTypedArray()).apply { layoutParams = wide() }); primary = false
         }
         for (n in l) when (n.kind) {
-            "stale" -> asks.first { it.task.id == n.id }.let { a -> line(R.drawable.ic_t_wait, "“${a.task.title}” sudah?", "Jadwalnya ${Scheduler.fmt("EEE d MMM, HH.mm", a.block.startTs * 1000)}–${Scheduler.fmt("HH.mm", a.block.endTs * 1000)}", { openTask(a.task) }, "✓ Sudah" to { toggleDone(a.task) }, "Geser" to { moveStale(a) }) }
+            "stale" -> asks.first { it.task.id == n.id }.let { a -> line(R.drawable.ic_t_wait, "“${a.task.title}” sudah?", "Jadwalnya ${Scheduler.fmt("EEE d MMM, HH.mm", a.block.startTs * 1000)}–${Scheduler.fmt("HH.mm", a.block.endTs * 1000)}", { openTask(a.task) }, "${Ic.OK} Sudah" to { toggleDone(a.task) }, "Geser" to { moveStale(a) }) }
             "chase" -> tasks.getValue(n.id).let { t -> line(R.drawable.ic_t_wait, Chase.title(t), Chase.since(t), { openTask(t) }, "Tagih" to { tagihSheet(t) }, "Sudah" to { arrived(t) }, "Nanti" to { act({ Chase.later(this@HomeActivity, t); Scheduler.reschedule(this@HomeActivity) }) }) }
             "late" -> tasks.getValue(n.id).let { t ->
                 val next = Cloud.blocks(this@HomeActivity).filter { it.taskId == t.id && it.endTs * 1000 > System.currentTimeMillis() }.minByOrNull { it.startTs }
@@ -524,7 +524,7 @@ class HomeActivity : Screen() {
             row.addView(smallButton("Buka", primary = true) { startActivity(Intent(this, FocusActivity::class.java)) })
         } else {
             col.addView(Ui.text(this, "Fokus", 15f, C.INK, bold = true))
-            col.addView(Ui.text(this, if (n == 0) "Belum ada 🍅 hari ini" else "$n🍅 hari ini · $mins mnt", 12f, C.MUTED))
+            col.addView(Ui.text(this, if (n == 0) "Belum ada ${Ic.TOMAT} hari ini" else "$n${Ic.TOMAT} hari ini · $mins mnt", 12f, C.MUTED))
             row.addView(col)
             row.addView(smallButton("Mulai ${Pomodoro.config(this).work} mnt", primary = primary) { focusSheet() })
         }
@@ -588,7 +588,7 @@ class HomeActivity : Screen() {
         val today = Daily.sipsToday(this)
         val sips = today.sumOf { it.sips }; val ml = today.sumOf { it.ml }; val tgt = Daily.targetMl(this)
         card.addView(activityRow(R.drawable.ic_daily_drop, C.ORANGE_DARK, "HYDRATION", "$sips teguk",
-            "≈ ${"%,d".format(ml).replace(',', '.')} / ${"%,d".format(tgt).replace(',', '.')} ml" + if (ml >= tgt) " · target ✓" else "",
+            "≈ ${"%,d".format(ml).replace(',', '.')} / ${"%,d".format(tgt).replace(',', '.')} ml" + if (ml >= tgt) " · target ${Ic.OK}" else "",
             (ml * 100 / tgt.coerceAtLeast(1)),
             listOf(smallButton("+1 teguk", primary = true) { Daily.addSip(this); render() },
                 smallButton("Urungkan") { if (!Daily.undoSip(this)) toast("Belum ada teguk hari ini."); render() }),
@@ -614,8 +614,8 @@ class HomeActivity : Screen() {
         val what = if (p.phase == Pomodoro.Phase.WORK) p.title.ifBlank { "Fokus umum" } else Pomodoro.label(p.phase)
         card.addView(activityRow(R.drawable.ic_daily_timer, C.ORANGE_DARK, "FOCUS",
             if (p.active) Pomodoro.mmss(p.left()) else "%02d:00".format(cfg.work),
-            if (p.active) "${if (p.paused) "Dijeda · " else ""}🍅 ${if (p.phase == Pomodoro.Phase.WORK) p.done + 1 else p.done}/${cfg.every} · $what"
-            else if (n > 0) "Siap fokus · $n 🍅 · $mins mnt hari ini" else "Siap fokus",
+            if (p.active) "${if (p.paused) "Dijeda · " else ""}${Ic.TOMAT} ${if (p.phase == Pomodoro.Phase.WORK) p.done + 1 else p.done}/${cfg.every} · $what"
+            else if (n > 0) "Siap fokus · $n ${Ic.TOMAT} · $mins mnt hari ini" else "Siap fokus",
             if (p.active) (((p.total - p.left()) * 100) / p.total.coerceAtLeast(1)).toInt() else 0,
             focusActions, { startActivity(Intent(this, FocusActivity::class.java)) }) { focusTimeView = it })
         content.addView(card)
@@ -651,7 +651,7 @@ class HomeActivity : Screen() {
             addView(Ui.text(this@HomeActivity, left, 14f, C.MUTED), LinearLayout.LayoutParams(Ui.dp(this@HomeActivity, 56), LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(Ui.text(this@HomeActivity, mid, 14f, C.INK), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(Ui.text(this@HomeActivity, right, 13f, C.MUTED))
-            if (onDelete != null) addView(Ui.text(this@HomeActivity, "✕", 15f, C.MUTED).apply {
+            if (onDelete != null) addView(Ui.text(this@HomeActivity, Ic.X, 15f, C.MUTED).apply {
                 setPadding(Ui.dp(this@HomeActivity, 14), Ui.dp(this@HomeActivity, 4), Ui.dp(this@HomeActivity, 4), Ui.dp(this@HomeActivity, 4))
                 contentDescription = "Hapus $left"; setOnClickListener { onDelete() }
             })

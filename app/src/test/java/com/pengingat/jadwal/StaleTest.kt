@@ -62,7 +62,7 @@ class StaleTest {
     @Test fun notifikasiSekaliDanNanti() {
         seed(); val nm = shadowOf(ctx.getSystemService(NotificationManager::class.java))
         Stale.check(ctx); assertEquals(1, nm.size()) // task di project arsip tidak ditanyakan
-        val n = nm.allNotifications.single(); assertEquals(listOf("✓ Sudah", "Geser", "Nanti"), n.actions.map { it.title.toString() })
+        val n = nm.allNotifications.single(); assertEquals(listOf("Sudah", "Geser", "Nanti"), n.actions.map { it.title.toString() })
         ctx.getSystemService(NotificationManager::class.java).cancelAll()
         Stale.check(ctx); assertEquals("tidak diulang", 0, nm.size())
         val ask = Stale.list(ctx).single(); Stale.later(ctx, ask.block)
@@ -77,7 +77,7 @@ class StaleTest {
         shot(root, "hp_hariini")
         fun click(v: View, s: String): Boolean = when { v is ViewGroup -> (0 until v.childCount).any { click(v.getChildAt(it), s) }; v is TextView && v.isClickable && v.text.toString().endsWith(s) -> v.performClick(); else -> false }
         assertTrue(click(root, "Task")); shadowOf(android.os.Looper.getMainLooper()).idle()
-        assertTrue(texts(root).any { it == "Arsip (1)" }); assertFalse(texts(root).any { it == "Task arsip" }); assertTrue(texts(root).any { it.contains("🎯 Kerja") })
+        assertTrue(texts(root).any { it == "Arsip (1)" }); assertFalse(texts(root).any { it == "Task arsip" }); assertTrue(texts(root).any { it.contains("${Ic.KERJA} Kerja") })
         shot(root, "hp_task")
         assertTrue(click(root, "Kuliah")); assertTrue(click(root, "Kelola…"))
         var d = org.robolectric.shadows.ShadowDialog.getLatestDialog(); shot(d.window!!.decorView, "hp_kelola")
@@ -91,7 +91,7 @@ class StaleTest {
             RingService.current.clear(); RingService.current += Reminder("k", 0, 1, System.currentTimeMillis() + 600_000, if (work == null) "Ambil data SPBU" else "PPT kick-off", "", 10, workTaskId = work)
             val a = Robolectric.buildActivity(AlarmActivity::class.java).setup().get(); shot(a.window.decorView, "hp_dering_" + (work ?: "acara")); return texts(a.window.decorView)
         }
-        assertFalse(ring(null).contains("🍅 Mulai fokus")); assertTrue(ring("k").contains("🍅 Mulai fokus")); assertTrue(ring(null).contains("Oke"))
+        assertFalse(ring(null).contains("${Ic.TOMAT} Mulai fokus")); assertTrue(ring("k").contains("${Ic.TOMAT} Mulai fokus")); assertTrue(ring(null).contains("Oke"))
         val r = Reminder("k", 0, 1, 2, "x", "", 10, workTaskId = "k"); assertEquals("k", Reminder.fromJson(r.toJson()).workTaskId); assertNull(Reminder.fromJson(r.copy(workTaskId = null).toJson()).workTaskId)
     }
 }

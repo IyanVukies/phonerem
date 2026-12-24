@@ -58,7 +58,7 @@ class AlarmActivity : Activity() {
         val snooze = Prefs(this).snoozeMinutes
         root.addView(Ui.button(this, "Ulangi suara", Ui.Style.GHOST, dark = true) { send(RingService.ACTION_REPEAT) })
         // hanya untuk task Kerja: hentikan dering lalu mulai Pomodoro
-        focusBtn = Ui.button(this, "🍅 Mulai fokus", Ui.Style.OUTLINE, dark = true) {
+        focusBtn = Ui.button(this, "${Ic.TOMAT} Mulai fokus", Ui.Style.OUTLINE, dark = true) {
             val r = RingService.current.firstOrNull { it.workTaskId != null }
             send(RingService.ACTION_DISMISS)
             if (r != null) FocusActivity.startFor(this, r.workTaskId, r.title)
@@ -84,7 +84,7 @@ class AlarmActivity : Activity() {
             listBox.addView(Ui.text(this, r.title, 30f, C.DARK_INK, serif = true).apply { gravity = Gravity.CENTER })
             listBox.addView(Ui.text(this, RingService.describe(r), 17f, C.DARK_MUTED).apply { gravity = Gravity.CENTER })
             if (r.location.isNotBlank()) {
-                listBox.addView(Ui.text(this, "📍 ${r.location}", 15f, C.DARK_MUTED).apply { gravity = Gravity.CENTER })
+                listBox.addView(Ui.text(this, "${Ic.PIN} ${r.location}", 15f, C.DARK_MUTED).apply { gravity = Gravity.CENTER })
             }
             listBox.addView(Ui.space(this, 18))
         }
