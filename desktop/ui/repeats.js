@@ -132,7 +132,11 @@ function capSettings() {
 
 /* ------------------------------------------------------------------ angka mingguan (langkah pertama Tinjauan) */
 /** sunday = kunci minggu tinjauan (reviewWeek). */
-const weekStats = (sunday) => Plan.week(Object.values(S.tasks), Object.values(S.focus), Object.values(S.projects), Plan.addDays(sunday, -6));
+function weekStats(sunday) {
+  // pengulangan yang terlewat tidak ada lagi di sini, tapi fokusnya tetap milik Loop aturannya (id: rt-<aturan>-<tanggal>)
+  const gone = Object.values(S.focus).filter((f) => f.task_id && !S.tasks[f.task_id]).map((f) => [f.task_id, S.repeats[(/^rt-(.+)-\d{8}$/.exec(f.task_id) || [])[1]]]).filter(([, r]) => r).map(([id, r]) => ({ id, project_id: r.project_id, status: "todo" }));
+  return Plan.week([...Object.values(S.tasks), ...gone], Object.values(S.focus), Object.values(S.projects), Plan.addDays(sunday, -6));
+}
 function weekCard(w) {
   const top = Math.max(1, ...w.loops.map((l) => l.minutes)), num = (label, now, prev) => h("div", { class: "wk-n" }, h("span", { class: "muted" }, label), h("b", {}, now), h("span", { class: "muted" }, `minggu lalu ${prev}`));
   return [h("div", { class: "wk-ns" }, num("Task selesai", w.done, w.done_prev), num("Fokus tercatat", jam(w.focus_min), jam(w.focus_prev))),
