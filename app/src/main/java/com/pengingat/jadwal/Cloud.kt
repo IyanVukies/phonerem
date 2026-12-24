@@ -431,7 +431,7 @@ object Cloud {
         if (needRepeat(o)) o.put("t", System.currentTimeMillis()) // server menghitung pengulangan dari hari saat menerima
         val seg = o.getString("p").substringBefore('?').split("/")
         // aturan yang diubah dua perangkat: pakai hasil gabungan server, supaya pengulangan yang masih cocok tidak ikut hilang di sini
-        try { s.base.apply(if (seg[2] == "repeats" && o.getString("m") == "PATCH" && res is JSONObject) LocalDb.copy(o).put("b", res) else o) } catch (_: Exception) { }
+        try { s.base.apply(o) } catch (_: Exception) { }
         val table = if (seg[2] == "trash") null else seg.getOrNull(4)?.takeIf { it in LocalDb.TABLES } ?: seg[2]
         fun take(t: String, r: JSONObject?) {
             val id = r?.s("id") ?: return
