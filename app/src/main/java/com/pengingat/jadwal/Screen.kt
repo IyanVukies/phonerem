@@ -610,17 +610,17 @@ class Flow(ctx: Context) : ViewGroup(ctx) {
             val c = getChildAt(i); if (c.visibility == View.GONE) continue
             val gap = (c.layoutParams as? MarginLayoutParams)?.marginEnd ?: 0
             if (x > 0 && x + c.measuredWidth > width) { x = 0; y += h; h = 0 }
-            if (put) c.layout(x, y, x + c.measuredWidth, y + c.measuredHeight)
+            if (put) (paddingLeft + x).let { l -> (paddingTop + y).let { t -> c.layout(l, t, l + c.measuredWidth, t + c.measuredHeight) } }
             x += c.measuredWidth + gap; h = maxOf(h, c.measuredHeight)
         }
         return y + h
     }
     override fun onMeasure(w: Int, h: Int) {
-        val width = MeasureSpec.getSize(w)
+        val width = MeasureSpec.getSize(w) - paddingLeft - paddingRight
         for (i in 0 until childCount) getChildAt(i).measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
-        setMeasuredDimension(width, place(width, false))
+        setMeasuredDimension(MeasureSpec.getSize(w), place(width, false) + paddingTop + paddingBottom)
     }
-    override fun onLayout(ch: Boolean, l: Int, t: Int, r: Int, b: Int) { place(r - l, true) }
+    override fun onLayout(ch: Boolean, l: Int, t: Int, r: Int, b: Int) { place(r - l - paddingLeft - paddingRight, true) }
     override fun generateDefaultLayoutParams() = MarginLayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
     override fun generateLayoutParams(p: LayoutParams) = if (p is MarginLayoutParams) MarginLayoutParams(p) else MarginLayoutParams(p)
     override fun checkLayoutParams(p: LayoutParams) = p is MarginLayoutParams

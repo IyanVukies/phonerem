@@ -216,6 +216,15 @@ class ScreensTest : TestKit() {
         has(root(a), "HP ini tidak punya layanan suara."); look(root(a), "suara_tanpa_mikrofon"); fine()
     }
 
+    @Test @Config(qualifiers = "w360dp-h1100dp-xhdpi") fun suaraIzinAlarmDanPeringatan() {
+        tag = "360x13"; RuntimeEnvironment.setFontScale(1.3f); val mic = FakeSpeech(); Voice.speech = { mic }; val app = shadowOf(RuntimeEnvironment.getApplication()); val rec = android.Manifest.permission.RECORD_AUDIO; app.denyPermissions(rec)
+        val a = Robolectric.buildActivity(VoiceActivity::class.java).setup().get(); settle(); tap(root(a), "Rekam"); a.onRequestPermissionsResult(7, arrayOf(rec), intArrayOf(-1)); has(root(a), "Buka izin aplikasi"); look(root(a), "suara_izin_ditolak")
+        app.grantPermissions(rec); tap(root(a), "Rekam"); mic.ev!!.partial("besok pagi rapat"); Dictation.hush(); settle(); has(root(a), "karena alarm berbunyi"); look(root(a), "suara_kena_alarm")
+        s.block("p", "rapat", day(2), 480, 300); sync(); s.voice = { 200 to VoiceTest.reply(::day).also { r -> r.getJSONArray("items").getJSONObject(3).put("start", "${day(-1)}T10:00") }.toString() }; tap(root(a), "Susun task"); until("usulan") { texts(root(a)).contains("Cek dulu") }
+        has(root(a), "sudah 5 jam. Dengan ini jadi 7 dari 6 jam."); has(root(a), "Pindah ke ${prettyDay(day(3))}"); has(root(a), "Waktunya sudah lewat"); fun box(v: View): View? = if (v is android.widget.CheckBox) v else if (v is android.view.ViewGroup) (0 until v.childCount).reversed().firstNotNullOfOrNull { box(v.getChildAt(it)) } else null
+        look(root(a), "suara_peringatan"); box(root(a))!!.performClick(); has(root(a), "Simpan 3 task"); look(root(a), "suara_tidak_dicentang"); fine()
+    }
+
     private fun sunday() = Calendar.getInstance().apply { while (get(Calendar.DAY_OF_WEEK) != Calendar.SUNDAY) add(Calendar.DAY_OF_YEAR, -1); set(Calendar.HOUR_OF_DAY, 19) }.timeInMillis
 
     @Test fun lebar411() = tour()

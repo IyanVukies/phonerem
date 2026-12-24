@@ -169,6 +169,7 @@ abstract class TestKit {
             if (x.visibility != View.VISIBLE) return
             val what = "${x.javaClass.simpleName} “${texts(x).joinToString(" ").take(40)}”"
             (x.parent as? ViewGroup)?.let { p -> if (!scroll && p.width > 0 && (x.left < 0 || x.right > p.width + 1)) out += "$what melebar: ${x.left}..${x.right} dari ${p.width}" }
+            (x.parent as? Flow)?.let { p -> if (x.left < p.paddingLeft || x.top < p.paddingTop || x.right > p.width - p.paddingRight + 1) out += "$what terpotong di Flow" }
             if (x is TextView && x !is EditText && x.text.isNotEmpty()) x.layout?.let { l ->
                 if (x.ellipsize == null && (0 until l.lineCount).any { l.getLineMax(it) > x.width - x.compoundPaddingLeft - x.compoundPaddingRight + 2 }) out += "$what teksnya terpotong"
                 if (x.maxLines in 1 until l.lineCount && x.ellipsize == null) out += "$what lebih dari ${x.maxLines} baris"
