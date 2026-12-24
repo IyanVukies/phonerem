@@ -32,9 +32,54 @@ class RealServerTest : TestKit() {
         }
     }
 
+    /** Task berulang: tebakan HP (pengulangan, sesi, tanggal yang dilewati) harus sama dengan buatan server. */
+    private fun berulang(loop: String, plan: String) {
+        fun undoing(name: String, del: () -> Cloud.Undo) { val before = view(); lateinit var u: Cloud.Undo; step(name) { u = del() }; step("urungkan $name") { assertTrue(u.run(ctx)) }; assertEquals("isi sesudah urungkan $name", before, view()) }
+        val now = System.currentTimeMillis(); val d0 = Repeat.today(); fun plus(n: Int) = Plan.addDays(d0, n)
+        fun task(id: String) = Cloud.tasks(ctx).first { it.id == id }; fun occ(r: String) = Cloud.tasks(ctx).filter { it.repeatId == r }.sortedBy { it.repeatDate }
+        val daily = Repeat.Rule("day", start = d0, time = "19:00")
+        lateinit var a: String; lateinit var r: String
+        step("berulang: task lepas jadi tiap hari") { a = Cloud.createTask(ctx, "Olahraga", loop, minutes = 45); r = Cloud.createRepeat(ctx, task(a), daily) }
+        assertEquals(14, occ(r).size); assertEquals(a, occ(r).first().id)
+        lateinit var r2: String
+        step("berulang: sesi yang ada dipakai") { val b = Cloud.createTask(ctx, "Bimbingan", loop, plan); Cloud.createBlock(ctx, b, Repeat.atMs(plus(2), "10:00"), 60, 5); r2 = Cloud.createRepeat(ctx, task(b), Repeat.Rule("week", days = setOf(Plan.dow(plus(2))), time = "10:00", start = plus(2))) }
+        assertFalse(occ(r2).first().repeatOwn); assertEquals(1, Cloud.blocks(ctx).count { it.taskId == occ(r2).first().id })
+        step("berulang: jam sesinya beda dengan aturan") { val b = Cloud.createTask(ctx, "Beda jam", null); Cloud.createBlock(ctx, b, Repeat.atMs(plus(1), "08:00"), 60, 5); Cloud.createRepeat(ctx, task(b), Repeat.Rule("day", every = 2, time = "21:00", start = plus(1), until = plus(9))) }
+        step("berulang: tanpa jam, bulanan") { val b = Cloud.createTask(ctx, "Bayar kos", loop); Cloud.updateTask(ctx, b, j("priority" to 1, "kind" to "work", "complexity" to 2)); Cloud.createRepeat(ctx, task(b), Repeat.Rule("month", monthDay = plus(3).takeLast(2).toInt(), start = plus(3))) }
+        step("berulang: ubah isi dan jam") { Cloud.updateRepeat(ctx, r, j("title" to "Lari pagi", "time" to "06:30", "estimate_min" to 30, "priority" to 3, "project_id" to null)) }
+        val x = occ(r)[2].id; val y = occ(r)[3].id; val z = occ(r)[4].id
+        step("berulang: yang ini saja") { Cloud.updateTask(ctx, x, j("title" to "Lari jauh", "estimate_min" to 90)) }; assertTrue(task(x).repeatOwn)
+        step("berulang: selesai dan menunggu bukan diubah sendiri") { Cloud.updateTask(ctx, y, j("status" to "done")); Cloud.updateTask(ctx, z, Chase.waitChanges("Andi", "", day(9), null)) }; assertFalse(task(z).repeatOwn)
+        step("berulang: geser satu sesi") { val b = Cloud.blocks(ctx).first { it.taskId == occ(r)[5].id }; Cloud.moveStale(ctx, task(b.taskId!!), b, b.startTs * 1000 + 3600_000) }; assertTrue(occ(r)[5].repeatOwn)
+        step("berulang: hapus satu sesi lalu ubah aturan") { Cloud.deleteBlock(ctx, Cloud.blocks(ctx).first { it.taskId == occ(r)[6].id }.id); Cloud.updateRepeat(ctx, r, j("title" to "Lari")) }
+        step("berulang: jadi tanpa jam") { Cloud.updateRepeat(ctx, r, j("time" to null)) }; assertEquals("Lari jauh", task(x).title); assertEquals(occ(r)[7].repeatDate, occ(r)[7].due)
+        step("berulang: berjam lagi") { Cloud.updateRepeat(ctx, r, j("time" to "20:15", "ring_lead_min" to 15)) }
+        undoing("berulang: hapus yang ini saja") { Cloud.deleteTask(ctx, occ(r)[8].id) }
+        step("berulang: satu tanggal dilewati") { Cloud.deleteTask(ctx, occ(r)[8].id); Cloud.updateRepeat(ctx, r, j("time" to "20:30")) }; assertEquals(13, occ(r).size)
+        step("berulang: jeda") { Cloud.updateRepeat(ctx, r, j("paused" to true)) }; assertTrue(occ(r).none { it.status != "done" && it.repeatDate!! > d0 })
+        step("berulang: lanjut") { Cloud.updateRepeat(ctx, r, j("paused" to false)) }
+        step("berulang: ganti hari") { Cloud.updateRepeat(ctx, r, Cloud.ruleChanges(Cloud.repeats(ctx).first { it.id == r }.rule, Repeat.Rule("week", days = setOf(1, 4), time = "20:30", start = d0))) }
+        step("berulang: ganti bulanan, dua bulan sekali") { Cloud.updateRepeat(ctx, r, j("freq" to "month", "month_day" to plus(5).takeLast(2).toInt(), "every" to 2, "days" to org.json.JSONArray())) }
+        step("berulang: harian sampai tanggal") { Cloud.updateRepeat(ctx, r, j("freq" to "day", "every" to 1, "until" to plus(6))) }
+        step("berulang: pindah Loop project") { Cloud.updatePlan(ctx, plan, j("loop_id" to Cloud.projects(ctx).first { it.id != loop }.id)) }; step("berulang: kembali") { Cloud.updatePlan(ctx, plan, j("loop_id" to loop)) }
+        undoing("berulang: hentikan") { Cloud.deleteRepeat(ctx, r) }
+        undoing("berulang: hapus project, isi disimpan") { Cloud.deletePlan(ctx, plan, false) }
+        undoing("berulang: hapus project + isi") { Cloud.deletePlan(ctx, plan, true) }
+        undoing("berulang: hapus Loop, isi disimpan") { Cloud.deleteProject(ctx, loop, false) }
+        undoing("berulang: hapus Loop + isi") { Cloud.deleteProject(ctx, loop, true) }
+        step("berulang: hentikan permanen, yang selesai tetap ada") { Cloud.deleteRepeat(ctx, r) }; assertEquals("done", task(y).status)
+        step("kapasitas") { Cloud.setPref(ctx, "cap.weekday", 300); Cloud.setPref(ctx, "cap.weekend", 0) }
+        // selesai di pengulangan yang belum sempat dibuat server (HP offline berhari-hari)
+        val old = Cloud.createTask(ctx, "Vitamin", null); val v = Cloud.createRepeat(ctx, task(old), Repeat.Rule("day", start = plus(-3))); settle()
+        val late = Repeat.taskId(v, plus(-2)); Cloud.write(ctx, "Vitamin", Cloud.op("PATCH", "/v1/tasks/$late", j("status" to "done"))); Cloud.postFocus(ctx, Cloud.Focus("f-lewat", Repeat.taskId(v, plus(-1)), now / 1000 - 900, now / 1000, 15)); settle()
+        assertEquals("", Cloud.notice(ctx)); assertEquals(0, Cloud.pending(ctx)); assertEquals("done", task(late).status); assertTrue(Cloud.focus(ctx).any { it.id == "f-lewat" })
+        // salinan HP = unduhan baru dari nol
+        val mine = view(); Cloud.clearCache(ctx); sync(); assertEquals("unduh ulang", view(), mine)
+    }
+
     @Test fun semuaOperasi() {
         val url = System.getenv("TIMELOO_REAL"); assumeTrue("TIMELOO_REAL kosong", !url.isNullOrBlank())
-        Thread { Cloud.login(ctx, url!!, "tegar", "rahasia-tes-123") }.apply { start(); join() }; assertTrue(Cloud.loggedIn(ctx)); sync(); assertEquals(9, Cloud.api(ctx))
+        Thread { Cloud.login(ctx, url!!, "tegar", "rahasia-tes-123") }.apply { start(); join() }; assertTrue(Cloud.loggedIn(ctx)); sync(); assertEquals(10, Cloud.api(ctx))
         val now = System.currentTimeMillis()
         step("Loop") { Cloud.createProject(ctx, "Lab", "#D97757"); Cloud.createProject(ctx, "Kuliah", "#55803A") }
         val lab = Cloud.projects(ctx).first { it.name == "Lab" }.id; val kul = Cloud.projects(ctx).first { it.name == "Kuliah" }.id
@@ -72,6 +117,7 @@ class RealServerTest : TestKit() {
         undoing("hapus Loop, isi disimpan") { Cloud.deleteProject(ctx, kul, false) }
         undoing("hapus Loop + isi") { Cloud.deleteProject(ctx, kul, true) }
         step("project selesai") { Cloud.updatePlan(ctx, plan, j("done" to true)) }
+        berulang(kul, plan)
         // versi lain: PC mengubah hal yang sama
         val old = Prefs(ctx).token; val rev = Cloud.rows(ctx, "tasks").first { it.getString("id") == t2 }.getLong("rev")
         Thread {
