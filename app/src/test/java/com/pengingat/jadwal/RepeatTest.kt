@@ -82,8 +82,17 @@ class RepeatTest : TestKit() {
         Cloud.updateRepeat(ctx, r, j("paused" to true)); settle(); assertEquals("dijeda: diam, juga tundaannya", emptyList<Long>(), ringAt())
         Cloud.updateRepeat(ctx, r, j("paused" to false)); settle(); assertEquals(at(1, "05:35"), ringAt().single())
         val u = Cloud.deleteRepeat(ctx, r); settle(); assertEquals(emptyList<Long>(), ringAt()); assertEquals(0, occ(r).size); assertTrue(u.run(ctx)); settle(); assertEquals(at(1, "05:35"), ringAt().single())
+        assertEquals("yang diubah sendiri kembali seperti semula", "Lari jauh" to at(3, "06:30"), task(own).title to Cloud.blocks(ctx).first { it.taskId == own }.startTs * 1000)
         val mine = view(); back(); assertEquals("", Cloud.notice(ctx)); assertEquals(mine.map { it.keys }, view().map { it.keys })
         val v = Cloud.deleteRepeat(ctx, r); settle(); assertEquals(emptyList<Long>(), ringAt()); s.fail = { 503 to "" }; assertTrue(v.run(ctx)); settle(); assertEquals("sudah terkirim, diurungkan lewat Tempat sampah", at(1, "05:35"), ringAt().single())
+    }
+
+    @Test fun dijedaDariPCLaluDilanjutkanOffline() {
+        val r = daily("Lari", "06:30"); settle(); val own = occ(r)[2].id; Cloud.updateTask(ctx, own, j("title" to "Lari jauh")); settle()
+        // server memberi tanda "~rule" pada yang disembunyikan aturannya
+        s.edit("PATCH", "/v1/repeats/$r", j("paused" to true)); s.tag("~rule:$r"); sync(); assertEquals(0, occ(r).size); assertEquals(emptyList<Long>(), ringAt())
+        offline(); Cloud.updateRepeat(ctx, r, j("paused" to false)); settle(); assertEquals("Lari jauh", task(own).title); assertEquals(13, occ(r).size); assertEquals(13, Cloud.blocks(ctx).size); assertEquals(at(1, "06:20"), ringAt().single())
+        back(); assertEquals("Lari jauh", task(own).title); assertEquals(13, Cloud.blocks(ctx).size); assertTrue(Cloud.rows(ctx, "blocks").all { it.optLong("rev") > 0 })
     }
 
     @Test fun hapusSatuDilewatiDanTidakMunculLagi() {

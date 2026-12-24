@@ -154,9 +154,9 @@ class ScreensTest : TestKit() {
 
     private fun weekTour() {
         val sun = sunday(); fun f(id: String, task: String?, back: Int, min: Int) { val e = sun / 1000 - back * 86400; s.edit("POST", "/v1/focus", j("id" to id, "task_id" to task, "start_ts" to e - min * 60, "end_ts" to e, "minutes" to min)) }
-        f("x1", "baca", 1, 150); f("x2", "suplai", 2, 50); f("x3", null, 3, 25); f("x4", "baca", 8, 90); s.db.put("tasks", LocalDb.copy(s.db.get("tasks", "rc")!!).put("done_at", sun - 86400_000L)); sync()
+        f("x1", "baca", 1, 150); f("x2", "suplai", 2, 50); f("x3", null, 3, 25); f("x4", "baca", 8, 90); s.db.put("tasks", LocalDb.copy(s.db.get("tasks", "rc")!!).put("done_at", sun - 86400_000L).put("rev", ++s.rev)); sync()
         val a = home(); a.reviewSheet(sun); val d = root(dialog())
-        for (x in listOf("Task selesai", "minggu lalu 0", "Fokus tercatat", "3 jam 45 mnt", "minggu lalu 1,5 jam", "Lab", "OnG", "Umum")) has(d, x); look(d, "tinjau_angka")
+        for (x in listOf("Task selesai", "1", "minggu lalu 0", "Fokus tercatat", "3 jam 45 mnt", "minggu lalu 1,5 jam", "Lab", "OnG", "Umum")) has(d, x); look(d, "tinjau_angka")
         assertTrue(texts(d).indexOf("Lab") < texts(d).indexOf("OnG") && texts(d).indexOf("OnG") < texts(d).indexOf("Umum"))
         tap(d, "Lanjut"); has(root(dialog()), "Tinjauan minggu ini"); has(root(dialog()), "Lewati"); assertNull("angka cukup sekali", Plans.numbers(ctx, sun)); fine()
     }

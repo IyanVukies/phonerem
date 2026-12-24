@@ -86,6 +86,8 @@ class FakeServer(private val new: Boolean = true, private val repeats: Boolean =
             return 201 to JSONObject().put("repeat", db.get("repeats", id)).put("tasks", JSONArray(mine)).put("blocks", JSONArray(db.rows("blocks").filter { it.optString("task_id") in ids })).toString() }
         return 200 to (db.get(table, id)?.toString() ?: "{}")
     }
+    /** Penanda hapus dari server untuk baris yang baru saja terhapus. */
+    @Synchronized fun tag(batch: String) { for (t in listOf("tasks", "blocks")) for (x in gone.getValue(t).values) if (x.optLong("rev") == rev) x.put("del_batch", batch) }
     /** Hari berganti di server. */
     @Synchronized fun roll(today: String) = change { db.roll(today, System.currentTimeMillis()) }
     private fun change(work: () -> Unit) {

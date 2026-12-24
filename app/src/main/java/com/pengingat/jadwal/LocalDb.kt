@@ -22,6 +22,7 @@ class LocalDb(var rev: Long = 0, var syncedAt: Long = 0, var api: Int = 0, var e
             // Cache dari versi lama belum punya tabel baru: pakai dulu isinya, tapi unduh ulang semuanya dari rev 0.
             val db = LocalDb(if (TABLES.any { !o.has(it) }) 0 else o.optLong("rev"), o.optLong("syncedAt"), o.optInt("api"), o.optString("epoch"))
             for (t in TABLES) o.optJSONObject(t)?.let { m -> for (k in m.keys()) db.t.getValue(t)[k] = m.getJSONObject(k) }
+            o.optJSONObject("hidden")?.let { m -> for (k in m.keys()) db.hidden[k] = m.getJSONObject(k) }
             return db
         }
 
@@ -32,12 +33,15 @@ class LocalDb(var rev: Long = 0, var syncedAt: Long = 0, var api: Int = 0, var e
     }
 
     val t: Map<String, MutableMap<String, JSONObject>> = TABLES.associateWith { LinkedHashMap() }
+    /** Pengulangan yang disembunyikan aturannya (dijeda, tidak cocok lagi): id task → task + sesinya. Kembali persis seperti semula kalau aturannya cocok lagi, juga saat offline. */
+    private val hidden = LinkedHashMap<String, JSONObject>()
     /** Kalau diisi: baris sebelum diubah, kunci "tabel/id" (null = belum ada). Dipakai untuk Urungkan. */
     var before: MutableMap<Pair<String, String>, JSONObject?>? = null
 
-    fun clone() = LocalDb(rev, syncedAt, api, epoch).also { n -> for ((k, m) in t) n.t.getValue(k).putAll(m) }
+    fun clone() = LocalDb(rev, syncedAt, api, epoch).also { n -> for ((k, m) in t) n.t.getValue(k).putAll(m); n.hidden.putAll(hidden) }
     fun toJson() = JSONObject().put("rev", rev).put("syncedAt", syncedAt).put("api", api).put("epoch", epoch).also { o ->
         for ((k, m) in t) o.put(k, JSONObject().also { j -> for ((id, r) in m) j.put(id, r) })
+        o.put("hidden", JSONObject().also { j -> for ((id, r) in hidden) j.put(id, r) })
     }
 
     fun rows(table: String): Collection<JSONObject> = t.getValue(table).values
@@ -59,10 +63,12 @@ class LocalDb(var rev: Long = 0, var syncedAt: Long = 0, var api: Int = 0, var e
     private fun ids(table: String, col: String, v: String) = rows(table).filter { it.s(col) == v }.map { it.getString("id") }
 
     /** Pengulangan tiruan (dibuat [apply]) yang belum dipastikan server: belum punya rev. */
-    private fun guess(table: String, r: JSONObject) = r.optLong("rev") == 0L && (r.s("repeat_id") != null || r.getString("id").startsWith(if (table == "tasks") "rt-" else "rb-"))
+    private fun guess(table: String, r: JSONObject) = r.optLong("rev") == 0L && (r.s("repeat_id") != null || r.getString("id").startsWith(if (table == "tasks") "rt-" else "rb-") || r.has("guess"))
 
     /** Gabungkan balasan /v1/sync. [full]: balasan berisi semua data (since = 0), jadi baris lama yang tidak ada di situ dibuang. */
     fun merge(res: JSONObject, full: Boolean, now: Long) {
+        if (full) hidden.clear() else for (r in res.optJSONArray("tasks")?.objs().orEmpty()) if (!r.optBoolean("deleted")) hidden.remove(r.getString("id")) else if (r.s("del_batch").orEmpty().startsWith("~rule")) stash(r.getString("id"))
+        Repeat.today(now).let { d -> hidden.values.removeAll { it.getJSONObject("task").s("repeat_date").orEmpty() < d } }
         for (table in TABLES) {
             val rows = res.optJSONArray(table)
             if (full) t.getValue(table).clear() else if (table == "tasks" || table == "blocks") t.getValue(table).values.removeAll { guess(table, it) } // yang benar ada di balasan ini
@@ -257,7 +263,18 @@ class LocalDb(var rev: Long = 0, var syncedAt: Long = 0, var api: Int = 0, var e
         if (new != old) set("repeats", r.getString("id"), "skips" to new.sorted().joinToString(","))
     }
     /** Disembunyikan aturan (terlewat, dijeda, tidak cocok lagi): subtask dan catatan fokusnya dibiarkan, sama dengan server. */
-    private fun hide(task: String) { ids("blocks", "task_id", task).forEach { remove("blocks", it) }; remove("tasks", task) }
+    private fun hide(task: String) { stash(task); ids("blocks", "task_id", task).forEach { remove("blocks", it) }; remove("tasks", task) }
+
+    private fun stash(task: String) { get("tasks", task)?.let { hidden[task] = JSONObject().put("task", it).put("blocks", JSONArray(ids("blocks", "task_id", task).map { b -> get("blocks", b) })) } }
+    private fun unhide(repeat: String, today: String, paused: Boolean, rule: Repeat.Rule) {
+        for ((id, h) in hidden.toMap()) h.getJSONObject("task").let { t ->
+            val d = t.s("repeat_date").orEmpty()
+            if (t.s("repeat_id") != repeat || d < today || paused && d > today || !t.optBoolean("repeat_own") && Repeat.dates(rule, d, d).isEmpty()) return@let
+            hidden.remove(id); if (get("tasks", id) != null) return@let
+            fun back(r: JSONObject) = copy(r).put("rev", 0).put("guess", true)
+            put("tasks", back(t)); for (b in h.getJSONArray("blocks").objs()) put("blocks", back(b))
+        }
+    }
 
     private fun addRepeat(b: JSONObject, now: Long) {
         val id = b.getString("id"); if (get("repeats", id) != null) return
@@ -289,6 +306,7 @@ class LocalDb(var rev: Long = 0, var syncedAt: Long = 0, var api: Int = 0, var e
     /** Aturan dibuat atau berubah: pengulangan terbuka mulai hari ini yang belum pernah diubah sendiri disesuaikan, yang kurang dibuat. */
     private fun refit(id: String, old: JSONObject, now: Long) {
         val r = get("repeats", id)!!; val today = Repeat.today(now); val paused = r.optBoolean("paused"); val rule = Repeat.rule(r); val time = r.s("time"); val was = old.s("time")
+        unhide(id, today, paused, rule)
         for (x in ids("tasks", "repeat_id", id)) {
             val t = get("tasks", x)!!; val d = t.s("repeat_date") ?: continue; val mine = t.optBoolean("repeat_own")
             if (t.s("status") == "done" || d < today) continue

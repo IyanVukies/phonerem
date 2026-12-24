@@ -69,7 +69,7 @@ fun Screen.repeatSheet(init: Repeat.Rule, none: Boolean, ok: String, rep: Cloud.
             for ((d, n) in Repeat.DAYS) f.addView(chip(n, null, d in r.days) {}.apply { setOnClickListener { r = r.copy(days = if (d in r.days) r.days - d else r.days + d); styleChip(this, d in r.days); say() } })
             box.addView(f)
         }
-        fun day(d: Int?) = if (d == 31) "Hari terakhir" else "Tanggal $d"
+        fun day(d: Int?) = if (d == 31) "Hari terakhir" else "$d"
         fun pick(label: String, run: (TextView) -> Unit) = chip(label, null, false) {}.apply { setOnClickListener { run(this) } }
         if (r.freq == "month") { label13(box, "Tanggal"); box.addView(Flow(this).apply { addView(pick(day(r.monthDay)) { v -> AlertDialog.Builder(this@repeatSheet, android.R.style.Theme_Material_Light_Dialog_Alert).setItems((1..31).map { day(it) }.toTypedArray()) { _, i -> r = r.copy(monthDay = i + 1); v.text = day(i + 1); say() }.show() }) }) }
         label13(box, "Jam, boleh kosong")
