@@ -66,6 +66,8 @@ function swapKids(el, ...kids) {
   if (i >= 0) el.querySelectorAll(FOCUSABLE)[i]?.focus();
 }
 const ICON = {
+  search: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>',
+  chat: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l2.2-3.1A8 8 0 1 1 21 12z"/></svg>',
   bell: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFF5EA" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
   today: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>',
   projects: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/></svg>',
@@ -357,6 +359,7 @@ function sidebar() {
     p && plansOf(p.id).some((x) => ["macet", "cek"].includes(planInfo(x).health.state)) ? h("span", { class: "loop-warn", title: "Ada project yang perlu dicek" }, icon("warn")) : null);
   return h("nav", { class: "side", "aria-label": "Navigasi" },
     h("div", { class: "brand" }, h("img", { class: "logo", src: "logo.svg", alt: "" }), h("img", { class: "wordmark", src: "wordmark.svg", alt: "Timeloo" })),
+    h("button", { class: "nav find-btn", onclick: searchModal }, icon("search"), h("span", { class: "grow" }, "Cari"), h("kbd", {}, "Ctrl K")),
     nav("today", "Today"), nav("projects", "Projects"), nav("calendar", "Calendar"), nav("daily", "Daily Life"),
     h("div", { class: "side-h" }, "LOOP"),
     projects().map(loop), loop(null),
@@ -1003,7 +1006,7 @@ function pomoCard() {
       } }, "Simpan")) : null;
     return h("div", { class: "pomo idle" },
       h("div", { class: "row" },
-        h("button", { class: "pomo-go", onclick: () => pomoStart(null), title: "Mulai fokus tanpa task" }, "🍅 Fokus"),
+        h("button", { class: "pomo-go", onclick: pomoPick, title: "Mulai fokus" }, "🍅 Fokus"),
         h("button", { class: "pomo-set", title: "Atur durasi", "aria-expanded": UI.pomoCfg ? "true" : "false",
           onclick: () => { UI.pomoCfg = !UI.pomoCfg; render(true); } }, `${c.focus_min}/${c.break_min}`)),
       cfg);
@@ -1062,7 +1065,7 @@ function focusRow() {
   if (!p.active) {
     return activityRow({ key: "focus", iconName: "timer", tint: ["#F6E3D9", "#A34A2B"], name: "FOCUS",
       primary: `${pad(c.focus_min)}:00`, support: list.length ? `Siap fokus · ${list.length} 🍅 hari ini` : "Siap fokus",
-      pct: 0, actions: [h("button", { class: "btn", onclick: () => pomoStart(null) }, `Mulai ${c.focus_min} mnt`)] });
+      pct: 0, actions: [h("button", { class: "btn", onclick: pomoPick }, `Mulai ${c.focus_min} mnt`)] });
   }
   const paused = !!p.paused_left_ms, cur = p.phase === "focus" ? p.done + 1 : p.done;
   const what = p.phase === "focus" ? (t ? t.title : p.title || "Fokus umum") : POMO_LABEL[p.phase];
@@ -1180,7 +1183,7 @@ function dailyAction(kind) {
   else if (/^(got|chase):/.test(kind)) { // jawaban tagihan dari Toki / widget
     const t = S.tasks[kind.split(":")[1]]; if (!t || !Stale.isWaiting(t)) return;
     UI.open = null; UI.view = "today"; UI.modalEl = null; if (TAURI) TAURI.invoke("open_main").catch(() => {});
-    if (kind.startsWith("got")) gotReply(t); else { Stale.unlater("chase:" + t.id); UI.focus = "msg-" + t.id; render(true); }
+    if (kind.startsWith("got")) gotReply(t); else { Stale.unlater("chase:" + t.id); UI.chaseOpen = t.id; UI.focus = "msg-" + t.id; render(true); }
   } else if (/^(done|move):/.test(kind)) { // jawaban "sudah?" dari Toki / widget
     const id = kind.slice(5), x = staleList().find((y) => y.task.id === id);
     if (!x) return;
@@ -1377,9 +1380,10 @@ if (TAURI) {
 
 /* ------------------------------------------------------------------ keyboard & mulai */
 document.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n" && S.token) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && S.token) { e.preventDefault(); if (!UI.modalEl) searchModal(); }
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n" && S.token) {
     e.preventDefault(); if (UI.view !== "loop") { UI.view = "loop"; UI.project = null; } UI.open = null; if (loopMode() === "summary") setLoopMode("board"); UI.focus = "quick-todo"; render(true);
-  } else if (e.key === "Enter" && e.target.matches && e.target.matches(".tl-row, .lrow")) e.target.click();
+  } else if (e.key === "Enter" && e.target.matches && e.target.matches(".tl-row, .lrow, .attn-row")) e.target.click();
   else if (e.key === "Tab" && UI.modalEl) { // Tab berputar di dalam dialog
     const l = [...UI.modalEl.querySelectorAll(FOCUSABLE)].filter((x) => !x.disabled && x.offsetParent && (x.type !== "radio" || x.checked)), i = l.indexOf(document.activeElement);
     if (l.length && (i < 0 || i === (e.shiftKey ? 0 : l.length - 1))) { e.preventDefault(); l[e.shiftKey ? l.length - 1 : 0].focus(); }

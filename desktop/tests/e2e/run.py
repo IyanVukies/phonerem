@@ -259,7 +259,7 @@ def ketahanan(br, a, d):
     p.keyboard.press("Shift+Tab"); ok.append(inside()); chk("fokus keyboard tetap di dialog", all(ok), ok); p.keyboard.press("Escape")
     x.loop("Lab"); p.locator(".lsec-h .tabs button", has_text="Daftar").click(); p.locator(".lrow").first.focus(); p.keyboard.press("Enter"); chk("baris task dibuka dengan Enter", p.locator(".drawer").count() == 1); p.keyboard.press("Escape")
     # alarm: offline berhari-hari, sesi 4 hari lagi tetap didaftarkan ke Windows
-    b4 = a("POST", "/v1/blocks", {"task_id": d["k"], "start": at(4, 9), "end": at(4, 10)})["id"]; y = App(br, stub=True, clock=NOW); y.offline(True); y.p.clock.pause_at(NOW + D.timedelta(days=3, hours=20)); y.p.clock.run_for(120_000); y.p.wait_for_timeout(300)
+    b4 = a("POST", "/v1/blocks", {"task_id": d["k"], "start": at(4, 9), "end": at(4, 10)})["id"]; y = App(br, stub=True, clock=NOW); y.offline(True); y.p.clock.pause_at(D.datetime.combine(TODAY + D.timedelta(days=3), D.time(20), WIB)); y.p.clock.run_for(120_000); y.p.wait_for_timeout(300)
     chk("alarm tetap maju saat offline berhari-hari", any(k["key"].startswith("blk:" + b4) for k in [c for c in y.S("__calls") if c[0] == "set_alarms"][-1][1]["alarms"])); y.end("ketahanan alarm")
     # jawaban 503 yang isinya tidak pernah selesai: antrean mencoba lagi, bukan macet
     s = socket.create_server(("127.0.0.1", 0)); n, keep = [], []
@@ -312,11 +312,36 @@ def cadangan(br, a, d):
     x.end("cadangan")
 
 
+def hari_ini(br, a, d):
+    """Today: perlu perhatian (maks 3, digilir), penting belum dijadwalkan, pilih task saat fokus, Ctrl+K."""
+    K = d["L"]["Kuliah"]; T = lambda t, **k: a("POST", "/v1/tasks", {"title": t, "project_id": K, **k})["id"]
+    a("PATCH", "/v1/tasks/" + d["t3"], {"chase": day(0)}); s1 = T("Kirim draf bab 2"); a("POST", "/v1/blocks", {"task_id": s1, "start": at(-1, 9), "end": at(-1, 10)}); s2 = T("Rapat lab kemarin"); a("POST", "/v1/blocks", {"task_id": s2, "start": at(-2, 9), "end": at(-2, 10)})
+    late = T("Revisi bab 3", due=day(-2), estimate_min=60); imp = T("Review paper penelitian", priority=1, estimate_min=60); T("Biasa saja"); dd = T("Isi kuesioner", due=day(0), priority=3)
+    a("POST", f"/v1/plans/{d['plan']}/notes", {"body": "Pakai antena luar untuk RFID", "kind": "decision", "reason": "Rak logam"})
+    x = App(br, stub=True); p = x.p; x.nav("Today"); x.shots("hari-ini"); box = lambda: p.inner_text(".attn")
+    t = box(); chk("perhatian: tiga jenis berbeda", p.locator(".attn-row").count() == 3 and all(s in t for s in ("3 dari ", "Kirim draf bab 2", "sudah ada?", "Revisi bab 3", "lewat 2 hari")) and "Rapat lab" not in t, t)
+    p.click("text=/^Lihat \\d+ lagi$/"); x.shots("hari-ini-semua"); t = box(); chk("perhatian lengkap: project ikut, tanpa ganda", all(s in t for s in ("Rapat lab kemarin", "Proposal tesis", "tanpa langkah berikutnya", "Lab TPS")) and t.count("Kirim draf") == 1, t); p.click("text=Tampilkan 3 saja")
+    t = p.inner_text(".main"); chk("penting belum dijadwalkan", "Penting, belum dijadwalkan" in t and "Review paper penelitian" in t and "Biasa saja" not in t); chk("deadline hari ini tetap ada, Terlambat tidak dobel", "Isi kuesioner" in t and t.count("Revisi bab 3") == 1)
+    p.locator(".lrow", has_text="Review paper").locator(".btn").click(); x.shot("hari-ini-jadwalkan"); p.locator(".modal .btn.primary").click(); x.idle(); chk("jadwalkan dari Today", any(b["task_id"] == imp for b in a.rows("blocks").values()) and "Review paper" not in p.inner_text(".main"))
+    p.locator(".attn .late .btn", has_text="Jadwalkan").click(); p.locator(".modal .btn.primary").click(); x.idle(); chk("task telat terjadwal: masih perlu perhatian, tanpa tombol Jadwalkan", "dijadwalkan" in box() and p.locator(".attn .late .btn", has_text="Jadwalkan").count() == 0, box())
+    p.locator(".attn .ask .btn", has_text="Tagih").click(); chk("Tagih membuka pesannya", p.evaluate("document.activeElement.id") == "msg-" + d["t3"]); x.shots("hari-ini-tagih"); p.click("text=Salin pesan"); x.idle(); chk("selesai menagih: baris hilang", "sudah ada?" not in box())
+    p.locator(".attn .stale .btn", has_text="Sudah").first.click(); x.idle(); chk("sudah: selesai di server", a.rows("tasks")[s1]["status"] == "done"); x.undo(); x.idle(); chk("urungkan", a.rows("tasks")[s1]["status"] == "todo")
+    # fokus
+    starts = lambda: [c[1]["taskId"] for c in x.S("__calls") if c[0] == "pomo_start"]
+    p.locator(".pomo-go").click(); x.shots("fokus-pilih"); t = p.inner_text(".modal"); chk("pilihan fokus: hanya Kerja, plus umum", "Tes baca tag di rak" in t and "Fokus umum" in t and "Biasa saja" not in t, t); p.locator(".pick-row", has_text="Tes baca tag").click(); chk("fokus ke task", starts() == [d["t1"]], starts())
+    p.locator(".pomo-go").click(); p.locator(".pick-row", has_text="Fokus umum").click(); chk("fokus umum", starts()[-1] is None and len(starts()) == 2)
+    a("POST", "/v1/blocks", {"task_id": d["t2"], "start": (NOW - D.timedelta(minutes=5)).isoformat(), "end": (NOW + D.timedelta(minutes=55)).isoformat()}); x.beat(); p.locator(".pomo-go").click(); chk("sesi sedang jalan: langsung mulai tanpa dialog", starts()[-1] == d["t2"] and p.locator(".modal").count() == 0)
+    # cari, tanpa internet
+    x.offline(True); p.keyboard.press("Control+k"); chk("Ctrl+K: kursor di kotak cari", p.evaluate("document.activeElement.id") == "find"); p.keyboard.type("rfid"); x.shots("cari"); t = p.inner_text(".modal"); chk("cari: milestone & catatan", all(s in t for s in ("MILESTONE", "Prototipe RFID", "CATATAN", "Pakai antena luar")) or all(s in t for s in ("Milestone", "Prototipe RFID", "Catatan", "Pakai antena luar")), t)
+    p.locator(".find-row", has_text="antena").click(); chk("cari -> catatan terbuka", p.locator(".note", has_text="antena luar").count() == 1); p.keyboard.press("Control+k"); p.keyboard.type("lab tps"); p.keyboard.press("ArrowDown"); p.keyboard.press("ArrowUp"); p.keyboard.press("Enter"); chk("Enter membuka hasil teratas", "Lab TPS" in p.inner_text("h1") and p.locator(".modal").count() == 0)
+    p.keyboard.press("Control+k"); p.keyboard.type("biasa"); p.keyboard.press("Enter"); chk("cari -> task terbuka", x.S("UI.open") is not None); p.keyboard.press("Escape"); p.keyboard.press("Control+k"); p.keyboard.type("zzz"); chk("tidak ketemu", "Tidak ketemu" in p.inner_text(".modal")); p.keyboard.press("Escape"); chk("Esc menutup", p.locator(".modal").count() == 0); x.offline(False); x.end("hari_ini")
+
+
 def lama_tetap(br, a, d):
     """Fitur lama: sudah?, geser, kalender, prioritas, Daily Life, pomodoro, Toki, dering, Loop."""
     due = day(1); P = a("POST", "/v1/projects", {"name": "Percobaan"})["id"]; t1 = a("POST", "/v1/tasks", {"title": "Ambil data SPBU Coco", "project_id": d["L"]["Kuliah"], "due": due})["id"]; b1 = a("POST", "/v1/blocks", {"task_id": t1, "start": at(-2, 9), "end": at(-2, 10), "ring_lead_min": 80})["id"]
     t2 = a("POST", "/v1/tasks", {"title": "PPT kick-off", "kind": "work"})["id"]; a("POST", "/v1/blocks", {"task_id": t2, "start": at(-1, 9), "end": at(-1, 10)}); t3 = a("POST", "/v1/tasks", {"title": "Coba-coba", "project_id": P})["id"]
-    x = App(br, stub=True); p = x.p; x.nav("Today"); x.shots("today"); chk("2 kartu sudah?", p.locator(".stales .stale").count() == 2)
+    x = App(br, stub=True); p = x.p; x.nav("Today"); x.shots("today"); p.click("text=/^Lihat \\d+ lagi$/"); chk("2 kartu sudah?", p.locator(".attn .stale").count() == 2)
     q = x.page(210, 200); q.add_init_script(STUB.replace("SCALE", "1")); q.goto(U + "/pet.html"); q.wait_for_timeout(900); q.locator("#bubble .q button").nth(0).click(); q.locator("#bubble .q button").nth(1).click(); chk("Toki: done & move", q.evaluate("__ev") == ["done:" + t2, "move:" + t2], q.evaluate("__ev")); q.close()
     w = x.page(300, 276); w.add_init_script(STUB.replace("SCALE", "1")); w.goto(U + "/widget.html"); w.wait_for_timeout(500); chk("widget bertanya", "SUDAH?" in w.inner_text("body")); w.close()
     p.locator(".stale", has_text="SPBU").locator("text=Geser").click(); p.locator(".modal .btn.primary").click(); x.idle(); nb = [b for b in a.rows("blocks").values() if b["task_id"] == t1]; chk("geser pengingat: sesi yang sama", len(nb) == 1 and nb[0]["id"] == b1 and nb[0]["start"][:10] == due and nb[0]["ring_lead_min"] == 80, nb)
@@ -355,7 +380,7 @@ def server_lama(br, a, d):
 
 def main():
     global DIR
-    want = sys.argv[1:]; all_ = [layar, milestone_selesai, buat, konflik, offline, pulih, ketahanan, tagih, tinjau, cadangan, lama_tetap, server_lama]
+    want = sys.argv[1:]; all_ = [layar, milestone_selesai, buat, konflik, offline, pulih, ketahanan, tagih, tinjau, cadangan, hari_ini, lama_tetap, server_lama]
     try:
         PROCS.append(subprocess.Popen([sys.executable, "-m", "http.server", str(WEB), "-d", str(ROOT / "desktop/ui")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)); time.sleep(.8)
         with sync_playwright() as pw:

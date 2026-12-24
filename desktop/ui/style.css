@@ -488,3 +488,19 @@ textarea.input { height: 90px; padding: 8px 10px; resize: vertical; }
 textarea.input.note-in { height: 44px; min-height: 44px; padding: 11px 14px; resize: none; }
 .pick-btn .grow { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .head + .lcard, .head + .hint, .head + .empty-card { margin-top: 14px; }
+
+/* Today: perlu perhatian, pilihan fokus, cari */
+.attn { background: var(--card); border: 1px solid var(--line); border-radius: 16px; margin: 8px 0 18px; overflow: hidden; }
+.attn-h { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 14px 20px 10px; } .attn-h h2 { font-size: 18px; font-weight: 600; }
+.attn-row { display: flex; align-items: center; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--line); cursor: pointer; } .attn-row:hover { background: #FDFCF9; }
+.attn-row .grow { min-width: 0; flex: 1; } .attn-row b { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; } .attn-row .btn { white-space: nowrap; }
+.attn-ic { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; flex: none; background: var(--accent-soft); color: #8E3F22; margin-right: 4px; } .attn-ic svg { width: 15px; height: 15px; }
+.attn-row.late .attn-ic { background: #F7E1DB; color: #A33A22; } .attn-row.stale { background: transparent; border-radius: 0; } .attn-row.stale:hover { background: #FDFCF9; }
+.attn .chase { border-radius: 0; } .attn-more { display: block; padding: 10px 20px 14px; } .attn .attn-more { border-top: 1px solid var(--line); width: 100%; text-align: left; } .lsec .attn-more { padding: 10px 4px 0; }
+.picks { display: flex; flex-direction: column; gap: 6px; } .pick-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 8px 14px; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 12px; } .pick-row:hover { border-color: var(--accent); }
+.find-btn { background: var(--card); border-color: var(--line); margin-bottom: 8px; } .find-btn kbd { font: inherit; font-size: 11px; color: var(--muted); }
+.scrim.top { justify-content: center; align-items: flex-start; padding-top: 12vh; } .scrim.top .modal { margin: 0 auto; }
+.modal.find { width: 580px; padding: 16px; gap: 8px; max-height: 70vh; overflow: hidden; } .modal.find .find-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.find-h { font-size: 12px; font-weight: 600; color: var(--muted); padding: 10px 12px 4px; } .find-no { padding: 14px 12px; }
+.find-row { display: flex; align-items: baseline; gap: 14px; width: 100%; padding: 9px 12px; border: 0; border-radius: 10px; background: transparent; text-align: left; } .find-row > .muted { flex: 0 1 auto; max-width: 45%; font-size: 13px; } .find-row > .grow { min-width: 0; }
+.find-row.on, .find-row:hover { background: var(--accent-soft); } .find-row.done .grow { color: var(--muted); }

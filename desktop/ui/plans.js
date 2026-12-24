@@ -585,13 +585,86 @@ function notesTab(p) {
 }
 const grow = (el) => { el.style.height = "auto"; el.style.height = Math.min(240, el.scrollHeight + 2) + "px"; };
 
+/* ------------------------------------------------------------------ Perlu perhatian, fokus, cari (aturannya di today.js) */
+/** Satu baris: ikon, isi yang bisa diklik, lalu tombol aksi. */
+const attnRow = (cls, ic, title, sub, open, ...btns) => h("div", { class: "attn-row " + cls, tabindex: "0", onclick: open }, h("span", { class: "attn-ic" }, icon(ic)),
+  h("div", { class: "grow" }, h("b", {}, title), h("div", { class: "muted" }, sub)), btns);
+function attentionItem({ kind, id }, cls) {
+  const stop = (fn) => (e) => { e.stopPropagation(); fn(); }, t = S.tasks[id], open = () => { UI.open = id; render(true); };
+  const btn = (c, label, fn) => h("button", { class: c, onclick: stop(fn) }, label);
+  if (kind === "stale") {
+    const x = staleList().find((y) => y.task.id === id), b = x.block;
+    return attnRow("stale", "hour", `“${t.title}” sudah?`, `Jadwalnya ${fmtWhen(bStart(b))}–${hm(bEnd(b))}`, open, unsentTag(id), btn(cls(), "✓ Sudah", () => markDone(t)), btn("btn", "Geser", () => moveModal(t, b)));
+  }
+  if (kind === "chase") {
+    if (UI.chaseOpen === id) return chaseCard(t, cls());
+    return attnRow("ask", "chat", Stale.chaseTitle(t), `Menunggu ${t.waiting_for || "balasan"}${t.waiting_since ? ` sejak ${fmtDate(t.waiting_since)}` : ""}`, open, unsentTag(id),
+      btn(cls(), "Tagih", () => { UI.chaseOpen = id; UI.focus = "msg-" + id; render(true); }), btn("btn", "Sudah", () => gotReply(t)));
+  }
+  if (kind === "late") {
+    const nb = nextBlock(id), p = S.projects[t.project_id];
+    return attnRow("late", "warn", t.title, [`Deadline ${Prio.dueText(t, [])}`, nb ? `dijadwalkan ${whenLow(bStart(nb))}` : p && p.name].filter(Boolean).join(", "), open, unsentTag(id),
+      nb ? null : btn(cls(), "Jadwalkan", () => whenModal(t)), btn("btn", "Selesai", () => markDone(t)));
+  }
+  const p = S.plans[id], info = planInfo(p), r = info.health.reasons[0], x = r && reasonText(p, info, r), go = () => openPlan(id);
+  return attnRow("plan", "folder", p.name, x ? x.t : HEALTH[kind][0], go, x ? btn(cls(), x.b, x.go) : btn("btn", "Buka", go));
+}
+function attentionBox(items, cls) {
+  if (!items.length) return null;
+  const all = items.length > Today.MAX && (UI.attnAll || items.slice(Today.MAX).some((x) => x.kind === "chase" && x.id === UI.chaseOpen)), l = all ? items : items.slice(0, Today.MAX);
+  return h("section", { class: "attn" }, h("div", { class: "attn-h" }, h("h2", {}, "Perlu perhatian"), h("span", { class: "muted" }, items.length > l.length ? `${l.length} dari ${items.length}` : `${items.length} hal`)),
+    l.map((x) => attentionItem(x, cls)),
+    items.length > Today.MAX ? h("button", { class: "linkbtn attn-more", onclick: () => { UI.attnAll = !all; if (all) UI.chaseOpen = null; render(true); } }, all ? "Tampilkan 3 saja" : `Lihat ${items.length - Today.MAX} lagi`) : null);
+}
+/** Mulai fokus: sesi Kerja yang sedang berjalan langsung dipakai; selain itu boleh pilih task atau Fokus umum. */
+function pomoPick() {
+  const now = Date.now() / 1000, l = tasks().filter((t) => !archived(t)), run = Today.running(l, allBlocks(), now);
+  if (run) return pomoStart(S.tasks[run]);
+  const ids = Today.focusPicks(l, allBlocks(), now, addDays(dayStart(new Date()), 1).getTime() / 1000);
+  if (!ids.length) return pomoStart(null);
+  const row = (t) => h("button", { class: "pick-row", onclick: () => { UI.modalEl = null; pomoStart(t); render(true); } }, t ? dot((S.projects[t.project_id] || {}).color || "#D97757") : icon("play"),
+    h("span", { class: "grow ellip" }, t ? t.title : "Fokus umum"), h("span", { class: "muted" }, t ? (S.projects[t.project_id] || {}).name || "" : "tanpa task"));
+  sheet(`Fokus ${UI.pomo.config.focus_min} menit`, 420, () => h("div", { class: "picks" }, ids.map((id) => row(S.tasks[id])), row(null)), "Mulai fokus");
+}
+/** Ctrl+K: cari Loop, Project, milestone, task, dan catatan dari salinan lokal, jadi jalan juga tanpa internet. */
+const FIND = { loop: "Loop", plan: "Project", ms: "Milestone", task: "Task", note: "Catatan" };
+function searchRows() {
+  const nm = (o) => (o ? o.name : ""), rows = [], add = (kind, id, title, more, done, sub, go) => rows.push({ kind, id, title, more, done, sub, go });
+  for (const p of Object.values(S.projects)) add("loop", p.id, p.name, "", !!p.archived, p.archived ? "Diarsipkan" : "", () => (p.archived ? archiveModal() : openLoop(p.id)));
+  for (const p of allPlans()) add("plan", p.id, p.name, nm(S.projects[p.loop_id]), !!p.done_at, nm(S.projects[p.loop_id]), () => openPlan(p.id));
+  for (const m of Object.values(S.milestones)) { const p = S.plans[m.plan_id]; if (p) add("ms", m.id, m.title, p.name, !!m.done_at, p.name, () => openPlan(p.id, m.id)); }
+  for (const t of tasks().sort((a, b) => (b.created_at || 0) - (a.created_at || 0))) { const p = S.projects[t.project_id], pl = S.plans[t.plan_id];
+    add("task", t.id, t.title, [nm(p), nm(pl), t.notes].join(" "), t.status === "done", [nm(pl) || nm(p), t.status === "done" ? "selesai" : t.due ? Prio.dueText(t, []) : ""].filter(Boolean).join(", "), () => { UI.open = t.id; render(true); }); }
+  for (const n of Object.values(S.notes).sort((a, b) => b.created_at - a.created_at)) { const p = S.plans[n.plan_id]; if (p) add("note", n.id, n.body.split("\n")[0].slice(0, 160), [n.body, n.reason, n.url, p.name].join(" "), !!n.superseded_by, p.name, () => { openPlan(p.id); UI.tab = "notes"; UI.onlyDec = false; render(true); }); }
+  return rows;
+}
+function searchModal() {
+  if (UI.modalEl && UI.modalEl.querySelector("#find")) return;
+  const rows = searchRows(), box = h("div", { class: "find-list", role: "listbox", id: "find-list" }); let hit = [], at = 0;
+  const pick = (r) => { UI.modalEl = null; r.go(); render(true); };
+  const paint = () => {
+    const q = inp.value.trim(), kids = [], found = Today.search(rows, q); hit = []; at = Math.max(0, at);
+    for (const k of Object.keys(FIND)) { const l = found.filter((r) => r.kind === k); if (!l.length) continue; kids.push(h("div", { class: "find-h" }, FIND[k]));
+      for (const r of l) { const i = hit.push(r) - 1; kids.push(h("button", { class: "find-row" + (r.done ? " done" : ""), role: "option", id: "find-" + i, tabindex: "-1", onclick: () => pick(r) }, h("span", { class: "grow ellip" }, r.title), h("span", { class: "muted ellip" }, r.sub))); } }
+    swapKids(box, ...(q && !hit.length ? [h("div", { class: "muted find-no" }, "Tidak ketemu. Coba kata lain.")] : kids)); at = Math.min(at, Math.max(0, hit.length - 1)); mark();
+  };
+  const mark = () => { box.querySelectorAll(".find-row").forEach((e, i) => { e.classList.toggle("on", i === at); e.setAttribute("aria-selected", i === at ? "true" : "false"); if (i === at) e.scrollIntoView({ block: "nearest" }); }); inp.setAttribute("aria-activedescendant", hit.length ? "find-" + at : ""); };
+  const inp = h("input", { class: "input tall", id: "find", placeholder: "Cari task, project, catatan…", "aria-label": "Cari", role: "combobox", "aria-controls": "find-list", "aria-expanded": "true", autocomplete: "off", oninput: () => { at = 0; paint(); },
+    onkeydown: (e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (hit.length) { at = (at + (e.key === "ArrowDown" ? 1 : hit.length - 1)) % hit.length; mark(); } } else if (e.key === "Enter" && hit[at]) { e.preventDefault(); pick(hit[at]); } } });
+  const m = h("div", { class: "modal find", role: "dialog", tabindex: "-1", "aria-label": "Cari" }, inp, box), scrim = h("div", { class: "scrim top", onmousedown: (e) => { if (e.target === scrim) { UI.modalEl = null; render(true); } } }, m);
+  UI.modalEl = scrim; UI.focus = "find"; paint(); render(true);
+}
+
 /* ------------------------------------------------------------------ Today */
 function todayView() {
   const now = new Date(), d0 = dayStart(now), d1 = addDays(d0, 1), day = today();
   const items = Object.values(S.blocks).filter((b) => bStart(b) < d1 && bEnd(b) > d0 && !Stale.isWaiting(S.tasks[b.task_id])).sort((a, b) => a.start_ts - b.start_ts);
   const open = tasks().filter((t) => t.status !== "done" && t.due && !archived(t) && !Stale.isWaiting(t));
   const chases = Stale.chases(S, now.getTime()), stale = staleList(), cls = onePrimary(false), rows = [];
-  const cards = [chases.map((t) => chaseCard(t, cls())), stale.length ? h("div", { class: "stales" }, stale.slice(0, 5).map((x) => staleCard(x, cls()))) : null, reviewCard(cls)];
+  const rv = reviewCard(cls), all = tasks().filter((t) => !archived(t)), blocks = Object.values(S.blocks);
+  const { items: need, loose } = Today.attention({ tasks: all, blocks, today: day, now: now.getTime() / 1000, stale: stale.map((x) => x.task.id), chase: chases.map((t) => t.id),
+    plans: rv ? [] : allPlans().map((p) => ({ id: p.id, state: planInfo(p).health.state })), urgent: (t) => Prio.isUrgent(t, blocks, now) }); // saat ada Tinjauan, project dibahas di sana
+  const cards = [attentionBox(need, cls), rv], looseNow = UI.looseAll ? loose : loose.slice(0, Today.MAX);
   let nowShown = false;
   for (const b of items) {
     if (!nowShown && bStart(b) > now) { rows.push(h("div", { class: "now" }, `Sekarang ${hm(now)}`)); nowShown = true; }
@@ -609,13 +682,18 @@ function todayView() {
   }
   if (items.length && !nowShown) rows.push(h("div", { class: "now" }, `Sekarang ${hm(now)}`));
   const soon = items.filter((b) => bEnd(b) > now && !(S.tasks[b.task_id] || {}).done_at), rings = soon.filter((b) => b.ring);
-  const foot = chases.length ? "Pesan bisa diedit sebelum disalin. Timeloo tidak mengirimnya sendiri." : UI.net ? "Alarm tetap berbunyi walau tanpa internet." : rings.length && rings.every((b) => b.ring_lead_min === 10) ? "Berdering 10 menit sebelum mulai, di HP dan PC." : null;
-  const dueToday = open.filter((t) => t.due === day), late = open.filter((t) => t.due < day);
+  const foot = UI.chaseOpen && chases.some((t) => t.id === UI.chaseOpen) ? "Pesan bisa diedit sebelum disalin. Timeloo tidak mengirimnya sendiri." : UI.net ? "Alarm tetap berbunyi walau tanpa internet." : rings.length && rings.every((b) => b.ring_lead_min === 10) ? "Berdering 10 menit sebelum mulai, di HP dan PC." : null;
+  const dueToday = open.filter((t) => t.due === day && !loose.includes(t.id) && !stale.some((x) => x.task.id === t.id));
   const sec = (title, l) => (l.length ? h("section", { class: "lsec" }, h("div", { class: "lsec-h" }, h("h2", {}, title)), h("div", { class: "lcard" }, l.map((t) => h("div", { class: "lrow", tabindex: "0", onclick: () => { UI.open = t.id; render(true); } }, circle(t), h("span", { class: "grow lrow-t" }, t.title), unsentTag(t.id), h("span", { class: "lrow-d " + (t.due < day ? "red" : "muted") }, fmtDate(t.due)))))) : null);
   return h("div", { class: "today" }, h("div", { class: "head" }, h("h1", {}, `${HARI_L[now.getDay()]}, ${now.getDate()} ${BULAN_L[now.getMonth()]}`)), cards,
-    items.length && !chases.length && !stale.length ? h("div", { class: "muted tl-sum" }, `${COUNT[items.length] || items.length} sesi hari ini.`) : null,
+    items.length ? h("div", { class: "muted tl-sum" }, `${COUNT[items.length] || items.length} sesi hari ini.`) : null,
     h("div", { class: "tl" }, rows.length ? rows : h("div", { class: "empty" }, "Belum ada jadwal hari ini. Buka Calendar dan tarik task ke jam kosong.")),
-    foot ? h("div", { class: "muted tl-foot" }, foot) : null, sec("Deadline hari ini", dueToday), sec("Terlambat", late));
+    foot ? h("div", { class: "muted tl-foot" }, foot) : null, loose.length ? h("section", { class: "lsec" }, h("div", { class: "lsec-h" }, h("h2", {}, "Penting, belum dijadwalkan"), h("span", { class: "muted" }, `${loose.length} task`)),
+      h("div", { class: "lcard" }, looseNow.map((id) => { const t = S.tasks[id], p = S.plans[t.plan_id] || S.projects[t.project_id];
+        return h("div", { class: "lrow", tabindex: "0", onclick: () => { UI.open = id; render(true); } }, circle(t), h("div", { class: "grow" }, h("div", { class: "lrow-t" }, t.title), h("div", { class: "muted" }, [p && p.name, t.due && `deadline ${Prio.dueText(t, blocks, now)}`, t.estimate_min && jam(t.estimate_min)].filter(Boolean).join(", "))),
+          unsentTag(id), h("button", { class: cls(), onclick: (e) => { e.stopPropagation(); whenModal(t); } }, "Jadwalkan")); })),
+      loose.length > Today.MAX ? h("button", { class: "linkbtn attn-more", onclick: () => { UI.looseAll = !UI.looseAll; render(true); } }, UI.looseAll ? "Tampilkan 3 saja" : `Lihat ${loose.length - Today.MAX} lagi`) : null) : null,
+    sec("Deadline hari ini", dueToday));
 }
 
 /* ------------------------------------------------------------------ Tinjauan mingguan: Minggu 18.00 sampai Senin malam */

@@ -1,0 +1,47 @@
+{
+  "attention": [
+    {
+      "name": "digilir per jenis, tanpa ganda, penting tanpa jadwal terpisah",
+      "today": "2026-12-24", "now": 1000000,
+      "tasks": [
+        { "id": "s1", "status": "todo", "due": "2026-12-20" }, { "id": "s2", "status": "todo" }, { "id": "s3", "status": "todo" },
+        { "id": "c1", "status": "todo", "chase": "2026-12-23", "due": "2026-12-01" },
+        { "id": "l1", "status": "todo", "due": "2026-12-22" }, { "id": "l2", "status": "todo", "due": "2026-12-23", "priority": 1 },
+        { "id": "w1", "status": "todo", "chase": "2026-12-30", "due": "2026-12-01", "priority": 1 },
+        { "id": "d1", "status": "done", "due": "2026-12-01", "priority": 1 },
+        { "id": "p1", "status": "todo", "priority": 1 }, { "id": "p2", "status": "todo", "priority": 1, "due": "2026-12-28" },
+        { "id": "p3", "status": "todo", "priority": 1 },
+        { "id": "n1", "status": "todo", "due": "2026-12-24" }, { "id": "n2", "status": "todo", "priority": 2 }, { "id": "r1", "status": "todo", "priority": 3, "due": "2026-12-24" }
+      ],
+      "blocks": [{ "task_id": "p3", "start_ts": 1000100, "end_ts": 1003700 }, { "task_id": "p1", "start_ts": 900000, "end_ts": 903600 }],
+      "stale": ["s1", "s2", "s3"], "chase": ["c1"], "urgent": ["n1", "r1"],
+      "plans": [{ "id": "A", "state": "cek" }, { "id": "B", "state": "macet" }, { "id": "C", "state": "aman" }],
+      "items": ["stale:s1", "chase:c1", "late:l2", "macet:B", "cek:A", "stale:s2", "late:l1", "stale:s3"],
+      "loose": ["p2", "p1", "n1"]
+    },
+    { "name": "kosong", "today": "2026-12-24", "now": 1, "tasks": [], "blocks": [], "stale": [], "chase": [], "urgent": [], "plans": [], "items": [], "loose": [] }
+  ],
+  "focus": {
+    "now": 100000, "day_end": 150000,
+    "tasks": [
+      { "id": "a", "status": "todo", "kind": "work" }, { "id": "b", "status": "doing", "kind": "work" }, { "id": "c", "status": "todo", "kind": "reminder" },
+      { "id": "d", "status": "todo", "kind": "work" }, { "id": "e", "status": "done", "kind": "work" }, { "id": "f", "status": "doing", "kind": "work", "chase": "2026-12-30" }
+    ],
+    "blocks": [
+      { "task_id": "d", "start_ts": 200000, "end_ts": 203600 }, { "task_id": "a", "start_ts": 99000, "end_ts": 101000 },
+      { "task_id": "c", "start_ts": 99500, "end_ts": 101000 }, { "task_id": "e", "start_ts": 99900, "end_ts": 101000 }
+    ],
+    "running": "a", "picks": ["a", "b", "d"]
+  },
+  "search": {
+    "rows": [
+      { "kind": "task", "id": "t1", "title": "Kalibrasi sensor IMU", "done": true }, { "kind": "task", "id": "t2", "title": "Analisis data IMU subjek 4" },
+      { "kind": "task", "id": "t3", "title": "IMU dipinjam", "more": "Tesis" }, { "kind": "task", "id": "t4", "title": "Rapat", "more": "bahas imu" },
+      { "kind": "project", "id": "p1", "title": "Human Activity Recognition", "more": "Tesis" }, { "kind": "note", "id": "n1", "title": "Pakai café dekat lab" }
+    ],
+    "cases": [
+      { "q": "imu", "ids": ["t3", "t2", "t4", "t1"] }, { "q": "  IMU data ", "ids": ["t2"] }, { "q": "imu tesis", "ids": ["t3"] },
+      { "q": "cafe", "ids": ["n1"] }, { "q": "activ", "ids": ["p1"] }, { "q": " ", "ids": [] }, { "q": "xyz", "ids": [] }
+    ]
+  }
+}
