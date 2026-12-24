@@ -53,7 +53,8 @@ class RealServerTest : TestKit() {
         step("berulang: yang ini saja") { Cloud.updateTask(ctx, x, j("title" to "Lari jauh", "estimate_min" to 90)) }; assertTrue(task(x).repeatOwn)
         step("berulang: selesai dan menunggu bukan diubah sendiri") { Cloud.updateTask(ctx, y, j("status" to "done")); Cloud.updateTask(ctx, z, Chase.waitChanges("Andi", "", day(9), null)) }; assertFalse(task(z).repeatOwn)
         step("berulang: geser satu sesi") { val b = Cloud.blocks(ctx).first { it.taskId == occ(r)[5].id }; Cloud.moveStale(ctx, task(b.taskId!!), b, b.startTs * 1000 + 3600_000) }; assertTrue(occ(r)[5].repeatOwn)
-        step("berulang: hapus satu sesi lalu ubah aturan") { Cloud.deleteBlock(ctx, Cloud.blocks(ctx).first { it.taskId == occ(r)[6].id }.id); Cloud.updateRepeat(ctx, r, j("title" to "Lari")) }
+        lateinit var ub: Cloud.Undo
+        step("berulang: hapus satu sesi lalu ubah aturan") { ub = Cloud.deleteBlock(ctx, Cloud.blocks(ctx).first { it.taskId == occ(r)[6].id }.id); Cloud.updateRepeat(ctx, r, j("title" to "Lari")) }; step("berulang: sesinya kembali") { ub.run(ctx) }
         step("berulang: jadi tanpa jam") { Cloud.updateRepeat(ctx, r, j("time" to null)) }; assertEquals("Lari jauh", task(x).title); assertEquals(occ(r)[7].repeatDate, occ(r)[7].due)
         step("berulang: berjam lagi") { Cloud.updateRepeat(ctx, r, j("time" to "20:15", "ring_lead_min" to 15)) }
         undoing("berulang: hapus yang ini saja") { Cloud.deleteTask(ctx, occ(r)[8].id) }

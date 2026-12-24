@@ -56,7 +56,7 @@ class RepeatTest : TestKit() {
         assertEquals((1..13).map { plus(it) }, occ(r).map { it.repeatDate }); assertEquals("rt-$r-${plus(2).replace("-", "")}", occ(r)[1].id); assertEquals(13, Cloud.blocks(ctx).size)
         val first = at(1, "06:20"); assertEquals(listOf(first), ringAt()); assertEquals("pengulangan tidak masuk antrean sendiri", 2, Cloud.pending(ctx))
         File(ctx.filesDir, "cloud.json").let { it.setLastModified(it.lastModified() - 5000) }; assertEquals("bertahan setelah proses mati", 13, occ(r).size)
-        val mine = view(); back(); assertEquals(0, Cloud.pending(ctx)); assertEquals(mine, view()); assertEquals(listOf(first), ringAt()); assertEquals(listOf("/v1/tasks", "/v1/repeats"), s.writes.map { it.path })
+        val mine = view(); s.log.clear(); back(); assertEquals(0, Cloud.pending(ctx)); assertEquals(mine, view()); assertEquals(listOf(first), ringAt()); assertEquals(listOf("/v1/tasks", "/v1/repeats"), s.writes.map { it.path })
         assertTrue("semua sudah dari server", Cloud.rows(ctx, "blocks").all { it.optLong("rev") > 0 })
     }
 
@@ -107,8 +107,9 @@ class RepeatTest : TestKit() {
         // sinkron terakhir 20 hari lalu: server baru menyiapkan sampai 7 hari lalu
         val f = File(ctx.filesDir, "cloud.json"); val o = JSONObject(f.readText()); o.put("syncedAt", System.currentTimeMillis() - 20 * 86400_000L)
         for (t in listOf("tasks", "blocks")) o.put(t, JSONObject()); f.writeText(o.toString()); f.setLastModified(1000)
+        for (t in listOf("tasks", "blocks")) s.db.rows(t).map { it.getString("id") }.forEach { s.db.remove(t, it) }
         assertEquals((0..13).map { plus(it) }, occ("R").map { it.repeatDate }); Scheduler.reschedule(ctx); assertTrue(rings().contains(at(1, "06:50"))); assertEquals("hanya tampilan", 0, JSONObject(f.readText()).getJSONObject("tasks").length())
-        back(); assertEquals(14, occ("R").size); assertEquals(14, Cloud.blocks(ctx).size)
+        s.roll(d0); back(); assertEquals(14, occ("R").size); assertEquals(14, Cloud.blocks(ctx).size); assertTrue(Cloud.rows(ctx, "tasks").all { it.optLong("rev") > 0 })
     }
 
     @Test fun baruSinkronTidakMenghidupkanYangDihapusServer() {
