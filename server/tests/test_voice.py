@@ -100,9 +100,10 @@ def test_lengkap_dan_tidak_menyimpan_apa_pun(c, ai):
 
 def test_waktu_yang_aneh_ditandai(c, ai):
     assert (one(c, ai, start="2099-01-05T09:00")["start"], one(c, ai, start="2099-01-05T09:00")["unsure"]) == ("2099-01-05T09:00", ["start"])  # sudah lewat
-    for bad in ("besok", "2099-02-30T09:00", "2099-01-06T25:00", "2150-01-01T09:00", 5):
+    for bad in ("besok", "2099-02-30T09:00", "2150-01-01T09:00", 5):
         i = one(c, ai, start=bad); assert (i["start"], i["unsure"]) == (None, ["start"]), bad
-    i = one(c, ai, start="2099-01-06"); assert (i["start"], i["due"], i["unsure"]) == (None, "2099-01-06", ["due", "start"])
+    for v in ("2099-01-06", "2099-01-06T25:00"):
+        i = one(c, ai, start=v); assert (i["start"], i["due"], i["unsure"]) == (None, "2099-01-06", ["due", "start"])  # harinya tidak hilang
     assert one(c, ai, start="2099-01-06 09:00:00+07:00")["start"] == "2099-01-06T09:00"
     assert one(c, ai, due="2099-13-01")["unsure"] == ["due"] and one(c, ai, due="2099-01-01")["unsure"] == ["due"]
     assert one(c, ai, unsure=["start", "due", "repeat", "waiting"])["unsure"] == []  # kosong: tidak ada yang perlu dicek
