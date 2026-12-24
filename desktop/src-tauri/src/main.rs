@@ -1,6 +1,8 @@
 // Timeloo untuk Windows: jendela utama, ikon tray, widget desktop, dan dering jadwal.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod voice;
+
 use serde::{Deserialize, Serialize};
 use std::{collections::{HashMap, HashSet}, fs, path::PathBuf, sync::Mutex, thread, time::Duration};
 use tauri::{
@@ -1015,6 +1017,68 @@ async fn set_setting(app: AppHandle, key: String, value: serde_json::Value) -> R
     Ok(())
 }
 
+// ------------------------------------------------------------------ Catat suara (voice.rs)
+type Voice = std::sync::Arc<voice::Voice>;
+
+/// Pekerjaan berat di luar thread jendela, supaya dering, widget, dan Toki tidak ikut menunggu.
+async fn off_main<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
+}
+#[tauri::command]
+fn voice_status(v: tauri::State<Voice>) -> voice::Status {
+    v.status()
+}
+/// Kemajuan dikirim sebagai event "voice-dl": [byte, total].
+#[tauri::command]
+async fn voice_download(app: AppHandle, v: tauri::State<'_, Voice>) -> Result<(), String> {
+    let v = v.inner().clone();
+    off_main(move || v.download(|got, all| { let _ = app.emit_to("main", "voice-dl", (got, all)); })).await
+}
+#[tauri::command]
+fn voice_download_cancel(v: tauri::State<Voice>) {
+    v.cancel_download();
+}
+#[tauri::command]
+async fn voice_remove(v: tauri::State<'_, Voice>) -> Result<(), String> {
+    let v = v.inner().clone();
+    off_main(move || v.remove()).await
+}
+/// Isi permintaan = PCM 16 kHz mono 16-bit mentah.
+#[tauri::command]
+async fn voice_transcribe(v: tauri::State<'_, Voice>, request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    let tauri::ipc::InvokeBody::Raw(pcm) = request.body() else { return Err("Potongan suara tidak valid.".into()) };
+    let (v, pcm) = (v.inner().clone(), pcm.clone());
+    off_main(move || v.transcribe(pcm)).await
+}
+#[tauri::command]
+fn voice_cancel(v: tauri::State<Voice>) {
+    v.cancel();
+}
+
+/// Tombol Rekam di Timeloo sudah cukup sebagai persetujuan: WebView2 tidak bertanya lagi, dan hanya untuk mikrofon
+/// di halaman Timeloo sendiri. Izin mikrofon Windows tetap berlaku.
+#[cfg(windows)]
+fn allow_microphone(w: &tauri::WebviewWindow) {
+    use webview2_com::{take_pwstr, Microsoft::Web::WebView2::Win32::*, PermissionRequestedEventHandler};
+    let _ = w.with_webview(|v| unsafe {
+        let Ok(core) = v.controller().CoreWebView2() else { return };
+        let ask = PermissionRequestedEventHandler::create(Box::new(|_, args| {
+            if let Some(a) = args {
+                let (mut kind, mut uri) = (COREWEBVIEW2_PERMISSION_KIND::default(), windows_core::PWSTR::null());
+                a.PermissionKind(&mut kind)?;
+                a.Uri(&mut uri)?;
+                if kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE && take_pwstr(uri).starts_with("http://tauri.localhost/") {
+                    a.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)?;
+                }
+            }
+            Ok(())
+        }));
+        let _ = core.add_PermissionRequested(&ask, &mut 0);
+    });
+}
+#[cfg(not(windows))]
+fn allow_microphone(_: &tauri::WebviewWindow) {}
+
 #[tauri::command]
 fn toki_size(app: AppHandle) -> f64 {
     toki_scale(&app)
@@ -1102,7 +1166,8 @@ fn main() {
         )
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![set_alarms, ring_info, ring_action, open_main, hide_widget, widget_to_pet, pet_to_widget,
-            pomo_state, pomo_start, pomo_stop, pomo_skip, pomo_pause, pomo_resume, pomo_config, pomo_take_logs, app_settings, set_setting, toki_size, surface_alive, pomo_alert_info, pomo_alert_close, open_link, save_export])
+            pomo_state, pomo_start, pomo_stop, pomo_skip, pomo_pause, pomo_resume, pomo_config, pomo_take_logs, app_settings, set_setting, toki_size, surface_alive, pomo_alert_info, pomo_alert_close, open_link, save_export,
+            voice_status, voice_download, voice_download_cancel, voice_remove, voice_transcribe, voice_cancel])
         .on_window_event(|w, ev| {
             if let WindowEvent::CloseRequested { api, .. } = ev {
                 // tombol X hanya menyembunyikan; aplikasi tetap jalan di tray supaya dering tetap bunyi
@@ -1118,6 +1183,9 @@ fn main() {
                     hide_for_now(w.app_handle());
                 } else {
                     let _ = w.hide();
+                    if w.label() == "main" {
+                        let _ = w.emit("main-hidden", ()); // mikrofon tidak dibiarkan menyala tanpa jendela
+                    }
                 }
             }
         })
@@ -1139,6 +1207,12 @@ fn main() {
             *app.state::<AppState>().settings.lock().unwrap() = s;
             save_settings(&handle);
             repair_autostart(&handle);
+
+            let cli = handle.path().resource_dir().unwrap_or_default().join("whisper").join(if cfg!(windows) { "whisper-cli.exe" } else { "whisper-cli" });
+            app.manage(Voice::new(voice::Voice::new(handle.path().app_local_data_dir()?.join("suara"), cli)));
+            if let Some(w) = handle.get_webview_window("main") {
+                allow_microphone(&w);
+            }
 
             build_tray(&handle)?;
             apply_surface(&handle);
