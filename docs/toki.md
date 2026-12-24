@@ -22,4 +22,4 @@ Loop tertutup: judul task tidak dikirim, sesinya tampil sebagai "(sibuk)". Nama 
 
 ## PC
 
-`toki.js` di jendela utama memegang obrolan; widget dan Toki hanya mengirim `daily-action` `voice:…` (`start`, `start:pet`, `stop`, `cancel`, `type`, `say:<teks>`, `save`, `edit`, `undo`, `close`, `reset`, `go:<aksi>`, `hello`) dan menggambar kejadian `voice-mini`. `widget_tall` meninggikan jendela widget. Server lama (404): kembali ke Susun task dan Cek dulu.
+`toki.js` di jendela utama memegang obrolan; widget dan Toki hanya mengirim `daily-action` `voice:…` (`start`, `stop`, `cancel`, `type`, `say:<teks>`, `save`, `edit`, `undo`, `close`, `reset`, `go:<aksi>`, `hello`) dan menggambar kejadian `voice-mini`. Gambarnya sama di kedua tempat (`chat.js`, `chat.css`). `widget_tall` meninggikan jendela widget; `pet_room` membesarkan jendela Toki ke atas dan ke samping tanpa memindahkan Toki. Server lama (404): kembali ke Susun task dan Cek dulu.

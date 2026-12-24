@@ -103,7 +103,9 @@ const WIDGET_W: f64 = 300.0;
 const WIDGET_H: f64 = 276.0; // + baris Daily Life (teguk & tidur)
 const WIDGET_TALL: f64 = 470.0; // selama mengobrol dengan Toki
 const PET_W: f64 = 210.0;
-const PET_H: f64 = 200.0;
+const PET_H: f64 = 240.0; // 40 px di bawah Toki untuk pil ketik/rekam
+const TALK_W: f64 = 330.0; // jendela Toki selama mengobrol
+const TALK_UP: f64 = 260.0; // ruang balon di atasnya
 
 /// Ukuran jendela Toki untuk skala tertentu: sprite 120 px × skala, ditambah ruang untuk kotak dialog.
 fn pet_size(scale: f64) -> (f64, f64) {
@@ -970,6 +972,39 @@ async fn widget_tall(app: AppHandle, on: bool) {
     }
 }
 
+/// Ruang obrolan di sekitar Toki: melebar ke dua sisi dan ke atas, Toki tetap di titik yang sama kecuali mentok tepi layar.
+#[tauri::command]
+async fn pet_room(app: AppHandle, on: bool) {
+    static MOVED: Mutex<Option<((i32, i32), (i32, i32))>> = Mutex::new(None); // (posisi semula, posisi selama mengobrol)
+    let Some(w) = app.get_webview_window("pet") else { return };
+    let ((pw, ph), sf) = (pet_size(toki_scale(&app)), w.scale_factor().unwrap_or(1.0));
+    let Ok(pos) = w.outer_position() else { return };
+    let mut moved = MOVED.lock().unwrap_or_else(|e| e.into_inner());
+    let (dx, dy) = (((TALK_W.max(pw) - pw) / 2.0 * sf) as i32, (TALK_UP * sf) as i32);
+    if on {
+        if moved.is_some() {
+            return;
+        }
+        let (mut x, mut y) = (pos.x - dx, pos.y - dy);
+        if let Ok(Some(m)) = w.current_monitor() {
+            let (p, s) = (m.position(), m.size());
+            x = x.min(p.x + s.width as i32 - (TALK_W.max(pw) * sf) as i32).max(p.x);
+            y = y.min(p.y + s.height as i32 - ((ph + TALK_UP) * sf) as i32).max(p.y);
+        }
+        *moved = Some(((pos.x, pos.y), (x, y)));
+        let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+        let _ = w.set_size(tauri::LogicalSize::new(TALK_W.max(pw), ph + TALK_UP));
+        if w.is_visible().unwrap_or(false) {
+            let _ = w.set_focus(); // langsung bisa mengetik
+        }
+    } else if let Some((from, to)) = moved.take() {
+        // diseret selama mengobrol: ikut posisi barunya
+        let (x, y) = if (pos.x - to.0).abs() <= 2 && (pos.y - to.1).abs() <= 2 { from } else { (pos.x + dx, pos.y + dy) };
+        let _ = w.set_size(tauri::LogicalSize::new(pw, ph));
+        let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+    }
+}
+
 #[tauri::command]
 async fn pet_to_widget(app: AppHandle) {
     switch_pet(&app, false);
@@ -1190,7 +1225,7 @@ fn main() {
                 .build(),
         )
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![set_alarms, ring_info, ring_action, open_main, hide_widget, widget_to_pet, pet_to_widget, widget_tall,
+        .invoke_handler(tauri::generate_handler![set_alarms, ring_info, ring_action, open_main, hide_widget, widget_to_pet, pet_to_widget, widget_tall, pet_room,
             pomo_state, pomo_start, pomo_stop, pomo_skip, pomo_pause, pomo_resume, pomo_config, pomo_take_logs, app_settings, set_setting, toki_size, surface_alive, pomo_alert_info, pomo_alert_close, open_link, save_export,
             voice_status, voice_download, voice_download_cancel, voice_remove, voice_transcribe, voice_cancel])
         .on_window_event(|w, ev| {

@@ -4,14 +4,13 @@
 <meta charset="utf-8">
 <title>Timeloo · Widget</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="chat.css">
 <style>
   html, body { background: transparent; height: 100%; overflow: hidden; }
   .w { position: absolute; inset: 0; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; cursor: default; user-select: none; }
   .w-h { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; letter-spacing: .6px; color: var(--muted); }
   .w-h .logo { width: 22px; height: 22px; }
   .w-h .sp { flex: 1; height: 20px; }
-  .w-x { border: 0; background: transparent; color: var(--muted); width: 22px; height: 22px; border-radius: 6px; font-size: 12px; }
-  .w-x:hover { background: var(--soft); }
   .w-t { font-family: var(--serif); font-size: 20px; line-height: 1.2; cursor: pointer; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .w-m { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; }
   .w-c { align-self: flex-start; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 99px; background: var(--accent-soft); color: #8E3F22; }
@@ -22,13 +21,6 @@
   .w-e { color: var(--muted); font-size: 13px; padding-top: 4px; }
   .w-pbar { height: 6px; border-radius: 6px; background: var(--soft); overflow: hidden; }
   .w-pbar i { display: block; height: 100%; background: var(--accent); }
-  .w-btn { border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
-  .w-btn:hover { background: var(--soft); }
-  .w-cr { display: flex; align-items: center; gap: 8px; }
-  .w-cr > :first-child { flex: 1; min-width: 0; }
-  .w-go { background: var(--accent); border-color: var(--accent); color: #1F1E1D; font-weight: 600; white-space: nowrap; }
-  .w-go:hover { background: #E08A6C; }
-  .w-btn.on { background: var(--ink); border-color: var(--ink); color: #FAF9F5; }
   .w-d { margin-top: auto; border-top: 1px solid var(--line); padding-top: 7px; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
   .w-d b { color: var(--ink); font-size: 13px; }
   .w-d .sp { flex: 1; }
@@ -36,23 +28,17 @@
   .w-dbar { width: 44px; height: 5px; border-radius: 99px; background: var(--soft); overflow: hidden; }
   .w-dbar i { display: block; height: 100%; background: var(--accent); }
   .w-l { margin-top: 0; }
-  .w-mic { display: inline-flex; vertical-align: -2px; } .w-btn:not(.w-ico) .w-mic { margin-right: 5px; } .w-ico { padding: 4px 8px; } .w-hm { display: inline-flex; align-items: center; justify-content: center; padding: 0; }
   .w-dot { width: 9px; height: 9px; border-radius: 99px; background: var(--muted); flex: none; } .w-dot.on { background: #B5452E; animation: w-pulse 1.6s infinite; } @keyframes w-pulse { 50% { opacity: .35; } }
   .w-h b { font-variant-numeric: tabular-nums; color: var(--ink); }
   .w-say { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; } .w-say div { margin-bottom: auto; } .w-say.muted { color: var(--muted); justify-content: flex-start; padding-top: 4px; }
-  .w-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; user-select: text; padding-right: 2px; }
-  .w-b { font-size: 13px; line-height: 1.4; padding: 6px 10px; border-radius: 12px; max-width: 88%; overflow-wrap: anywhere; flex: none; } .w-b.me { align-self: flex-end; background: var(--accent-soft); border-bottom-right-radius: 4px; } .w-b.it { align-self: flex-start; background: var(--soft); border-bottom-left-radius: 4px; }
-  .w-b.wait { display: flex; gap: 4px; padding: 11px 12px; } .w-b.wait i { width: 6px; height: 6px; border-radius: 9px; background: var(--muted); animation: w-pulse 1.2s infinite; } .w-b.wait i:nth-child(2) { animation-delay: .2s; } .w-b.wait i:nth-child(3) { animation-delay: .4s; }
-  .w-cards { display: flex; flex-direction: column; gap: 5px; flex: none; } .w-card { border: 1px solid var(--line); border-radius: 10px; padding: 6px 9px; font-size: 12px; display: flex; flex-direction: column; gap: 1px; } .w-card b { font-size: 13px; line-height: 1.3; } .w-card span { color: var(--muted); } .w-card .dot { display: inline-block; margin-right: 5px; } .w-card em { font-style: normal; color: #8A5A00; } .w-new { font-size: 12px; font-weight: 600; color: #3F6A28; background: #E4EDDC; border-radius: 8px; padding: 4px 9px; }
-  .w-err { font-size: 12.5px; line-height: 1.4; background: #F3E7C4; color: #5E4A12; border-radius: 10px; padding: 7px 10px; flex: none; }
-  .w-opts { display: flex; flex-wrap: wrap; gap: 6px; } .w-inp { display: flex; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; } .w-in { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: #fff; padding: 5px 9px; font: inherit; font-size: 13px; color: var(--ink); } .w-in:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
-  @media (prefers-reduced-motion: reduce) { .w-dot.on, .w-b.wait i { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .w-dot.on { animation: none; } }
 </style>
 </head>
 <body>
 <div class="w" id="w"></div>
 <script src="repeat.js"></script>
 <script src="stale.js"></script>
+<script src="chat.js"></script>
 <script src="widget.js"></script>
 </body>
 </html>

@@ -60,6 +60,10 @@ with sync_playwright() as pw:
     # obrolan: widget benar-benar ditinggikan, tetap di dalam layar, lalu kembali
     h0 = wv.evaluate("innerHeight"); wv.evaluate("daily('voice:type')"); wait(lambda: wv.evaluate("innerHeight") > h0 + 150 and wv.locator("#w-in").count(), 10, "widget tidak meninggi: " + wv.inner_text("body")); print("tinggi:", h0, wv.evaluate("innerHeight"), wv.evaluate("[screenY,screen.availHeight]"))
     wv.evaluate("daily('voice:close')"); wait(lambda: abs(wv.evaluate("innerHeight") - h0) < 3, 10, "widget tidak kembali ke ukuran semula"); print("obrolan OK")
+    # obrolan di Toki sendiri: jendelanya membesar, Toki diam di titik yang sama, lalu kembali
+    p.evaluate("()=>{window.__TAURI__.core.invoke('widget_to_pet')}"); t = wait(lambda: page("pet.html"), 15, "Toki tidak muncul lagi"); time.sleep(1); at = "()=>{const r=document.getElementById('toki').getBoundingClientRect();return [innerWidth,innerHeight,Math.round(screenX+r.left),Math.round(screenY+r.top)]}"; k0 = t.evaluate(at)
+    t.evaluate("daily('voice:type')"); wait(lambda: t.evaluate("innerWidth") > 300 and t.locator("#w-in").is_visible(), 10, "jendela Toki tidak membesar"); time.sleep(.5); k1 = t.evaluate(at); print("Toki:", k0, k1); assert k1[1] > k0[1] + 200
+    t.evaluate("daily('voice:close')"); wait(lambda: t.evaluate("innerWidth") == k0[0], 10, "jendela Toki tidak kembali"); time.sleep(.5); k2 = t.evaluate(at); print("kembali:", k2); assert abs(k2[2] - k0[2]) <= 3 and abs(k2[3] - k0[3]) <= 3, "Toki bergeser"; print("obrolan Toki OK")
     # keluar saat pengenal sedang jalan: proses anaknya ikut mati
     p.evaluate("()=>{window.__TAURI__.core.invoke('voice_transcribe',new Uint8Array(32000*20).map((_,i)=>i%7)).catch(()=>{})}"); wait(kids, 10, "pengenal kedua"); app.kill(); wait(lambda: not kids(), 5, "whisper-cli tertinggal setelah aplikasi mati"); print("whisper-cli ikut berhenti")
 print("SUARA OK")

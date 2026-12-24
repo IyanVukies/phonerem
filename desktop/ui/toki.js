@@ -2,7 +2,7 @@
 /* Ngobrol dengan Toki dari widget. Semua dikerjakan di jendela utama (boleh tersembunyi): merekam lewat voice.js, bertanya ke server, dan menyimpan.
    Widget hanya mengirim perintah ("voice:…") dan menggambar keadaan dari miniTell(). Tidak ada yang tersimpan sebelum Simpan. Kontrak: docs/toki.md. */
 const K0 = () => ({ log: [], state: null, res: null, opts: [], err: null, ids: {}, extra: { projects: {}, plans: {} }, items: [], saved: null });
-const K = { on: false, back: false, ask: null, buf: { text: "", items: [] }, closing: 0, ...K0() };
+const K = { on: false, ask: null, buf: { text: "", items: [] }, closing: 0, ...K0() };
 
 /* ------------------------------------------------------------------ Loop dan Project yang baru diusulkan */
 const withExtra = (x) => (x && (Object.keys(x.projects).length || Object.keys(x.plans).length) ? { ...S, projects: { ...S.projects, ...x.projects }, plans: { ...S.plans, ...x.plans } } : S);
@@ -41,11 +41,11 @@ const tokiHas = () => K.items.length + Object.keys(K.extra.projects).length + Ob
 const tokiStep = () => (K.ask ? "ask" : "chat");
 
 /* ------------------------------------------------------------------ bicara */
-async function tokiMic(from) {
+async function tokiMic() {
   if (V.mini || K.ask) return miniTell(true);
   if (!S.token) { TAURI.invoke("open_main").catch(() => {}); return; }
   if (V.rec || V.starting || V.busy || V.queue.length) return openMainVoice(); // sedang merekam di layar Catat suara
-  if (K.saved) tokiReset(); if (from === "pet") K.back = true;
+  if (K.saved) tokiReset();
   clearTimeout(K.closing); Object.assign(K, { on: true, err: null, buf: { text: "", items: [] } }); V.mini = "wait"; V.pc = null; miniTell(); await voiceStatus(); if (!V.mini) return;
   if (!canRec()) { V.mini = false; K.err = { msg: "Untuk merekam, pengenal suaranya perlu disiapkan dulu. Mengetik di bawah sudah bisa.", go: "setup" }; return tokiShow(); }
   V.mini = true; miniTell(); await recStart(K.buf);
@@ -60,8 +60,7 @@ function miniNext() {
   else K.err = { msg: why || "Tidak ada kata yang terdengar. Coba lagi." };
   tokiShow();
 }
-/** Obrolan butuh ruang: dari Toki pindah ke widget, dan kembali jadi Toki setelah ditutup. */
-function tokiShow() { K.on = true; miniTell(); if (K.back === true && TAURI) { K.back = "widget"; TAURI.invoke("pet_to_widget").catch(() => {}); } }
+const tokiShow = () => { K.on = true; miniTell(); };
 async function tokiSend(text) {
   text = text.trim(); if (!text || K.ask || !S.token) return;
   if (K.saved) tokiReset(); clearTimeout(K.closing);
@@ -101,11 +100,10 @@ function tokiEdit() {
   if (!K.items.length) { K.err = { msg: "Loop dan Project baru diubah setelah disimpan, di aplikasi." }; return tokiShow(); }
   if (!d.text.trim()) d.text = d.sent = said.slice(0, Speech.MAX_TEXT);
   d.items.push(...K.items); d.extra = { projects: { ...(d.extra || {}).projects, ...K.extra.projects }, plans: { ...(d.extra || {}).plans, ...K.extra.plans } }; d.step = "check"; voiceKeep();
-  const bad = K.items.find((x) => Speech.problem(x, Date.now())); tokiReset(); K.on = false; miniTell(); tokiBack(); openMainVoice(); V.open = bad ? bad.k : null; voicePaint(true);
+  const bad = K.items.find((x) => Speech.problem(x, Date.now())); tokiReset(); K.on = false; miniTell(); openMainVoice(); V.open = bad ? bad.k : null; voicePaint(true);
 }
-const tokiBack = () => { if (K.back === "widget" && TAURI) TAURI.invoke("widget_to_pet").catch(() => {}); K.back = false; };
 /** Hanya menutup tampilannya: obrolan dan usulannya masih ada saat dibuka lagi. */
-function tokiClose() { if (V.mini) tokiStop(); if (K.ask) { K.ask.stop.abort(); K.ask = null; } if (K.saved) tokiReset(); K.on = false; miniTell(); tokiBack(); }
+function tokiClose() { if (V.mini) tokiStop(); if (K.ask) { K.ask.stop.abort(); K.ask = null; } if (K.saved) tokiReset(); K.on = false; miniTell(); }
 function tokiStop() { const r = V.rec; V.mini = false; V.starting = 0; V.rec = null; if (r) recClose(r); voiceDrop(); V.micErr = ""; K.buf = { text: "", items: [] }; voicePaint(); render(); }
 function miniCancel() { // Batal saat merekam: kembali ke obrolan kalau sudah ada isinya
   if (K.ask) { K.ask.stop.abort(); K.ask = null; return tokiShow(); }
@@ -115,7 +113,7 @@ function miniCancel() { // Batal saat merekam: kembali ke obrolan kalau sudah ad
 function tokiGo(go) {
   const e = K.err; if (!e) return miniTell(true);
   if (go === "pump" && V.queue.length) { K.err = null; V.mini = true; miniTell(); voicePump(); }
-  else if (go === "send") tokiSend(e.text); else if (go === "setup") { K.err = null; K.on = false; miniTell(); tokiBack(); openMainVoice(); } else { tokiReset(); tokiShow(); }
+  else if (go === "send") tokiSend(e.text); else if (go === "setup") { K.err = null; K.on = false; miniTell(); openMainVoice(); } else { tokiReset(); tokiShow(); }
 }
 let miniLast = "";
 function miniTell(again) {
@@ -126,7 +124,7 @@ function miniTell(again) {
 function miniAction(k) {
   if (k.startsWith("say:")) { K.on = true; return tokiSend(k.slice(4).slice(0, 4000)); }
   if (k.startsWith("go:")) return tokiGo(k.slice(3));
-  const f = { start: () => tokiMic(), "start:pet": () => tokiMic("pet"), stop: () => (V.mini && V.rec ? recStop() : miniTell(true)), cancel: miniCancel, hello: () => miniTell(true), save: tokiSave, edit: tokiEdit, undo: tokiUndo, close: tokiClose,
+  const f = { start: tokiMic, stop: () => (V.mini && V.rec ? recStop() : miniTell(true)), cancel: miniCancel, hello: () => miniTell(true), save: tokiSave, edit: tokiEdit, undo: tokiUndo, close: tokiClose,
     type: () => { if (V.mini) tokiStop(); K.on = true; tokiShow(); }, reset: () => { if (V.mini) tokiStop(); tokiReset(); tokiShow(); } }[k];
   if (f) f();
 }

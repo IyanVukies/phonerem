@@ -54,8 +54,10 @@ function compute() {
   frac = 0;
   if (!S.token) return ["tidur", { title: "Belum masuk", text: "Buka Timeloo lalu masuk dulu." }];
   if (ringing) return ["berdering", { title: short(ringing.title), text: "Waktunya! Cek jendela dering." }];
+  if (vm.on && vm.step === "ask") return ["mencatat", { title: "Toki mikir…", text: "" }];
+  if (vm.on && vm.step === "chat") return ["santai", { title: "", text: "" }]; // diajak ngobrol: jangan tidur
   if (vm.on) {
-    const s = Math.max(0, Math.floor((nowMs - vm.t0) / 1000)), title = { start: "Menyalakan mikrofon", rec: vm.quiet ? "Belum terdengar" : `Merekam ${Math.floor(s / 60)}.${pad(s % 60)}`, text: "Jadi teks…", ask: "Toki mikir…", chat: "Ada balasan" }[vm.step];
+    const s = Math.max(0, Math.floor((nowMs - vm.t0) / 1000)), title = { start: "Menyalakan mikrofon", rec: vm.quiet ? "Belum terdengar" : `Merekam ${Math.floor(s / 60)}.${pad(s % 60)}`, text: "Jadi teks…" }[vm.step];
     return ["mencatat", { title, text: "", voice: vm.step, key: "v" + vm.step }];
   }
   const asleep = Object.values(S.sleep || {}).find((r) => r.wake_ts == null);
@@ -136,7 +138,22 @@ function showBubble(ms) {
   if (ms) bubbleTimer = setTimeout(() => { if (!hover) el.bubble.classList.remove("show"); }, ms);
 }
 
+/** Obrolan di sekitar Toki. Jendelanya dibesarkan ke atas dan ke samping, jadi Toki sendiri diam di tempatnya. */
+let roomy = false;
+function drawChat() {
+  const on = vm.on && ["chat", "ask"].includes(vm.step), talk = document.getElementById("talk"), bar = document.getElementById("ask");
+  if (on !== roomy) { roomy = on; document.body.classList.toggle("chat", on); el.menu.classList.remove("show"); invoke("pet_room", { on }); }
+  if (!on) { chatOff(); return; }
+  talk.style.bottom = 54 + CELL + 2 + "px"; talk.style.maxHeight = `calc(100vh - ${62 + CELL}px)`; // setinggi isinya, menempel di atas Toki
+  const c = chatParts(vm, "p-hd"); if (!c) return;
+  talk.classList.toggle("show", !c.fresh); // baru mau mengetik: cukup kotaknya
+  talk.replaceChildren(h("div", { class: "hd", id: "p-hd" }, c.tools), c.log, ...c.foot);
+  const send = h("button", { class: "w-btn send", "aria-label": "Kirim", disabled: vm.step === "ask" || !c.input.value.trim() || null, onclick: sayIt }, h("span", { class: "w-mic", svg: SV('<path d="M12 19V5M6 11l6-6 6 6"/>') }));
+  c.input.oninput = () => { send.disabled = chatStep === "ask" || !c.input.value.trim(); };
+  bar.replaceChildren(h("button", { class: "w-btn", title: "Tutup (Esc)", "aria-label": "Tutup kotak ketik", onclick: () => daily("voice:close") }, "✕"), c.input, c.mic, send); c.settle();
+}
 async function refresh() {
+  drawChat();
   ringing = await invoke("ring_info");
   pomo = await invoke("pomo_state");
   const [s, i] = compute();
@@ -173,13 +190,18 @@ window.addEventListener("mouseup", () => {
   down = null;
 });
 el.toki.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") tap(); });
+const pill = document.getElementById("pill"); let pillT;
+const pillOn = (on) => { clearTimeout(pillT); if (on) pill.classList.toggle("show", !vm.on && !!load().token && !el.menu.classList.contains("show")); else pillT = setTimeout(() => pill.classList.remove("show"), 250); }; // jeda supaya sempat turun dari Toki ke tombolnya
+for (const z of [el.toki, pill]) { z.addEventListener("mouseenter", () => pillOn(true)); z.addEventListener("mouseleave", () => pillOn(false)); }
+document.getElementById("p-type").onclick = () => { pill.classList.remove("show"); daily("voice:type"); };
+document.getElementById("p-mic").onclick = () => { pill.classList.remove("show"); daily("voice:start"); };
 el.toki.addEventListener("mouseenter", () => { hover = true; showBubble(); });
 el.toki.addEventListener("mouseleave", () => { hover = false; if (!info.key) el.bubble.classList.remove("show"); });
-window.addEventListener("contextmenu", (e) => { e.preventDefault(); el.menu.classList.toggle("show"); if (!info.key) el.bubble.classList.remove("show"); });
+window.addEventListener("contextmenu", (e) => { e.preventDefault(); el.menu.classList.toggle("show"); pill.classList.remove("show"); if (!info.key) el.bubble.classList.remove("show"); });
 window.addEventListener("mousedown", (e) => { if (!el.menu.contains(e.target)) el.menu.classList.remove("show"); }, true);
 window.addEventListener("blur", () => el.menu.classList.remove("show"));
 const daily = (kind) => T && T.event.emit("daily-action", kind);
-document.getElementById("m-voice").onclick = () => { el.menu.classList.remove("show"); daily(vm.on ? "voice:stop" : "voice:start:pet"); };
+document.getElementById("m-voice").onclick = () => { el.menu.classList.remove("show"); daily(vm.on ? "voice:stop" : "voice:start"); };
 document.getElementById("m-focus").onclick = () => {
   el.menu.classList.remove("show");
   if (pomoActive()) invoke("pomo_stop"); else invoke("pomo_start", { taskId: null, title: "" });

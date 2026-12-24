@@ -18,6 +18,7 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 
 ### 0.17.0 — 25 Des · Ngobrol dengan Toki
 - **Tombol mikrofon di widget dan Toki sekarang membuka obrolan.** Toki membalas dengan teks, menampilkan usulannya, dan bertanya kalau ada yang kurang jelas (paling banyak dua kali). Jawab dengan tombol, suara, atau ketikan.
+- **Langsung di Tokinya:** arahkan kursor ke Toki, muncul tombol ketik dan mikrofon. Balasannya jadi balon di atas Toki, tanpa pindah ke widget. Esc untuk menutup.
 - **Ralat sambil ngobrol:** "yang pertama malam jam 8 aja". Tidak ada yang tersimpan sebelum **Simpan**, dan satu Urungkan membatalkan semuanya.
 - **Bisa membuat yang belum ada:** Loop dan Project (dengan milestone) diusulkan bersama task-nya.
 - **Bisa ditanya soal jadwal:** "besok ngapain?"
