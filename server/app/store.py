@@ -13,14 +13,17 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from . import db
+from . import db, repeat
 
 TABLES = {
     "projects": ["id", "name", "color", "position", "archived"],  # di layar: Loop
     "plans": ["id", "loop_id", "name", "target", "position", "paused_until", "done_at"],  # di layar: Project
     "milestones": ["id", "plan_id", "title", "target", "estimate_min", "position", "done_at"],
+    "repeats": ["id", "title", "notes", "project_id", "plan_id", "priority", "complexity", "kind", "estimate_min", "freq", "every", "days",
+                "month_day", "time", "ring", "ring_lead_min", "start_date", "until", "paused", "skips"],
     "tasks": ["id", "project_id", "title", "notes", "status", "due", "estimate_min", "priority", "complexity", "kind", "position",
-              "done_at", "plan_id", "milestone_id", "waiting_for", "waiting_what", "waiting_since", "chase", "chase_count"],
+              "done_at", "plan_id", "milestone_id", "waiting_for", "waiting_what", "waiting_since", "chase", "chase_count",
+              "repeat_id", "repeat_date", "repeat_own", "missed"],
     "notes": ["id", "plan_id", "body", "kind", "reason", "url", "superseded_by"],
     "subtasks": ["id", "task_id", "title", "done", "position"],
     "blocks": ["id", "task_id", "title", "start", "end", "start_ts", "end_ts", "ring", "ring_lead_min"],
@@ -30,13 +33,14 @@ TABLES = {
     "sleep": ["id", "sleep_ts", "wake_ts", "actual_sleep_ts", "actual_wake_ts", "source"],
     "prefs": ["id", "value"],
 }
-BOOL_COLS = {"archived", "ring", "deleted", "done"}
-LABEL = {"projects": "Loop", "plans": "Project", "milestones": "milestone", "tasks": "task", "notes": "catatan",
+BOOL_COLS = {"archived", "ring", "deleted", "done", "paused", "repeat_own", "missed"}
+LABEL = {"projects": "Loop", "plans": "Project", "milestones": "milestone", "repeats": "pengulangan", "tasks": "task", "notes": "catatan",
          "subtasks": "subtask", "blocks": "sesi", "focus": "catatan fokus", "hydration": "catatan", "sleep": "sesi tidur"}
 # Induk wajib: tanpa ini barisnya tidak berarti. Tautan lain boleh putus (jadi null).
 PARENT = {"milestones": ("plan_id", "plans"), "notes": ("plan_id", "plans"), "subtasks": ("task_id", "tasks"),
           "blocks": ("task_id", "tasks"), "focus": ("task_id", "tasks")}
-LINKS = [("plans", "loop_id", "projects"), ("tasks", "project_id", "projects"), ("tasks", "plan_id", "plans"),
+LINKS = [("plans", "loop_id", "projects"), ("repeats", "project_id", "projects"), ("repeats", "plan_id", "plans"),
+         ("tasks", "project_id", "projects"), ("tasks", "plan_id", "plans"),
          ("tasks", "milestone_id", "milestones"), ("notes", "superseded_by", "notes")]  # urutan pemulihan
 WAITING = ("waiting_for", "waiting_what", "waiting_since", "chase")
 KEEP_MS = 30 * 86400 * 1000
@@ -106,14 +110,7 @@ def _task_rules(con, v: dict, cur: dict | None) -> None:
         v["plan_id"] = ref(con, "milestones", v["milestone_id"])["plan_id"]
     elif "plan_id" in v and v["plan_id"] != cur.get("plan_id"):
         v["milestone_id"] = None
-    if v.get("plan_id"):
-        v["project_id"] = ref(con, "plans", v["plan_id"])["loop_id"]
-    elif cur.get("plan_id") and "plan_id" not in v and "project_id" in v \
-            and v["project_id"] != get(con, "plans", cur["plan_id"])["loop_id"]:
-        v["plan_id"] = v["milestone_id"] = None  # dipindah ke Loop lain (mis. dari aplikasi lama): lepas dari project-nya
-    if v.get("project_id") and v["project_id"] != cur.get("project_id"):
-        ref(con, "projects", v["project_id"])
-
+    _home_rules(con, v, cur)
     if "status" in v and v["status"] != cur.get("status", "todo"):
         v["done_at"] = db.now_ms() if v["status"] == "done" else None
     if v.get("status", cur.get("status")) == "done":
@@ -123,6 +120,19 @@ def _task_rules(con, v: dict, cur: dict | None) -> None:
         for k in WAITING:
             v.setdefault(k, None)
         v.setdefault("chase_count", 0)
+
+
+def _home_rules(con, v: dict, cur: dict) -> None:
+    """Task dan aturan berulang: Loop selalu mengikuti Project-nya."""
+    if v.get("plan_id"):
+        v["project_id"] = ref(con, "plans", v["plan_id"])["loop_id"]
+    elif cur.get("plan_id") and "plan_id" not in v and "project_id" in v \
+            and v["project_id"] != get(con, "plans", cur["plan_id"])["loop_id"]:
+        v["plan_id"] = None  # dipindah ke Loop lain (mis. dari aplikasi lama): lepas dari project-nya
+        if "milestone_id" in cur:
+            v["milestone_id"] = None
+    if v.get("project_id") and v["project_id"] != cur.get("project_id"):
+        ref(con, "projects", v["project_id"])
 
 
 def _block_rules(con, v: dict, cur: dict | None) -> None:
@@ -153,14 +163,17 @@ def _rules(con, table: str, v: dict, cur: dict | None) -> None:
         _task_rules(con, v, cur)
     elif table == "blocks":
         _block_rules(con, v, cur)
+    elif table == "repeats":
+        _home_rules(con, v, cur or {})
+        repeat.check(con, v, cur)
     elif table == "plans" and v.get("loop_id"):
         ref(con, "projects", v["loop_id"])
     elif table == "notes":
         _note_rules(con, v, cur)
     elif table == "subtasks" and cur is None:
         ref(con, "tasks", v["task_id"])
-    elif table == "focus":
-        ref(con, "tasks", v.get("task_id"))
+    elif table == "focus" and v.get("task_id") and not repeat._hidden(repeat.recover(con, v["task_id"])):
+        ref(con, "tasks", v["task_id"])  # fokus di pengulangan yang keburu terlewat tetap tercatat
     if cur is None and table in ("milestones", "notes"):
         ref(con, "plans", v["plan_id"])
     if cur is None and table == "milestones" and v.get("position") is None:
@@ -194,6 +207,8 @@ def insert_blocks(con, items: list[dict]) -> tuple[list[dict], bool]:
 
 
 def update(con, table: str, id_: str, changes: dict, who: Who | None = None) -> dict:
+    if table == "tasks" and changes.get("status") == "done":
+        repeat.revive(con, id_)
     cur = get(con, table, id_)
     required = {r[1] for r in con.execute(f"PRAGMA table_info({table})") if r[3]}
     v = {k: x for k, x in changes.items() if k in TABLES[table] and k != "id" and not (x is None and k in required)}
@@ -205,6 +220,8 @@ def update(con, table: str, id_: str, changes: dict, who: Who | None = None) -> 
     if who:
         _track(con, table, cur, sent, rev, who)
     _write(con, table, id_, v, rev)
+    if table in ("tasks", "blocks"):
+        repeat.own(con, table, cur, sent, rev)
     # Durasi task dan panjang blok terhubung dua arah:
     # - estimate_min diubah  -> semua blok task itu yang belum selesai ikut panjang/pendek
     # - blok di-resize/dibuat -> estimate_min task ikut jadi durasi blok itu
@@ -218,6 +235,8 @@ def update(con, table: str, id_: str, changes: dict, who: Who | None = None) -> 
         _estimate_from_blocks(con, [new])
     if table == "plans" and new["loop_id"] != cur["loop_id"]:
         _align_loops(con, rev)
+    if table == "repeats":
+        repeat.apply(con, cur, new, lambda: rev)
     return new
 
 
@@ -233,10 +252,11 @@ def _estimate_from_blocks(con, blocks: list[dict]) -> None:
 
 
 def _align_loops(con, rev: int) -> None:
-    """Task milik project selalu berada di Loop project itu (yang terhapus juga, supaya benar saat dipulihkan)."""
-    con.execute("UPDATE tasks SET project_id = (SELECT loop_id FROM plans p WHERE p.id = tasks.plan_id), rev = ?, "
-                "updated_at = CASE WHEN deleted = 0 THEN ? ELSE updated_at END WHERE plan_id IN (SELECT id FROM plans) "
-                "AND project_id IS NOT (SELECT loop_id FROM plans p WHERE p.id = tasks.plan_id)", (rev, db.now_ms()))
+    """Task dan aturan berulang milik project selalu berada di Loop project itu (yang terhapus juga, supaya benar saat dipulihkan)."""
+    for t in ("tasks", "repeats"):
+        con.execute(f"UPDATE {t} SET project_id = (SELECT loop_id FROM plans p WHERE p.id = {t}.plan_id), rev = ?, "
+                    "updated_at = CASE WHEN deleted = 0 THEN ? ELSE updated_at END WHERE plan_id IN (SELECT id FROM plans) "
+                    f"AND project_id IS NOT (SELECT loop_id FROM plans p WHERE p.id = {t}.plan_id)", (rev, db.now_ms()))
 
 
 # ------------------------------------------------------------------ dua perangkat mengubah hal yang sama
@@ -257,6 +277,8 @@ def _track(con, table: str, cur: dict, sent: dict, rev: int, who: Who) -> None:
                 lost[k], device = cur[k], c["device"]
                 if table == "blocks" and k in ("start", "end"):  # jam dipulihkan sepasang supaya tidak terbalik
                     lost.update(start=cur["start"], end=cur["end"])
+                if table == "repeats" and k in repeat.GROUP:
+                    lost.update({g: cur[g] for g in repeat.GROUP})
     if lost:
         con.execute("INSERT INTO conflicts (id, tbl, row_id, title, device, fields, created_at) VALUES (?,?,?,?,?,?,?)",
                     (db.new_id(), table, cur["id"], _title(con, table, cur)[:300], device, json.dumps(lost), db.now_ms()))
@@ -309,8 +331,16 @@ def delete(con, table: str, id_: str, batch: str | None = None, tasks: str = "ke
             mark(child, "task_id", tid)
         mark("tasks", "id", tid)
 
+    def drop_repeat(rid: str) -> None:
+        """Aturan + pengulangan yang masih terbuka; yang selesai tetap jadi riwayat."""
+        for x in con.execute("SELECT id FROM tasks WHERE repeat_id = ? AND deleted = 0 AND status != 'done'", (rid,)).fetchall():
+            drop_task(x["id"])
+        mark("repeats", "id", rid)
+
     def drop_plan(pid: str) -> None:
         if tasks == "delete":
+            for rid in ids("repeats", "plan_id", pid):
+                drop_repeat(rid)
             for tid in ids("tasks", "plan_id", pid):
                 drop_task(tid)
         for mid in ids("milestones", "plan_id", pid):
@@ -324,14 +354,22 @@ def delete(con, table: str, id_: str, batch: str | None = None, tasks: str = "ke
         drop_task(id_)
     elif table == "plans":
         drop_plan(id_)
+    elif table == "repeats":
+        drop_repeat(id_)
     else:
         if table == "projects" and tasks == "delete":
             for pid in ids("plans", "loop_id", id_):
                 drop_plan(pid)
+            for rid in ids("repeats", "project_id", id_):
+                drop_repeat(rid)
             for tid in ids("tasks", "project_id", id_):
                 drop_task(tid)
         mark(table, "id", id_)
         _unlink(con, table, id_, batch, rev)
+    # satu pengulangan dihapus sedangkan aturannya masih jalan: tanggal itu dilewati
+    for t in con.execute("SELECT repeat_id, repeat_date FROM tasks WHERE del_batch = ? AND rev = ? AND repeat_id IN (SELECT id FROM repeats "
+                         "WHERE deleted = 0)", (batch, rev)).fetchall():
+        repeat.skip(con, t["repeat_id"], t["repeat_date"], True, rev)
 
 
 def _unlink(con, target_table: str, target: str, batch: str, rev: int) -> None:
@@ -361,6 +399,8 @@ def _alive(con, table: str, id_: str) -> bool:
 
 def restore(con, batch: str) -> int:
     """Kembalikan tepat baris yang dihapus di batch ini. Yang sudah dihapus lebih dulu (batch lain) tetap terhapus."""
+    if batch.startswith(repeat.SYS):  # disembunyikan server, bukan dihapus pengguna
+        return 0
     rows = [(t, row(r)) for t in db.SYNC_TABLES  # induk selalu sebelum anak
             for r in con.execute(f"SELECT * FROM {t} WHERE del_batch = ? AND deleted = 1", (batch,)).fetchall()]
     links = con.execute("SELECT * FROM trash_links WHERE batch = ?", (batch,)).fetchall()
@@ -378,6 +418,8 @@ def restore(con, batch: str) -> int:
             continue
         con.execute(f"UPDATE {t} SET deleted = 0, del_batch = NULL, updated_at = ?, rev = ? WHERE id = ?", (db.now_ms(), rev, r["id"]))
         done.append((t, r["id"]))
+        if t == "tasks" and r["repeat_id"]:
+            repeat.skip(con, r["repeat_id"], r["repeat_date"], False, rev)
     if blocked and not done:
         raise HTTPException(409, blocked)
 
@@ -400,11 +442,15 @@ def restore(con, batch: str) -> int:
                 target = find(con, to, cur[col])
                 _cut(con, t, id_, col, cur[col], (target or {}).get("del_batch"), rev)
     _align_loops(con, rev)
+    for t, id_ in done:
+        if t == "repeats":  # mungkin baru dipulihkan berhari-hari kemudian
+            rep = find(con, t, id_)
+            repeat.apply(con, rep, rep, lambda: rev)
     return len(done)
 
 
-_KINDS = ("projects", "plans", "milestones", "tasks", "notes", "blocks", "subtasks")  # urutan = apa yang jadi judul
-_COUNT = {"plans": "project", "milestones": "milestone", "tasks": "task", "notes": "catatan", "blocks": "sesi", "subtasks": "subtask"}
+_KINDS = ("projects", "plans", "milestones", "repeats", "tasks", "notes", "blocks", "subtasks")  # urutan = apa yang jadi judul
+_COUNT = {"plans": "project", "milestones": "milestone", "repeats": "pengulangan", "tasks": "task", "notes": "catatan", "blocks": "sesi", "subtasks": "subtask"}
 _DAY = ("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
 _MONTH = ("Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des")
 
@@ -424,7 +470,8 @@ def _home(con, table: str, r: dict) -> str:
 def trash(con) -> list[dict]:
     cutoff, batches = db.now_ms() - KEEP_MS, {}
     for t in _KINDS:
-        for r in con.execute(f"SELECT * FROM {t} WHERE deleted = 1 AND del_batch IS NOT NULL AND updated_at >= ?", (cutoff,)).fetchall():
+        for r in con.execute(f"SELECT * FROM {t} WHERE deleted = 1 AND del_batch IS NOT NULL AND substr(del_batch, 1, 1) != ? AND updated_at >= ?",
+                             (repeat.SYS, cutoff)).fetchall():
             batches.setdefault(r["del_batch"], {}).setdefault(t, []).append(row(r))
     out = []
     for batch, by in batches.items():
@@ -452,7 +499,7 @@ def trash(con) -> list[dict]:
 
 
 _TEXT = {"projects": {"name": ""}, "plans": {"name": ""}, "milestones": {"title": ""}, "subtasks": {"title": ""}, "blocks": {"title": None},
-         "tasks": {"title": "", "notes": "", "waiting_for": None, "waiting_what": None}, "notes": {"body": "", "reason": "", "url": None}}
+         "repeats": {"title": "", "notes": ""}, "tasks": {"title": "", "notes": "", "waiting_for": None, "waiting_what": None}, "notes": {"body": "", "reason": "", "url": None}}
 
 
 def purge() -> int:
