@@ -109,10 +109,16 @@ const Speech = (() => {
     }
     return { items, note: text(res && res.note, 300) };
   }
+  /** Loop dan Project yang diusulkan Toki, ikut tersimpan bersama usulannya. */
+  function extra(x) {
+    if (!x || typeof x !== "object") return null;
+    const pick = (o, f) => Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).filter(([k, p]) => p && p.id === k && typeof p.name === "string" && f(p)));
+    return { projects: pick(x.projects, (p) => typeof p.color === "string"), plans: pick(x.plans, (p) => Array.isArray(p.ms)) };
+  }
   /** Draf dari disk: bentuknya diperiksa, supaya draf rusak tidak membuat layarnya gagal. */
   function draft(o) {
     const ok = (x) => x && typeof x.k === "string" && typeof x.title === "string" && Array.isArray(x.unsure) && (!x.repeat || x.repeat.freq) && (x.date === null || isDate(x.date));
-    return { text: typeof (o && o.text) === "string" ? o.text : "", sent: text(o && o.sent, 1) ? o.sent : "", note: text(o && o.note, 300), step: o && o.step === "check" ? "check" : "text", items: Array.isArray(o && o.items) ? o.items.filter(ok) : [] };
+    return { text: typeof (o && o.text) === "string" ? o.text : "", sent: text(o && o.sent, 1) ? o.sent : "", note: text(o && o.note, 300), step: o && o.step === "check" ? "check" : "text", items: Array.isArray(o && o.items) ? o.items.filter(ok) : [], extra: extra(o && o.extra) };
   }
 
   /** Tanda "Cek" yang kolomnya memang ada di kartu itu. */

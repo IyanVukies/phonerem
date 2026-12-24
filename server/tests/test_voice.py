@@ -90,7 +90,7 @@ def test_lengkap_dan_tidak_menyimpan_apa_pun(c, ai):
             {"title": "Kirim laporan", "loop": "l2", "project": None, "due": "2099-01-09", "unsure": ["due", "ngawur", 3]}, text="besok jam 9 pasang rak, terus kirim laporan")
     a, b = r["items"]
     assert a == {"title": "Pasang rak", "notes": "", "project_id": lab, "plan_id": tps, "kind": "work", "priority": 1, "estimate_min": 90, "due": None, "start": "2099-01-06T09:00",
-                 "repeat": None, "waiting": None, "unsure": [], "quote": "besok jam 9 pasang rak"}  # Project menentukan Loop-nya
+                 "repeat": None, "waiting": None, "unsure": [], "quote": "besok jam 9 pasang rak", "auto": False}  # Project menentukan Loop-nya
     assert (b["project_id"], b["plan_id"], b["due"], b["kind"], b["priority"], b["unsure"]) == (ong, None, "2099-01-09", "reminder", 2, ["due"])
     assert c.get("/v1/sync").json()["rev"] == rev
     path, head, body = ai["seen"][-1]

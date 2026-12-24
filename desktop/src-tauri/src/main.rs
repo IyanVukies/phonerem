@@ -101,6 +101,7 @@ impl Default for Settings {
 
 const WIDGET_W: f64 = 300.0;
 const WIDGET_H: f64 = 276.0; // + baris Daily Life (teguk & tidur)
+const WIDGET_TALL: f64 = 470.0; // selama mengobrol dengan Toki
 const PET_W: f64 = 210.0;
 const PET_H: f64 = 200.0;
 
@@ -945,6 +946,30 @@ async fn widget_to_pet(app: AppHandle) {
     switch_pet(&app, true);
 }
 
+/// Widget ditinggikan selama mengobrol dengan Toki. Kalau mentok tepi bawah layar, digeser naik lalu dikembalikan.
+#[tauri::command]
+async fn widget_tall(app: AppHandle, on: bool) {
+    static MOVED: Mutex<Option<(i32, i32)>> = Mutex::new(None); // (y semula, y sesudah digeser)
+    let Some(w) = app.get_webview_window("widget") else { return };
+    let _ = w.set_size(tauri::LogicalSize::new(WIDGET_W, if on { WIDGET_TALL } else { WIDGET_H }));
+    let (Ok(pos), Ok(Some(m))) = (w.outer_position(), w.current_monitor()) else { return };
+    let mut moved = MOVED.lock().unwrap_or_else(|e| e.into_inner());
+    if on {
+        let area = m.work_area();
+        let bottom = area.position.y + area.size.height as i32;
+        let high = (WIDGET_TALL * m.scale_factor()) as i32;
+        if pos.y + high > bottom {
+            let y = (bottom - high).max(area.position.y);
+            *moved = Some((pos.y, y));
+            let _ = w.set_position(tauri::PhysicalPosition::new(pos.x, y));
+        }
+    } else if let Some((from, to)) = moved.take() {
+        if (pos.y - to).abs() <= 2 {
+            let _ = w.set_position(tauri::PhysicalPosition::new(pos.x, from)); // tidak dipindah pengguna selama itu
+        }
+    }
+}
+
 #[tauri::command]
 async fn pet_to_widget(app: AppHandle) {
     switch_pet(&app, false);
@@ -1165,7 +1190,7 @@ fn main() {
                 .build(),
         )
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![set_alarms, ring_info, ring_action, open_main, hide_widget, widget_to_pet, pet_to_widget,
+        .invoke_handler(tauri::generate_handler![set_alarms, ring_info, ring_action, open_main, hide_widget, widget_to_pet, pet_to_widget, widget_tall,
             pomo_state, pomo_start, pomo_stop, pomo_skip, pomo_pause, pomo_resume, pomo_config, pomo_take_logs, app_settings, set_setting, toki_size, surface_alive, pomo_alert_info, pomo_alert_close, open_link, save_export,
             voice_status, voice_download, voice_download_cancel, voice_remove, voice_transcribe, voice_cancel])
         .on_window_event(|w, ev| {

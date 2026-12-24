@@ -55,7 +55,7 @@ function compute() {
   if (!S.token) return ["tidur", { title: "Belum masuk", text: "Buka Timeloo lalu masuk dulu." }];
   if (ringing) return ["berdering", { title: short(ringing.title), text: "Waktunya! Cek jendela dering." }];
   if (vm.on) {
-    const s = Math.max(0, Math.floor((nowMs - vm.t0) / 1000)), title = { start: "Menyalakan mikrofon", rec: vm.quiet ? "Belum terdengar" : `Merekam ${Math.floor(s / 60)}.${pad(s % 60)}`, text: "Jadi teks…", ask: "Menyusun task…" }[vm.step];
+    const s = Math.max(0, Math.floor((nowMs - vm.t0) / 1000)), title = { start: "Menyalakan mikrofon", rec: vm.quiet ? "Belum terdengar" : `Merekam ${Math.floor(s / 60)}.${pad(s % 60)}`, text: "Jadi teks…", ask: "Toki mikir…", chat: "Ada balasan" }[vm.step];
     return ["mencatat", { title, text: "", voice: vm.step, key: "v" + vm.step }];
   }
   const asleep = Object.values(S.sleep || {}).find((r) => r.wake_ts == null);
@@ -179,7 +179,7 @@ window.addEventListener("contextmenu", (e) => { e.preventDefault(); el.menu.clas
 window.addEventListener("mousedown", (e) => { if (!el.menu.contains(e.target)) el.menu.classList.remove("show"); }, true);
 window.addEventListener("blur", () => el.menu.classList.remove("show"));
 const daily = (kind) => T && T.event.emit("daily-action", kind);
-document.getElementById("m-voice").onclick = () => { el.menu.classList.remove("show"); daily(vm.on ? "voice:stop" : "voice:start"); };
+document.getElementById("m-voice").onclick = () => { el.menu.classList.remove("show"); daily(vm.on ? "voice:stop" : "voice:start:pet"); };
 document.getElementById("m-focus").onclick = () => {
   el.menu.classList.remove("show");
   if (pomoActive()) invoke("pomo_stop"); else invoke("pomo_start", { taskId: null, title: "" });

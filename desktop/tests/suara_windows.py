@@ -57,6 +57,9 @@ with sync_playwright() as pw:
     u.ShowWindow(u.FindWindowW(None, "Timeloo"), 0); hid = lambda: not u.IsWindowVisible(u.FindWindowW(None, "Timeloo")); wait(hid, 5, "jendela utama tidak tersembunyi"); n0 = p.evaluate("V.rec.cut.level"); a0 = p.evaluate("V.rec.last"); time.sleep(12)
     print("tersembunyi 12 dtk:", p.evaluate("[!!V.rec, V.mini, (Date.now()-V.rec.last), V.rec.last]"), "widget:", wv.inner_text("#w-time")); assert p.evaluate("!!V.rec&&Date.now()-V.rec.last<3000&&V.rec.last>" + str(a0 + 8000)), "mikrofon berhenti saat jendela tersembunyi"
     wv.evaluate("daily('voice:cancel')"); wait(lambda: p.evaluate("!V.rec&&!V.mini&&!V.d.text"), 10, "Batal dari widget"); print("widget OK")
+    # obrolan: widget benar-benar ditinggikan, tetap di dalam layar, lalu kembali
+    h0 = wv.evaluate("innerHeight"); wv.evaluate("daily('voice:type')"); wait(lambda: wv.evaluate("innerHeight") > h0 + 150 and wv.locator("#w-in").count(), 10, "widget tidak meninggi: " + wv.inner_text("body")); print("tinggi:", h0, wv.evaluate("innerHeight"), wv.evaluate("[screenY,screen.availHeight]"))
+    wv.evaluate("daily('voice:close')"); wait(lambda: abs(wv.evaluate("innerHeight") - h0) < 3, 10, "widget tidak kembali ke ukuran semula"); print("obrolan OK")
     # keluar saat pengenal sedang jalan: proses anaknya ikut mati
     p.evaluate("()=>{window.__TAURI__.core.invoke('voice_transcribe',new Uint8Array(32000*20).map((_,i)=>i%7)).catch(()=>{})}"); wait(kids, 10, "pengenal kedua"); app.kill(); wait(lambda: not kids(), 5, "whisper-cli tertinggal setelah aplikasi mati"); print("whisper-cli ikut berhenti")
 print("SUARA OK")

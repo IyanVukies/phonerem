@@ -16,7 +16,13 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 
 ## 🖥️ PC (Windows)
 
-### 0.17.0 — 25 Des · Jam dipilihkan
+### 0.17.0 — 25 Des · Ngobrol dengan Toki
+- **Tombol mikrofon di widget dan Toki sekarang membuka obrolan.** Toki membalas dengan teks, menampilkan usulannya, dan bertanya kalau ada yang kurang jelas (paling banyak dua kali). Jawab dengan tombol, suara, atau ketikan.
+- **Ralat sambil ngobrol:** "yang pertama malam jam 8 aja". Tidak ada yang tersimpan sebelum **Simpan**, dan satu Urungkan membatalkan semuanya.
+- **Bisa membuat yang belum ada:** Loop dan Project (dengan milestone) diusulkan bersama task-nya.
+- **Bisa ditanya soal jadwal:** "besok ngapain?"
+- **Settings › Toki:** aturan buat AI dengan bahasa bebas, keterangan tiap Loop, dan saklar boleh dibaca AI atau tidak. Loop pekerjaan migas tertutup sampai dinyalakan.
+- Widget meninggi selama mengobrol. Obrolan yang ditutup tanpa disimpan masih ada saat dibuka lagi.
 - **Usulan sudah ada jamnya.** Kalau jamnya tidak disebut, Timeloo memilihkan dari waktu kosong. Di kartunya tertulis "Jamnya dipilihkan dari waktu kosongmu".
 - **Memilih tanggal saja cukup:** jamnya terisi sendiri dan tetap bisa diganti.
 - Layar Catat suara memberi tahu kalau suara masih diproses di PC karena Groq belum dipasang.
@@ -58,6 +64,8 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 
 ### 0.12.0 — 25 Des · Pengenal suara Groq
 - `POST /v1/voice/hear`: satu potongan suara jadi teks, lewat Groq atau API lain dengan format OpenAI. Suara tidak disimpan di server. Paling banyak 4 jam per hari.
+- `POST /v1/voice/chat`: satu giliran ngobrol dengan Toki. Tidak menyimpan apa pun, percakapannya dipegang aplikasi.
+- Aturan pribadi dan keterangan Loop juga dipakai saat Susun task di HP. Batas AI jadi 300 kali per hari.
 - Usulan tanpa jam dipilihkan jamnya: tidak bentrok, dalam kapasitas harian, sebelum deadline. Berlaku juga untuk HP tanpa pembaruan aplikasi, di sana ditandai "Cek: waktu".
 - `pasang-suara.sh`: memasang kuncinya, terpisah dari kunci penyusun task.
 - Penyusun task membetulkan salah dengar yang jelas ("hari keinggu" jadi hari Minggu) dan menandainya untuk dicek.

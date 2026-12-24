@@ -15,6 +15,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from urllib.parse import urlparse
 
@@ -27,7 +28,7 @@ URL, MODEL = "https://api.deepseek.com", "deepseek-flash"
 EAR_URL, EAR_MODEL = "https://api.groq.com/openai/v1", "whisper-large-v3"
 RATE, MAX_SECONDS, EAR_TIMEOUT, EAR_PER_DAY = 16_000, 30, 25, 4 * 3600  # detik suara per hari, supaya klien yang rusak tidak menghabiskan jatah
 TERMS = "FT Bangka, FT Banggai, FT Kalbar, kertas kerja"  # sampai diubah di Settings PC
-MAX_TEXT, MAX_ITEMS, PER_DAY, TIMEOUT = 12_000, 30, 100, 55
+MAX_TEXT, MAX_ITEMS, PER_DAY, TIMEOUT = 12_000, 30, 300, 55
 UNSURE = ("title", "loop", "kind", "priority", "estimate", "due", "start", "repeat", "waiting")
 HARI = ("Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu")
 CLOCK = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
@@ -96,12 +97,12 @@ def _fail(code: int) -> str:
             429: "AI sedang penuh. Coba lagi sebentar."}.get(code, f"AI menolak permintaan (kode {code}). Coba lagi.")
 
 
-def ask(c: dict, system: str, text: str) -> dict:
+def ask(c: dict, system: str, text: str | list[dict]) -> dict:
     """Satu percakapan pendek, jawabannya objek JSON. HTTPException dengan pesan siap tampil kalau gagal."""
     end, extra = time.monotonic() + TIMEOUT, {"response_format": {"type": "json_object"}}
     if (urlparse(c["url"]).hostname or "").endswith("deepseek.com"):
         extra["thinking"] = {"type": "disabled"}  # cukup menyusun, tidak perlu lama
-    msgs = [{"role": "system", "content": system}, {"role": "user", "content": text}]
+    msgs = [{"role": "system", "content": system}, *(text if isinstance(text, list) else [{"role": "user", "content": text}])]
     for _ in range(3):
         try:
             r = _post(c, {"model": c["model"], "messages": msgs, "stream": False, **extra}, end - time.monotonic())
@@ -214,7 +215,7 @@ def hear(audio: str, before: str) -> str:
 
 
 # ------------------------------------------------------------------ perintah untuk AI
-def prompt(now: datetime, loops: list[dict], plans: list[dict], terms: str = "") -> str:
+def prompt(now: datetime, loops: list[dict], plans: list[dict], terms: str = "", rules: str = "") -> str:
     code = {p["id"]: f"L{i}" for i, p in enumerate(loops, 1)}
     clean_name = lambda s: " ".join(s.split())[:120]
     days = "\n".join(f"{(now + timedelta(n)).date()} {HARI[(now + timedelta(n)).weekday()]}{' (hari ini)' if n == 0 else ' (besok)' if n == 1 else ''}" for n in range(15))
@@ -228,7 +229,7 @@ Loop (kelompok):
 {chr(10).join(f'{code[p["id"]]} = {clean_name(p["name"])}' for p in loops) or '(tidak ada)'}
 Project (di dalam Loop):
 {chr(10).join(f'P{i} = {clean_name(p["name"])}' + (f' (di {code[p["loop_id"]]})' if p["loop_id"] in code else '') for i, p in enumerate(plans, 1)) or '(tidak ada)'}
-Istilah yang sering dia sebut: {terms or '(tidak ada)'}
+Istilah yang sering dia sebut: {terms or '(tidak ada)'}{chr(10) * 2 + rules if rules else ''}
 
 Salah dengar: pengenal suara sering menulis kata yang bunyinya mirip. Kalau sebuah kata tidak masuk akal di kalimatnya tapi bunyinya mirip nama, istilah, hari, atau kata lain yang pas, pakai yang benar di kolom-kolom itu, misalnya "hari keinggu" = hari Minggu, "kekas kerja" = kertas kerja. Kolom yang isinya hasil tebakan seperti ini ditandai di unsure. Kalau tidak yakin artinya, biarkan kata aslinya dan tandai. quote tetap seperti teks aslinya.
 
@@ -275,11 +276,13 @@ def _int(v, lo: int, hi: int) -> int | None:
     return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi else None
 
 
-def clean(out: dict, now: datetime, loops: list[dict], plans: list[dict]) -> dict:
+def clean(out: dict, now: datetime, loops: list[dict], plans: list[dict], new_loops=(), new_plans=()) -> dict:
     today, items = now.date(), []
     lo, hi = today - timedelta(60), today + timedelta(1100)
     by_l, by_p = {f"L{i}": p for i, p in enumerate(loops, 1)}, {f"P{i}": p for i, p in enumerate(plans, 1)}
-    alive = {p["id"] for p in loops}
+    by_l |= {p["code"]: p for p in new_loops}
+    by_p |= {p["code"]: p for p in new_plans}
+    alive = {p["id"] for p in [*loops, *new_loops]}
     for x in out["items"]:
         if not isinstance(x, dict) or not _text(x.get("title"), 300):
             continue
@@ -331,7 +334,8 @@ def clean(out: dict, now: datetime, loops: list[dict], plans: list[dict]) -> dic
                 un.discard(k)  # tidak ada isinya, tidak ada yang perlu dicek
         items.append({"title": _text(x["title"], 300), "notes": notes,
                       "project_id": loop_id, "plan_id": pl and pl["id"], "kind": kind, "priority": prio or 2, "estimate_min": est or 60,
-                      "due": due and due.isoformat(), "start": start, "repeat": rep, "waiting": w, "unsure": [u for u in UNSURE if u in un], "quote": _text(x.get("quote"), 200), "day": None if start or not on else on.isoformat()})
+                      "due": due and due.isoformat(), "start": start, "repeat": rep, "waiting": w, "unsure": [u for u in UNSURE if u in un], "quote": _text(x.get("quote"), 200), "day": None if start or not on else on.isoformat(),
+                      "auto": bool(start) and x.get("auto") is True})
     note = _text(out.get("note"), 300)
     if len(items) > MAX_ITEMS:
         items, note = items[:MAX_ITEMS], f"Hanya {MAX_ITEMS} usulan pertama yang tampil. Sisanya susun terpisah. {note}".strip()
@@ -403,7 +407,8 @@ def arrange(items: list[dict], now: datetime) -> list[dict]:
                     take(i, d, s)
                     break
     for i in items:
-        i.setdefault("auto", False)
+        if i["auto"] and "start" not in i["unsure"]:
+            i["unsure"] = [u for u in UNSURE if u in i["unsure"] or u == "start"]
         if (d := i.pop("day")) and not i["start"] and not i["due"]:
             i["due"] = d  # harinya jangan sampai hilang
             i["unsure"] = [u for u in UNSURE if u in i["unsure"] or u == "due"]
@@ -411,7 +416,24 @@ def arrange(items: list[dict], now: datetime) -> list[dict]:
 
 
 # ------------------------------------------------------------------ dipakai API
+@contextmanager
+def turn(now: datetime):
+    """Satu permintaan ke AI sekaligus, dan paling banyak PER_DAY sehari."""
+    if not _busy.acquire(blocking=False):
+        raise HTTPException(429, "Masih menyusun yang sebelumnya. Tunggu sebentar.")
+    try:
+        if _used["day"] != str(now.date()):
+            _used.update(day=str(now.date()), n=0)
+        if _used["n"] >= PER_DAY:
+            raise HTTPException(429, f"Sudah {PER_DAY} kali hari ini. Lanjut besok, atau buat task-nya manual.")
+        _used["n"] += 1
+        yield
+    finally:
+        _busy.release()
+
+
 def parse(text: str) -> dict:
+    from . import toki  # toki memakai modul ini
     text = text.replace("\x00", "").strip()
     if not text:
         raise HTTPException(422, "Teksnya masih kosong")
@@ -421,21 +443,12 @@ def parse(text: str) -> dict:
     if not c:
         raise HTTPException(409, "AI belum dipasang di server. Jalankan pasang-ai.sh dulu.")
     now = datetime.now(store.WIB)
-    if not _busy.acquire(blocking=False):
-        raise HTTPException(429, "Masih menyusun yang sebelumnya. Tunggu sebentar.")
-    try:
-        if _used["day"] != str(now.date()):
-            _used.update(day=str(now.date()), n=0)
-        if _used["n"] >= PER_DAY:
-            raise HTTPException(429, "Sudah 100 kali hari ini. Lanjut besok, atau buat task-nya manual.")
-        _used["n"] += 1
+    with turn(now):
         con = db.get_con()
         loops, plans, terms = _names(con)
-        out = clean(ask(c, prompt(now, loops, plans, terms), text), now, loops, plans)
+        out = clean(ask(c, prompt(now, loops, plans, terms, toki.rules_text(loops, toki._prefs(con))), text), now, loops, plans)
         arrange(out["items"], now)
         return out
-    finally:
-        _busy.release()
 
 
 # ------------------------------------------------------------------ pemasangan (deploy/pasang-ai.sh)

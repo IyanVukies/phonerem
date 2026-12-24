@@ -223,10 +223,10 @@ function pushAlarms() {
   TAURI.invoke("set_alarms", { alarms }).catch(() => {});
 }
 /** Token habis: data dan antrean tetap disimpan, alarm tetap berbunyi, tinggal masuk lagi. */
-function expire() { recStop(); V.mini = false; miniTell(); S.token = ""; S.expired = true; save(); pushAlarms(); UI.open = null; render(true); }
+function expire() { recStop(); if (V.mini) tokiStop(); K.on = false; miniTell(); S.token = ""; S.expired = true; save(); pushAlarms(); UI.open = null; render(true); }
 /** Keluar sendiri: data lokal dibersihkan, yang belum terkirim tetap menunggu akun ini masuk lagi. */
 async function logout() {
-  miniCancel(); recStop(); if (V.queue.length) voiceDrop();
+  if (V.mini) tokiStop(); tokiReset(); K.on = false; miniTell(); recStop(); if (V.queue.length) voiceDrop();
   await api("POST", "/v1/auth/logout").catch(() => {});
   const q = Store.unsent(S); S = blank({ server: S.server, user: S.user, v9: S.v9, rep: S.rep, q });
   save(); pushAlarms(); UI.open = null; UI.modalEl = null; hideUndo(); render(true);
@@ -1373,7 +1373,7 @@ function settingsView() {
       srow("1 teguk ≈", "Estimasi pribadi, bukan ukuran pasti. Catatan lama tidak ikut berubah.", prefNum("hydration.ml_per_sip", mlPerSip(), 1, 500, "ml")),
       srow("Target hidrasi harian", "Preferensi pribadi, bukan rekomendasi medis.", prefNum("hydration.target_ml", targetMl(), 100, 10000, "ml")),
     ]),
-    capSettings(), cicilSettings(), voiceSettings(), backupGroup(),
+    capSettings(), cicilSettings(), voiceSettings(), tokiSettings(), backupGroup(),
     sgroup("About", [
       srow(`Timeloo untuk Windows${UI.version ? " v" + UI.version : ""}`, `Server ${S.server.replace(/^https?:\/\//, "")} · masuk sebagai ${S.user}`,
         h("button", { class: "btn danger", onclick: () => logout() }, "Keluar")),

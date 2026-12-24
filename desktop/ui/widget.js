@@ -50,17 +50,47 @@ let vm = { on: false };
 const MIC = '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>';
 const recTime = () => { const s = Math.max(0, Math.floor((Date.now() - vm.t0) / 1000)); return `${Math.floor(s / 60)}.${pad(s % 60)}`; };
 /** Dengan tulisan kalau ruangnya ada, selain itu ikon saja. */
-const micBtn = (cls, label) => h("button", { class: cls, title: "Catat suara: ngomong, lalu dicek dulu sebelum disimpan", "aria-label": "Catat suara", onclick: () => daily("voice:start") }, h("span", { class: "w-mic", svg: SV(MIC) }), label || null);
+const micBtn = (cls, label) => h("button", { class: cls, title: "Ngobrol dengan Toki: ngomong, lalu cek usulannya sebelum disimpan", "aria-label": "Catat suara", onclick: () => daily(vm.kept ? "voice:type" : "voice:start") }, h("span", { class: "w-mic", svg: SV(MIC) }), label || null); // obrolan yang ditutup tanpa disimpan: buka lagi
 const winBtns = () => [h("button", { class: "w-x", title: "Kecilkan jadi Toki", "aria-label": "Kecilkan jadi Toki", onclick: () => T && T.invoke("widget_to_pet") }, "▾"),
   h("button", { class: "w-x", title: "Sembunyikan widget (bisa dimunculkan lagi dari ikon tray)", "aria-label": "Sembunyikan widget", onclick: () => T && T.invoke("hide_widget") }, "✕")];
+/** Jendela ditinggikan selama mengobrol, lalu kembali (main.rs menjaga supaya tidak keluar layar). */
+let tall = false;
+function setTall(on) { if (on !== tall) { tall = on; if (T) T.invoke("widget_tall", { on }).catch(() => {}); } }
 function renderVoice(S) {
-  const rec = vm.step === "rec", old = document.getElementById("w-rec"), title = { start: "MENYALAKAN MIKROFON", rec: "MEREKAM ", text: "JADI TEKS", ask: "MENYUSUN TASK" }[vm.step];
-  const say = vm.text ? (vm.text.length >= 200 ? "…" : "") + vm.text : vm.quiet ? "Belum ada suara yang terdengar. Cek mikrofonnya." : rec ? "Ceritakan apa saja yang harus dikerjakan. Teksnya menyusul sedikit." : "Sebentar…";
+  const rec = vm.step === "rec", old = document.getElementById("w-rec"), title = { start: "MENYALAKAN MIKROFON", rec: "MEREKAM ", text: "JADI TEKS" }[vm.step];
+  const say = vm.text ? (vm.text.length >= 200 ? "…" : "") + vm.text : vm.quiet ? "Belum ada suara yang terdengar. Cek mikrofonnya." : rec ? (vm.more ? "Jawab atau ralat, bebas." : "Ceritakan apa saja yang harus dikerjakan, atau tanya jadwalmu.") : "Sebentar…";
   if (old && old.dataset.k === vm.step + say) { const t = document.getElementById("w-time"); if (t) t.textContent = recTime(); return; } // tombolnya jangan diganti saat ditekan
   document.getElementById("w").replaceChildren(h("div", { class: "w-h", id: "w-rec", "data-k": vm.step + say }, h("i", { class: "w-dot" + (rec ? " on" : "") }), h("span", { "data-tauri-drag-region": "" }, title, rec ? h("b", { id: "w-time" }, recTime()) : null), h("div", { class: "sp", "data-tauri-drag-region": "" }), winBtns()),
     h("div", { class: "w-say" + (vm.text ? "" : " muted"), role: "status" }, h("div", {}, say)),
-    h("div", { class: "w-cr" }, h("span", {}), h("button", { class: "w-btn", onclick: () => daily("voice:cancel") }, "Batal"), rec ? h("button", { class: "w-btn w-go", onclick: () => daily("voice:stop") }, "Selesai") : null),
+    h("div", { class: "w-cr" }, h("span", {}), h("button", { class: "w-btn", onclick: () => daily("voice:cancel") }, "Batal"), rec && !vm.more ? h("button", { class: "w-btn", onclick: () => daily("voice:type") }, "Ketik") : null, rec ? h("button", { class: "w-btn w-go", onclick: () => daily("voice:stop") }, "Selesai") : null),
     dailyBar(S));
+}
+
+/* Obrolan dengan Toki. Kotak ketiknya satu elemen tetap, supaya ketikan dan fokus tidak hilang saat balasan datang. */
+let chatIn = null, chatKey = "";
+function sayIt() { const v = chatIn.value.trim(); if (!v || vm.step === "ask") return; chatIn.value = ""; daily("voice:say:" + v); }
+function renderChat() {
+  chatIn = chatIn || h("input", { class: "w-in", id: "w-in", maxlength: "4000", autocomplete: "off", "aria-label": "Tulis ke Toki", onkeydown: (e) => { if (e.key === "Enter" && !e.isComposing) sayIt(); } });
+  const key = JSON.stringify(vm); if (key === chatKey && document.getElementById("w-chat")) return; chatKey = key;
+  const ask = vm.step === "ask", s = vm.saved, cards = vm.cards || [], news = vm.news || [], n = cards.length, had = document.activeElement === chatIn, e = vm.err, has = !s && (n || news.length);
+  const btn = (label, k, cls) => h("button", { class: "w-btn" + (cls ? " " + cls : ""), onclick: () => daily("voice:" + k) }, label), log = vm.log || [];
+  chatIn.placeholder = s ? "Ada lagi?" : log.length ? "Jawab atau ralat…" : "Mis. besok jam 9 rapat lab";
+  const go = { pump: "Coba lagi", send: "Coba lagi", setup: "Siapkan", reset: "Mulai lagi" };
+  const body = h("div", { class: "w-log", id: "w-log", role: "log", "aria-live": "polite" },
+    log.map((m) => h("div", { class: "w-b " + (m.who === "me" ? "me" : "it") }, m.text)),
+    ask ? h("div", { class: "w-b it wait", "aria-label": "Toki sedang berpikir" }, h("i"), h("i"), h("i")) : null,
+    s ? h("div", { class: "w-b it" }, s.text) : null,
+    !log.length && !s && !e ? h("div", { class: "w-b it" }, "Mau catat apa? Boleh beberapa sekaligus.") : null,
+    has && !ask ? h("div", { class: "w-cards" }, news.map((x) => h("div", { class: "w-new" }, x)), cards.map((c) => h("div", { class: "w-card" }, h("b", {}, c.title), h("span", {}, c.color ? h("i", { class: "dot", style: { background: safeColor(c.color) } }) : null, c.where), h("span", {}, c.when), c.warn ? h("em", {}, c.warn) : null))) : null,
+    e ? h("div", { class: "w-err", role: "alert" }, e.msg) : null);
+  const acts = s ? [btn("Urungkan", "undo"), btn("Tutup", "close", "w-go")] : ask ? [btn("Batal", "cancel")] : e && e.go ? [btn(go[e.go] || "Coba lagi", "go:" + e.go, "w-go")] : has ? [n ? btn("Ubah", "edit") : null, btn(n ? `Simpan ${n} task` : "Simpan", "save", "w-go")] : [];
+  document.getElementById("w").replaceChildren(h("div", { class: "w-h", id: "w-chat" }, h("img", { class: "logo", src: "logo.svg", alt: "" }), h("span", { "data-tauri-drag-region": "" }, "TOKI"), h("div", { class: "sp", "data-tauri-drag-region": "" }),
+      log.length && !s ? h("button", { class: "w-x", title: "Mulai obrolan baru", "aria-label": "Mulai obrolan baru", onclick: () => daily("voice:reset") }, "↺") : null, h("button", { class: "w-x", title: "Tutup obrolan (usulannya masih ada saat dibuka lagi)", "aria-label": "Tutup obrolan", onclick: () => daily("voice:close") }, "✕")),
+    body, ...((vm.opts || []).length ? [h("div", { class: "w-opts" }, vm.opts.map((o) => h("button", { class: "w-btn", onclick: () => daily("voice:say:" + o) }, o)))] : []),
+    ...(acts.filter(Boolean).length ? [h("div", { class: "w-cr" }, h("span", {}), acts)] : []),
+    h("div", { class: "w-inp" }, chatIn, h("button", { class: "w-btn w-ico", title: "Jawab dengan suara", "aria-label": "Jawab dengan suara", disabled: ask || null, onclick: () => daily("voice:start") }, h("span", { class: "w-mic", svg: SV(MIC) }))));
+  body.scrollTop = body.scrollHeight; const c = body.querySelector(".w-cards"); if (c) { const say = c.previousElementSibling; if (say && body.scrollHeight - say.offsetTop + body.offsetTop > body.clientHeight) body.scrollTop = say.offsetTop - body.offsetTop; } // kartu panjang: mulai dari balasannya
+  if (had || (!log.length && vm.step === "chat")) chatIn.focus();
 }
 
 /* Baris Daily Life di bawah widget: +1 teguk, urungkan, Sleep/Wake. Aksinya dijalankan jendela utama
@@ -109,6 +139,8 @@ function renderPomo(S) {
 function render() {
   let S = {};
   try { S = JSON.parse(localStorage.getItem("pengingat")) || {}; } catch { /* kosong */ }
+  const chatting = vm.on && !!S.token && ["chat", "ask"].includes(vm.step); setTall(chatting || (vm.on && !!vm.more)); if (!chatting) chatKey = "";
+  if (chatting) { renderChat(); return; }
   if (vm.on && S.token) { renderVoice(S); return; }
   if (pomo && pomo.active && S.token) { renderPomo(S); return; }
   const now = new Date(), blocks = Object.values(S.blocks || {}).sort((a, b) => a.start_ts - b.start_ts);
@@ -146,7 +178,7 @@ function render() {
         h("button", { class: "w-btn", title: "Tanya lagi 3 jam lagi", onclick: () => { Stale.later("chase:" + chase.id); render(); } }, "Nanti")));
   } else if (!next) {
     kids.push(h("div", { class: "w-t", onclick: openMain }, "Tidak ada jadwal"), h("div", { class: "w-e" }, "Buka Calendar untuk menjadwalkan task."));
-    if (S.token) kids.push(h("div", { class: "w-cr" }, h("span", {}), micBtn("w-btn", "Catat"), focusBtn(null, "")));
+    if (S.token) kids.push(h("div", { class: "w-cr" }, h("span", {}), micBtn("w-btn", vm.kept ? "Lanjut" : "Catat"), focusBtn(null, "")));
   } else {
     const t = (S.tasks || {})[next.task_id], p = t && (S.projects || {})[t.project_id];
     const bs = new Date(next.start_ts * 1000), be = new Date(next.end_ts * 1000), live = bs <= now;
