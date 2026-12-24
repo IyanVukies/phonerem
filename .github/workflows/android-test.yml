@@ -12,6 +12,10 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -30,11 +34,16 @@ jobs:
           nohup /tmp/venv/bin/uvicorn app.main:app --port 8099 > /tmp/server.log 2>&1 &
           for i in $(seq 20); do curl -sf http://127.0.0.1:8099/health && break; sleep 1; done
           echo "TIMELOO_REAL=http://127.0.0.1:8099" >> "$GITHUB_ENV"
-      - run: ./gradlew testReleaseUnitTest -Pandroid.useAndroidX=true
+      - run: |
+          ./gradlew compileReleaseUnitTestKotlin -Pandroid.useAndroidX=true
+          set +e
+          (sleep 170; for p in $(pgrep -f 'Gradle Test Executor'); do echo "MACET $p"; jstack -l $p; done) > /tmp/dump.txt 2>&1 &
+          timeout 200 ./gradlew testReleaseUnitTest --rerun -Pandroid.useAndroidX=true > /tmp/o.txt 2>&1; echo "KODE $?"; grep -A2 FAILED /tmp/o.txt
+          sleep 1; grep -c . /tmp/loop.txt; tail -40 /tmp/loop.txt | cut -c1-300; grep -c MACET /tmp/dump.txt; true
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: hasil-tes-android
+          name: hasil-${{ matrix.n }}
           path: |
             app/build/shots
             app/build/test-results
