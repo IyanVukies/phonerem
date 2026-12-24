@@ -21,7 +21,7 @@ object Repeat {
     )
 
     fun days(v: Any?): Set<Int> = when (v) { is JSONArray -> (0 until v.length()).map { v.getInt(it) }.toSet(); is String -> v.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet(); else -> emptySet() }
-    fun rule(o: JSONObject) = Rule(o.getString("freq"), o.optInt("every", 1).coerceAtLeast(1), days(o.opt("days")), if (o.isNull("month_day")) null else o.getInt("month_day"),
+    fun rule(o: JSONObject) = Rule(o.getString("freq").also { require(it in setOf("day", "week", "month")) { "jenis tidak dikenal" } }, o.optInt("every", 1).coerceAtLeast(1), days(o.opt("days")), if (o.isNull("month_day")) null else o.getInt("month_day"),
         o.s("time")?.ifBlank { null }, o.optString("start_date"), o.s("until")?.ifBlank { null }, o.s("skips").orEmpty().split(",").filter { it.isNotBlank() }.toSet())
 
     /** Pengulangan dihitung di WIB seperti server, di mana pun HP-nya berada. */

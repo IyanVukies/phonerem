@@ -511,7 +511,7 @@ object Cloud {
 
     fun repeats(ctx: Context): List<Rep> = rows(ctx, "repeats").mapNotNull { try {
         Rep(it.getString("id"), it.getString("title"), it.optString("notes"), it.s("project_id"), it.s("plan_id"), it.int("priority") ?: 2, it.int("complexity"), it.optString("kind") == "work",
-            it.int("estimate_min"), Repeat.rule(it), it.optBoolean("paused"), it.optLong("created_at")).also { r -> Repeat.label(r.rule); Repeat.dates(r.rule, day(), day()) }
+            it.int("estimate_min"), Repeat.rule(it), it.optBoolean("paused"), it.optLong("created_at")).also { r -> Repeat.label(r.rule); r.rule.time?.let { x -> Repeat.atMs(day(), x) }; Repeat.dates(r.rule, day(), day()) }
     } catch (_: Exception) { null } }.sortedBy { it.createdAt }
 
     fun subtasks(ctx: Context): List<Subtask> = rows(ctx, "subtasks").map {
