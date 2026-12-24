@@ -133,6 +133,9 @@ class ScreensTest : TestKit() {
     private fun sunday() = Calendar.getInstance().apply { while (get(Calendar.DAY_OF_WEEK) != Calendar.SUNDAY) add(Calendar.DAY_OF_YEAR, -1); set(Calendar.HOUR_OF_DAY, 19) }.timeInMillis
 
     @Test fun lebar411() = tour()
+    @Test @Config(qualifiers = "w360dp-h1100dp-xhdpi") fun perhatian360HurufBesar() { tag = "360x13"; RuntimeEnvironment.setFontScale(1.3f); hariIniPerluPerhatian() }
+    @Test @Config(qualifiers = "w360dp-h1100dp-xhdpi") fun fokus360HurufBesar() { tag = "360x13"; RuntimeEnvironment.setFontScale(1.3f); pilihTaskSaatFokus() }
+    @Test @Config(qualifiers = "w360dp-h1100dp-xhdpi") fun cari360HurufBesar() { tag = "360x13"; RuntimeEnvironment.setFontScale(1.3f); cariTanpaInternet() }
     @Test @Config(qualifiers = "w360dp-h1100dp-xhdpi") fun lebar360() { tag = "360"; tour() }
     @Test @Config(qualifiers = "w360dp-h1100dp-xhdpi") fun lebar360HurufBesar() { tag = "360x13"; RuntimeEnvironment.setFontScale(1.3f); tour() }
 
