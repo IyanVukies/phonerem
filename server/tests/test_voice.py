@@ -1,4 +1,5 @@
 """Catat dengan suara: teks -> usulan. AI-nya ditiru dengan server HTTP kecil."""
+import http.client
 import json
 import os
 import stat
@@ -110,8 +111,8 @@ def test_waktu_yang_aneh_ditandai(c, ai):
 
 
 def test_berulang_dan_menunggu(c, ai):
-    i = one(c, ai, start="2099-01-08T19:00", due="2099-01-08", repeat={"freq": "week", "days": [4, 1, 1, 9, "2", True], "every": 1, "time": "19:00"})
-    assert i["start"] is None and i["due"] is None and i["repeat"] == {"freq": "week", "every": 1, "days": [1, 4], "month_day": None, "time": "19:00", "start_date": "2099-01-08", "until": None} and i["unsure"] == []
+    i = one(c, ai, start="2099-01-08T19:00", due="2099-01-08", repeat={"freq": "week", "days": [4, 1, 1, 9, True], "every": 1, "time": "19:00"})
+    assert i["start"] is None and i["due"] is None and i["repeat"] == {"freq": "week", "every": 1, "days": [1, 4], "month_day": None, "time": "19:00", "start_date": "2099-01-08", "until": None} and i["unsure"] == ["repeat"]  # 9 bukan hari
     i = one(c, ai, repeat={"freq": "week", "days": [], "time": "7 malam"}); assert (i["repeat"]["days"], i["repeat"]["time"], i["unsure"]) == ([1], None, ["repeat"])
     i = one(c, ai, repeat={"freq": "month", "month_day": 31, "until": "2098-01-01", "every": 99}); assert (i["repeat"]["month_day"], i["repeat"]["until"], i["repeat"]["every"], i["unsure"]) == (31, None, 1, ["repeat"])
     i = one(c, ai, repeat={"freq": "year"}, start="2099-01-08T19:00"); assert (i["repeat"], i["start"], i["unsure"]) == (None, "2099-01-08T19:00", ["repeat"])
@@ -127,7 +128,7 @@ def test_jawaban_ngawur_tidak_merusak(c, ai):
     assert len(r["items"]) == 1
     i = r["items"][0]
     assert (i["title"], i["notes"], i["project_id"], i["plan_id"], i["kind"], i["priority"], i["estimate_min"], i["repeat"], i["waiting"], i["quote"]) == ("Aman", "", None, None, "reminder", 2, 60, None, None, "")
-    assert set(i["unsure"]) == {"loop", "repeat"}
+    assert set(i["unsure"]) == {"loop", "repeat", "kind", "priority", "estimate", "waiting"}
     assert len(say(c, ai, *[{"title": f"t{n}"} for n in range(80)])["items"]) == voice.MAX_ITEMS
     assert say(c, ai) == {"items": [], "note": "Tidak ada pekerjaan yang ketemu di teks itu."}
     ai["reply"] = lambda b: (200, 'Ini hasilnya:\n```json\n{"items": [{"title": "Dalam pagar"}]}\n```')
@@ -178,3 +179,60 @@ def test_skrip_pasang(c, ai, tmp_path):
     ai["reply"] = lambda b: (401, "")
     r = run(f"\n\nsalah\n"); assert r.returncode == 1 and "ditolak" in r.stdout and voice.conf()["key"] == KEY
     r = run(f"https://lain.contoh\n\n\n"); assert r.returncode == 1 and "kosong" in r.stdout  # kunci lama tidak dikirim ke penyedia lain
+
+
+# ------------------------------------------------------------------ temuan tinjauan
+def test_jawaban_penyedia_yang_rusak_tidak_jadi_500(c, ai, monkeypatch):
+    def go(raw):
+        ai["reply"] = lambda b: (200, raw if isinstance(raw, bytes) else json.dumps(raw).encode()); r = TestClient(app, raise_server_exceptions=False, headers=c.headers).post("/v1/voice/parse", json={"text": "x"}); return r.status_code
+    for content in (None, [{"type": "text", "text": "{}"}], 5):  # penolakan model, isi berbentuk daftar
+        assert go({"choices": [{"message": {"content": content}}]}) == 502, content
+    assert go(b"[" * 200_000) == 502
+    post = lambda *a: (_ for _ in ()).throw(http.client.IncompleteRead(b"x"))  # sambungan putus di tengah jawaban
+    monkeypatch.setattr(voice, "_post", post); assert go({}) == 502
+
+
+def test_jawaban_terpotong_tidak_diulang(c, ai):
+    ai["reply"] = lambda b: (200, json.dumps({"choices": [{"finish_reason": "length", "message": {"content": '{"items": [{"title": "Se'}}]}).encode())
+    n = len(ai["seen"]); r = c.post("/v1/voice/parse", json={"text": "x"}); assert r.status_code == 502 and "Bagi jadi dua" in r.json()["detail"] and len(ai["seen"]) == n + 1
+
+
+def test_kolom_berisi_objek(c, ai):
+    i = one(c, ai, due={"date": "2099-01-06"}, repeat={"freq": "day", "until": {}, "start_date": {"a": 1}}, waiting=None); assert i["repeat"]["start_date"] == "2099-01-05"
+    assert one(c, ai, due={"date": "2099-01-06"})["unsure"] == ["due"]
+
+
+def test_batas_waktu_total(c, ai, monkeypatch):
+    """Penyedia yang mengirim sebagian lalu diam: tidak boleh memegang giliran sampai dua kali batasnya."""
+    import socket
+    s = socket.create_server(("127.0.0.1", 0)); monkeypatch.setattr(voice, "TIMEOUT", 2)
+    def serve():
+        k, _ = s.accept(); k.recv(65536); k.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 999\r\n\r\n"); time.sleep(1.8); k.sendall(b"\n"); time.sleep(3); k.close()
+    threading.Thread(target=serve, daemon=True).start(); voice.save(f"http://127.0.0.1:{s.getsockname()[1]}", KEY, "uji")
+    t0 = time.time(); assert c.post("/v1/voice/parse", json={"text": "x"}).status_code == 504 and time.time() - t0 < 3; s.close()
+
+
+def test_ulangan_yang_diganti_server_ditandai(c, ai):
+    assert one(c, ai, repeat={"freq": "day", "every": 14})["unsure"] == ["repeat"]  # tiap 14 hari jangan diam-diam jadi tiap hari
+    assert one(c, ai, repeat={"freq": "day", "every": 2})["unsure"] == [] and one(c, ai, repeat={"freq": "day", "every": None})["unsure"] == []
+    assert one(c, ai, repeat={"freq": "week", "days": [1], "start_date": "2099-02-02"})["repeat"]["start_date"] == "2099-02-02"
+    i = one(c, ai, repeat={"freq": "week", "days": [6, 7], "every": "2"}, estimate_min=2400); assert (i["repeat"]["days"], i["repeat"]["every"], i["unsure"]) == ([0, 6], 2, ["estimate"])
+    assert one(c, ai, repeat={"freq": "week", "days": [1], "start_date": "bulan depan"})["unsure"] == ["repeat"]
+
+
+def test_menunggu_pada_yang_berulang_jadi_catatan(c, ai):
+    i = one(c, ai, notes="kirim ke klien", repeat={"freq": "day"}, waiting={"for": "Pak Budi", "what": "data suplai"}); assert i["waiting"] is None and i["notes"] == "kirim ke klien\nMenunggu Pak Budi: data suplai"
+
+
+def test_lebih_dari_30_dikabarkan(c, ai):
+    assert "30" in say(c, ai, *[{"title": f"t{n}"} for n in range(31)])["note"] and say(c, ai, *[{"title": f"t{n}"} for n in range(30)])["note"] == ""
+
+
+def test_perintah_ai_tidak_bertentangan(c, ai):
+    say(c, ai); p = ai["seen"][-1][2]["messages"][0]["content"]
+    for x in ('"start_date"', "31 = akhir bulan", "harinya disebut tanpa jam", "15:00", "jam disebut tanpa hari"): assert x in p, x
+
+
+@pytest.mark.skipif(os.getuid() != 0, reason="butuh root")
+def test_dipasang_sebagai_root_tetap_terbaca_layanan(c, ai, tmp_path):
+    os.chown(tmp_path, 65534, 65534); voice.save(ai["url"], KEY, "uji"); s = os.stat(voice.conf_path()); assert (s.st_uid, s.st_gid, stat.S_IMODE(s.st_mode)) == (65534, 65534, 0o600)
