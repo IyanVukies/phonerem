@@ -366,7 +366,7 @@ object Cloud {
                     pick = x; break
                 }
                 // Tandai dulu sebelum dikirim: kalau balasannya hilang, kita tahu server mungkin sudah menerimanya.
-                pick?.also { if (!it.optBoolean("tried")) { it.put("tried", true); s.saveQueue() } }
+                pick?.also { if (stale(s, it)) s.saveQueue(); if (!it.optBoolean("tried")) { it.put("tried", true); s.saveQueue() } }
             } ?: break
             val path = o.getString("p").let { p -> if (o.has("base")) p + (if ('?' in p) "&" else "?") + "base_rev=${o.getLong("base")}" else p }
             val m = o.getString("m")
@@ -390,6 +390,16 @@ object Cloud {
         }
         val hold = synchronized(lock) { st(ctx).q.mapNotNull { x -> x.optLong("hold").takeIf { it > System.currentTimeMillis() } }.minOrNull() }
         if (hold != null) io.schedule({ push(ctx) }, hold - System.currentTimeMillis() + 200, TimeUnit.MILLISECONDS)
+    }
+
+    /** Aturan yang dibuat offline baru terkirim setelah tanggal pertamanya lewat: server akan memakai task asalnya untuk pengulangan berikutnya, jadi "selesai" kemarin ikut menandai hari ini. Task asalnya dilepas; kalau sudah terlewat, dihapus. */
+    private fun stale(s: Store, o: JSONObject): Boolean {
+        val b = o.optJSONObject("b") ?: return false; val id = b.s("task_id") ?: return false; if (o.getString("m") != "POST" || o.getString("p") != "/v1/repeats") return false
+        val a = maxOf(b.getString("start_date"), Repeat.today(o.getLong("t"))); val first = try { Repeat.dates(Repeat.rule(b), a, Plan.addDays(a, 800)).firstOrNull() } catch (_: Exception) { null }
+        if (first == null || first >= Repeat.today()) return false
+        val gone = s.view.get("tasks", id) == null && s.q.none { it.getString("m") == "DELETE" && "/tasks/$id" in it.getString("p") }
+        b.put("task_id", JSONObject.NULL); if (gone) s.q += op("DELETE", "/v1/tasks/$id").put("label", o.optString("label"))
+        s.rebuild(); return true
     }
 
     /** Pengulangan yang sudah lewat tidak ada di server (dibuat saat offline). Kalau sudah dikerjakan, catatannya disimpan sebagai task biasa; selain itu tidak perlu dikabarkan. */
@@ -419,8 +429,9 @@ object Cloud {
         val s = st(ctx); val oid = o.getString("oid")
         s.q.removeAll { it.getString("oid") == oid }
         if (needRepeat(o)) o.put("t", System.currentTimeMillis()) // server menghitung pengulangan dari hari saat menerima
-        try { s.base.apply(o) } catch (_: Exception) { }
         val seg = o.getString("p").substringBefore('?').split("/")
+        // aturan yang diubah dua perangkat: pakai hasil gabungan server, supaya pengulangan yang masih cocok tidak ikut hilang di sini
+        try { s.base.apply(if (seg[2] == "repeats" && o.getString("m") == "PATCH" && res is JSONObject) LocalDb.copy(o).put("b", res) else o) } catch (_: Exception) { }
         val table = if (seg[2] == "trash") null else seg.getOrNull(4)?.takeIf { it in LocalDb.TABLES } ?: seg[2]
         fun take(t: String, r: JSONObject?) {
             val id = r?.s("id") ?: return
@@ -498,10 +509,10 @@ object Cloud {
     /** Untuk daftar, hitungan, prioritas, dan pertanyaan: satu pengulangan per aturan. Kalender dan alarm memakai [tasks]. */
     fun shown(ctx: Context, today: String = day()): List<Task> = Repeat.visible(tasks(ctx), today)
 
-    fun repeats(ctx: Context): List<Rep> = rows(ctx, "repeats").map {
+    fun repeats(ctx: Context): List<Rep> = rows(ctx, "repeats").mapNotNull { try {
         Rep(it.getString("id"), it.getString("title"), it.optString("notes"), it.s("project_id"), it.s("plan_id"), it.int("priority") ?: 2, it.int("complexity"), it.optString("kind") == "work",
-            it.int("estimate_min"), Repeat.rule(it), it.optBoolean("paused"), it.optLong("created_at"))
-    }.sortedBy { it.createdAt }
+            it.int("estimate_min"), Repeat.rule(it), it.optBoolean("paused"), it.optLong("created_at")).also { r -> Repeat.label(r.rule); Repeat.dates(r.rule, day(), day()) }
+    } catch (_: Exception) { null } }.sortedBy { it.createdAt }
 
     fun subtasks(ctx: Context): List<Subtask> = rows(ctx, "subtasks").map {
         Subtask(it.getString("id"), it.getString("task_id"), it.getString("title"), it.optBoolean("done"), it.optDouble("position", 0.0), it.optLong("created_at"))

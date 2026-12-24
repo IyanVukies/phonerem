@@ -16,6 +16,7 @@ class LocalDb(var rev: Long = 0, var syncedAt: Long = 0, var api: Int = 0, var e
         private val FREE = setOf("status", "position", "waiting_for", "waiting_what", "waiting_since", "chase", "chase_count") // tidak membuat pengulangan jadi "diubah sendiri"
         private val COPY = listOf("title", "notes", "project_id", "plan_id", "priority", "complexity", "kind") // isi pengulangan mengikuti aturannya
         private val WAITING = listOf("waiting_for", "waiting_what", "waiting_since", "chase")
+        private val OCC = Regex("r[tb]-(.+)-(\\d{4})(\\d\\d)(\\d\\d)")
         val N: Any = JSONObject.NULL
 
         fun fromJson(o: JSONObject): LocalDb {
@@ -88,6 +89,7 @@ class LocalDb(var rev: Long = 0, var syncedAt: Long = 0, var api: Int = 0, var e
         val q = path.substringAfter('?', "").split("&").mapNotNull { x -> x.split("=", limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
         val id = seg.getOrNull(1).orEmpty(); val sub = seg.getOrNull(2)
         dropped.clear()
+        if (op.getString("m") != "POST" && (seg[0] == "tasks" || seg[0] == "blocks")) recover(id, now) else if (seg[0] == "blocks") b.s("task_id")?.let { recover(it, now) }
         when (op.getString("m") + " " + seg[0] + if (sub != null) "/$sub" else "") {
             "POST projects" -> add("projects", b, now, "color" to "#D97757", "position" to 0, "archived" to false)
             "PATCH projects" -> patch("projects", id, b)
@@ -323,20 +325,34 @@ class LocalDb(var rev: Long = 0, var syncedAt: Long = 0, var api: Int = 0, var e
         roll(today, now, only = id)
     }
 
+    /** Operasi untuk pengulangan yang belum sempat dibuat (lama offline): buat dulu, supaya ubahannya tidak hilang saat antrean diputar ulang. Sama dengan recover di server. */
+    private fun recover(id: String, now: Long) {
+        val m = OCC.matchEntire(id)?.groupValues ?: return; val r = get("repeats", m[1]) ?: return; val d = "${m[2]}-${m[3]}-${m[4]}"
+        if (get("tasks", Repeat.taskId(m[1], d)) == null && Repeat.dates(Repeat.rule(r), d, d).isNotEmpty() && rows("tasks").none { it.s("repeat_id") == m[1] && it.s("repeat_date") == d }) make(r, d, now)
+    }
+    private fun make(r: JSONObject, d: String, now: Long) {
+        val id = r.getString("id"); val t = Repeat.taskId(id, d); val timed = r.s("time") != null
+        val b = JSONObject().put("id", t).put("repeat_id", id).put("repeat_date", d).put("position", r.optLong("created_at") / 1000.0); for (k in COPY) b.put(k, r.opt(k) ?: N)
+        addTask(b.put("estimate_min", norm(r.opt("estimate_min")) ?: if (timed) 60 else N).put("due", if (timed) N else d), now)
+        if (timed) session(t, r, d, Repeat.blockId(id, d), now)
+    }
+
     /** Lengkapi pengulangan dari [from] sampai 13 hari ke depan, lalu buang yang terlewat: pengulangan berikutnya sudah tiba. */
     fun roll(today: String, now: Long, from: String = today, only: String? = null) {
-        for (r in rows("repeats").toList()) {
+        for (r in rows("repeats").toList()) try { // satu aturan yang rusak tidak menghentikan yang lain
             val id = r.getString("id"); if (only != null && id != only || r.optBoolean("paused")) continue
             val rule = Repeat.rule(r); val mine = ids("tasks", "repeat_id", id).map { get("tasks", it)!! }; val have = mine.map { it.s("repeat_date") }.toSet()
-            for (d in Repeat.dates(rule, from, Plan.addDays(today, Repeat.AHEAD))) if (d !in have) {
-                val t = Repeat.taskId(id, d); val b = JSONObject().put("id", t).put("repeat_id", id).put("repeat_date", d).put("position", r.optLong("created_at") / 1000.0); for (k in COPY) b.put(k, r.opt(k) ?: N)
-                addTask(b.put("estimate_min", norm(r.opt("estimate_min")) ?: if (rule.time != null) 60 else N).put("due", if (rule.time == null) d else N), now)
-                if (rule.time != null) session(t, r, d, Repeat.blockId(id, d), now)
-            }
+            for (d in Repeat.dates(rule, from, Plan.addDays(today, Repeat.AHEAD))) if (d !in have) make(r, d, now)
             val open = mine.filter { it.s("status") != "done" && it.s("repeat_date").orEmpty() < today }; if (open.isEmpty()) continue
             val last = Repeat.last(rule, today) ?: continue
-            for (t in open) if (t.s("repeat_date").orEmpty() < last) hide(t.getString("id"))
-        }
+            for (t in open) { val x = t.getString("id"); val d = t.s("repeat_date").orEmpty(); if (d < last) if (held(x, rule, d, last)) set("tasks", x, "repeat_id" to null, "repeat_date" to null, "repeat_own" to false) else hide(x) }
+        } catch (_: Exception) { }
+    }
+    /** Saat pengulangan berikutnya tiba masih menunggu orang, atau sesinya sudah digeser ke hari itu atau nanti: jadi task biasa, supaya alarmnya tidak hilang. Sama dengan _held di server. */
+    private fun held(task: String, rule: Repeat.Rule, date: String, last: String): Boolean {
+        if (get("tasks", task)!!.s("chase") != null) return true
+        val from = Repeat.atMs(Repeat.dates(rule, Plan.addDays(date, 1), last).first(), "00:00") / 1000
+        return ids("blocks", "task_id", task).any { get("blocks", it)!!.getLong("start_ts") >= from }
     }
 
     private fun sleep(id: String, s: Long, w: Long?, src: String, now: Long) = add("sleep", JSONObject().put("id", id), now, "sleep_ts" to s, "wake_ts" to w,
