@@ -557,3 +557,26 @@ def test_digeser_atau_menunggu_tidak_hilang_saat_ganti_hari(c, at):
     assert s["tasks"][tid(MON, "N")]["missed"] and not s["tasks"][tid("2099-01-06", "G")]["deleted"]
     at("2099-01-08")
     assert not state(c)["tasks"][tid(MON, "G")]["deleted"] and state(c)["tasks"][tid("2099-01-06", "G")]["missed"]
+
+
+def test_ubahan_offline_setelah_terlewat(c, at):
+    """HP offline semalaman: digeser, dijadwalkan lagi, atau menunggu, sedangkan server sudah berganti hari."""
+    for r in ("G", "K", "W", "L"):
+        rule(c, id=r, time="19:00")
+    at("2099-01-06")
+    assert all(state(c)["tasks"][tid(MON, r)]["missed"] for r in "GKWL")
+    besok = {"start": "2099-01-06T09:00:00+07:00", "end": "2099-01-06T10:00:00+07:00"}
+    ok(c.patch(f"/v1/blocks/{bid(MON, 'G')}", json=besok))
+    ok(c.post("/v1/blocks", json={"id": "baru", "task_id": tid(MON, "K"), **besok}))
+    ok(c.patch(f"/v1/tasks/{tid(MON, 'W')}", json={"chase": "2099-01-09", "waiting_for": "Budi"}))
+    lama = {"start": "2099-01-05T21:00:00+07:00", "end": "2099-01-05T22:00:00+07:00"}  # tetap di harinya sendiri: memang terlewat
+    assert c.patch(f"/v1/blocks/{bid(MON, 'L')}", json=lama).status_code == 404
+    s = state(c)
+    for r in "GKW":
+        t = s["tasks"][tid(MON, r)]
+        assert (t["deleted"], t["missed"], t["repeat_id"]) == (False, False, None), r
+        assert len(occ(c, r)) == 14
+    assert s["blocks"][bid(MON, "G")]["start"] == besok["start"] and not s["blocks"][bid(MON, "G")]["deleted"] and not s["blocks"]["baru"]["deleted"]
+    assert s["tasks"][tid(MON, "L")]["deleted"]
+    at("2099-01-07")
+    assert not state(c)["tasks"][tid(MON, "G")]["deleted"]

@@ -189,6 +189,8 @@ def insert(con, table: str, values: dict) -> tuple[dict, bool]:
     old = find(con, table, v["id"])
     if old:
         return old, False
+    if table == "blocks":
+        repeat.keep(con, table, v["id"], v)
     _rules(con, table, v, None)
     t = db.now_ms()
     v.update(created_at=t, updated_at=t, rev=db.next_rev(con))
@@ -209,6 +211,8 @@ def insert_blocks(con, items: list[dict]) -> tuple[list[dict], bool]:
 def update(con, table: str, id_: str, changes: dict, who: Who | None = None) -> dict:
     if table == "tasks" and changes.get("status") == "done":
         repeat.revive(con, id_)
+    elif table in ("tasks", "blocks"):
+        repeat.keep(con, table, id_, changes)
     cur = get(con, table, id_)
     required = {r[1] for r in con.execute(f"PRAGMA table_info({table})") if r[3]}
     v = {k: x for k, x in changes.items() if k in TABLES[table] and k != "id" and not (x is None and k in required)}

@@ -207,6 +207,28 @@ def revive(con, tid: str) -> None:
         _unhide(con, t, db.next_rev(con))
 
 
+def keep(con, table: str, id_: str, sent: dict) -> None:
+    """Dari perangkat yang tadi offline: pengulangan digeser, dijadwalkan lagi, atau dijadikan menunggu, padahal di sini sudah
+    terlewat (atau belum sempat dibuat). Jadikan task biasa seperti _miss, supaya sesi dan alarmnya tidak hilang."""
+    start = sent.get("start") if table == "blocks" else None
+    if not (start or (table == "tasks" and sent.get("chase"))):
+        return
+    tid = id_ if table == "tasks" else sent.get("task_id") or (store.find(con, "blocks", id_) or {}).get("task_id") or re.sub("^rb-", "rt-", id_)
+    t = recover(con, tid)
+    if not t or not t["repeat_id"] or t["status"] == "done" or (t["deleted"] and not t["missed"]):
+        return
+    rep, d, day = store.find(con, "repeats", t["repeat_id"]), t["repeat_date"], today()
+    later = dates(rep, add(d, 1), day) if rep and d < day else []
+    if not later and not t["missed"]:
+        return
+    if start and store.parse_dt(start).astimezone(store.WIB).date().isoformat() < (later[0] if later else add(d, 1)):
+        return
+    rev = db.next_rev(con)
+    if t["deleted"]:
+        _unhide(con, t, rev)
+    store._write(con, "tasks", tid, {"repeat_id": None, "repeat_date": None, "repeat_own": 0}, rev)
+
+
 def _differs(cur: dict, want: dict) -> dict:
     return {k: x for k, x in want.items() if cur[k] != x}
 
