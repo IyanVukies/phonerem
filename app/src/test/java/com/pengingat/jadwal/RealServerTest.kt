@@ -35,8 +35,10 @@ class RealServerTest : TestKit() {
     /** Task berulang: tebakan HP (pengulangan, sesi, tanggal yang dilewati) harus sama dengan buatan server. */
     private fun berulang(loop: String, plan: String) {
         fun undoing(name: String, del: () -> Cloud.Undo) { val before = view(); lateinit var u: Cloud.Undo; step(name) { u = del() }; step("urungkan $name") { assertTrue(u.run(ctx)) }; assertEquals("isi sesudah urungkan $name", before, view()) }
-        val now = System.currentTimeMillis(); val d0 = Repeat.today(); fun plus(n: Int) = Plan.addDays(d0, n)
-        fun task(id: String) = Cloud.tasks(ctx).first { it.id == id }; fun occ(r: String) = Cloud.tasks(ctx).filter { it.repeatId == r }.sortedBy { it.repeatDate }
+        val now = System.currentTimeMillis(); val d0 = Repeat.today()
+        fun plus(n: Int) = Plan.addDays(d0, n)
+        fun task(id: String) = Cloud.tasks(ctx).first { it.id == id }
+        fun occ(r: String) = Cloud.tasks(ctx).filter { it.repeatId == r }.sortedBy { it.repeatDate }
         val daily = Repeat.Rule("day", start = d0, time = "19:00")
         lateinit var a: String; lateinit var r: String
         step("berulang: task lepas jadi tiap hari") { a = Cloud.createTask(ctx, "Olahraga", loop, minutes = 45); r = Cloud.createRepeat(ctx, task(a), daily) }
