@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.content.ClipboardManager
 import android.content.Intent
 import android.view.View
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -53,11 +54,56 @@ class ScreensTest : TestKit() {
         tap(root(b), "Buka semua catatan"); has(root(b), "Alasan: lebih ramping untuk GAME 7"); has(root(b), "github.com"); look(root(b), "catatan")
         val t = Robolectric.buildActivity(TrashActivity::class.java).setup().get(); settle(); has(root(t), "Percobaan"); has(root(t), "Versi lain"); look(root(t), "sampah")
         a.reviewSheet(sunday()); has(root(dialog()), "hari tanpa langkah berikutnya"); look(root(dialog()), "tinjau"); dialog().dismiss()
-        Cloud.updateTask(ctx, "tag", j("chase" to today)); settle(); a = home(); has(root(a), "Tag stiker 20 lembar sudah ada?"); assertFalse("kartu tagih tidak mencuri fokus", a.typing()); look(root(a), "tagih")
+        Cloud.updateTask(ctx, "tag", j("chase" to today)); settle(); a = home(); has(root(a), "Tag stiker 20 lembar sudah ada?"); assertFalse("kartu tagih tidak mencuri fokus", a.typing()); look(root(a), "tagih"); tap(root(a), "Tagih"); has(root(dialog()), "Salin pesan"); look(root(dialog()), "tagih_lembar"); dialog().dismiss()
         online(false); s.fail = { 503 to "" }; Cloud.updateTask(ctx, "rapat", j("status" to "doing")); Cloud.createTask(ctx, "Cek slide kick-off", "ong"); settle(); a = home(); has(root(a), "Tanpa internet."); tap(root(a), "Task"); has(root(a), "Belum terkirim"); has(root(a), "2 perubahan menunggu"); look(root(a), "offline")
         val m = Robolectric.buildActivity(MainActivity::class.java).setup().get(); settle(); has(root(m), "Data dan cadangan"); look(root(m), "pengaturan")
         assertEquals("masalah tata letak:\n" + bad.joinToString("\n"), 0, bad.size)
     }
+    /** Status project dihitung di thread lain: tunggu sampai layarnya ikut berubah. */
+    private fun until(what: String, ok: () -> Boolean) { val t0 = System.currentTimeMillis(); while (!ok()) { assertTrue("terlalu lama: $what", System.currentTimeMillis() - t0 < 10_000); Thread.sleep(30); settle() } }
+
+    @Test fun hariIniPerluPerhatian() {
+        s.edit("PATCH", "/v1/tasks/meja", j("due" to day(-2))); s.edit("POST", "/v1/tasks", j("id" to "pen", "title" to "Review paper", "priority" to 1, "estimate_min" to 60)); s.edit("POST", "/v1/tasks", j("id" to "biasa", "title" to "Biasa saja"))
+        s.block("lalu", "rapat", day(-1), 600, 60); s.edit("PATCH", "/v1/tasks/tag", j("chase" to today)); sync()
+        val a = home(); until("project macet") { texts(root(a)).any { it.startsWith("Lihat ") && it.endsWith(" lagi") } }
+        has(root(a), "sudah?"); has(root(a), "Tag stiker 20 lembar sudah ada?"); has(root(a), "Rapikan meja workstation"); assertFalse(texts(root(a)).contains("Biasa saja")); assertFalse(texts(root(a)).contains("Proposal tesis")); look(root(a), "hariini_perhatian")
+        tap(root(a), texts(root(a)).first { it.startsWith("Lihat ") && it.endsWith(" lagi") }); has(root(a), "Proposal tesis"); has(root(a), "Pilih langkah"); look(root(a), "hariini_semua")
+        has(root(a), "Penting, belum dijadwalkan"); has(root(a), "Review paper"); assertEquals("masalah tata letak:\n" + bad.joinToString("\n"), 0, bad.size)
+        tap(root(a), "Pilih langkah"); has(root(dialog()), "Berikutnya apa?"); dialog().dismiss()
+    }
+
+    @Test fun pilihTaskSaatFokus() {
+        val a = home(); a.focusSheet(); val d = dialog(); has(root(d), "Tes baca tag di rak"); has(root(d), "Fokus umum"); look(root(d), "fokus_pilih"); tap(root(d), "Tes baca tag di rak"); assertEquals("baca", Pomodoro.state(ctx).taskId); Pomodoro.stop(ctx)
+        a.focusSheet(); tap(root(dialog()), "Fokus umum"); assertNull(Pomodoro.state(ctx).taskId); assertTrue(Pomodoro.state(ctx).active); Pomodoro.stop(ctx)
+        val now = System.currentTimeMillis(); Cloud.createBlock(ctx, "stok", now - 300_000, 60, 10); settle(); org.robolectric.shadows.ShadowDialog.reset(); a.focusSheet()
+        assertNull("sesi sedang jalan: tanpa bertanya", org.robolectric.shadows.ShadowDialog.getLatestDialog()); assertEquals("stok", Pomodoro.state(ctx).taskId); Pomodoro.stop(ctx); assertEquals(0, bad.size)
+    }
+
+    @Test fun cariTanpaInternet() {
+        online(false); s.fail = { 503 to "" }; val a = home(); a.searchSheet(); val d = dialog(); edits(root(d))[0].setText("rfid"); has(root(d), "Milestone"); has(root(d), "Prototipe RFID"); look(root(d), "cari")
+        edits(root(d))[0].setText("zzzz"); has(root(d), "Tidak ketemu"); edits(root(d))[0].setText("workstation"); tap(root(d), "Rapikan meja workstation"); assertTrue(edits(root(dialog())).any { it.text.toString() == "Rapikan meja workstation" }); assertEquals("masalah tata letak:\n" + bad.joinToString("\n"), 0, bad.size)
+    }
+
+    @Test fun gantiFasePomodoroBerbunyiSampaiDitutup() {
+        val nm = ctx.getSystemService(NotificationManager::class.java); fun ring() = nm.activeNotifications.firstOrNull { it.id == 22 }?.notification
+        Pomodoro.start(ctx, null, ""); assertNull(ring()); ctx.getSharedPreferences("pomodoro", 0).let { p -> p.edit().putLong("start", p.getLong("start", 0) - 3_600_000).putLong("end", System.currentTimeMillis() - 1000).commit() }
+        Pomodoro.onPhaseEnd(ctx); val n = ring()!!; assertTrue("berulang", n.flags and android.app.Notification.FLAG_INSISTENT != 0); assertEquals(20_000L, n.timeoutAfter); assertEquals(listOf("Oke", "Lewati", "Stop"), n.actions.map { it.title.toString() })
+        PomodoroReceiver().onReceive(ctx, Intent(Pomodoro.A_OK)); settle(); assertNull(ring()); assertTrue("Oke tidak menghentikan istirahat", Pomodoro.state(ctx).active); Pomodoro.stop(ctx)
+    }
+
+    @Test fun aturanTodaySamaDenganPC() {
+        val c = JSONObject(java.io.File("../shared/today_cases.json").readText())
+        fun JSONObject.l(k: String) = getJSONArray(k).let { a -> (0 until a.length()).map { a.getString(it) } }; fun JSONObject.o(k: String) = getJSONArray(k).let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+        fun t(o: JSONObject) = Cloud.Task(o.getString("id"), null, "x", "", o.getString("status"), if (o.has("due")) o.getString("due") else null, null, 0.0, 0, if (o.has("priority")) o.getInt("priority") else null, null, isWork = o.optString("kind") == "work", chase = if (o.has("chase")) o.getString("chase") else null)
+        fun b(o: JSONObject) = Cloud.Block("b" + o.getLong("start_ts"), o.getString("task_id"), null, "", "", o.getLong("start_ts"), o.getLong("end_ts"), true, 10)
+        for (x in c.o("attention")) { val u = x.l("urgent"); val r = Today.attention(x.o("tasks").map(::t), x.o("blocks").map(::b), x.getString("today"), x.getLong("now"), x.l("stale"), x.l("chase"), x.o("plans").map { it.getString("id") to it.getString("state") }) { it.id in u }
+            assertEquals(x.l("items"), r.items.map { "${it.kind}:${it.id}" }); assertEquals(x.l("loose"), r.loose) }
+        val f = c.getJSONObject("focus"); val ts = f.o("tasks").map(::t); val bs = f.o("blocks").map(::b)
+        assertEquals(f.getString("running"), Today.running(ts, bs, f.getLong("now"))); assertNull(Today.running(ts, bs, 150_000)); assertEquals(f.l("picks"), Today.focusPicks(ts, bs, f.getLong("day_end")))
+        val q = c.getJSONObject("search"); val rows = q.o("rows").map { Today.Row(it.getString("kind"), it.getString("id"), it.getString("title"), it.optString("more"), it.optBoolean("done")) }
+        for (x in q.o("cases")) assertEquals(x.getString("q"), x.l("ids"), Today.search(rows, x.getString("q")).map { it.id })
+    }
+
     private fun sunday() = Calendar.getInstance().apply { while (get(Calendar.DAY_OF_WEEK) != Calendar.SUNDAY) add(Calendar.DAY_OF_YEAR, -1); set(Calendar.HOUR_OF_DAY, 19) }.timeInMillis
 
     @Test fun lebar411() = tour()
@@ -104,9 +150,9 @@ class ScreensTest : TestKit() {
 
     @Test fun menungguTidakTelatTidakBasiTidakPrioritas() {
         Cloud.updateTask(ctx, "meja", j("due" to day(-3))); s.block("lalu", "meja", day(-1), 600, 60); sync()
-        assertTrue(Stale.list(ctx).any { it.task.id == "meja" }); val a = home(); has(root(a), "Terlambat")
+        assertTrue(Stale.list(ctx).any { it.task.id == "meja" }); val a = home(); has(root(a), "“Rapikan meja workstation” sudah?")
         Cloud.updateTask(ctx, "meja", Chase.waitChanges("Pak Budi", "", day(3), null)); settle()
-        assertFalse(Stale.list(ctx).any { it.task.id == "meja" }); val b = home(); assertFalse(texts(root(b)).contains("Terlambat")); tap(root(b), "Ringkasan"); assertFalse(texts(root(b)).any { it.contains("Rapikan meja") })
+        assertFalse(Stale.list(ctx).any { it.task.id == "meja" }); val b = home(); assertFalse(texts(root(b)).any { it.contains("Rapikan meja") }); tap(root(b), "Ringkasan"); assertFalse(texts(root(b)).any { it.contains("Rapikan meja") })
         tap(root(b), "Task"); has(root(b), "Menunggu Pak Budi")
         Cloud.updateTask(ctx, "meja", j("status" to "done")); assertNull(task("meja").chase); assertNull(task("meja").waitingFor)
     }

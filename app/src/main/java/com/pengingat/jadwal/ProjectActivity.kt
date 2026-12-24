@@ -21,9 +21,10 @@ class ProjectActivity : Screen() {
     companion object {
         private const val X_PLAN = "plan"
         private const val X_ASK = "ask"
+        private const val X_NOTES = "notes"
         /** [ask]: task yang langsung ditanya kapan dikerjakan (langkah pertama project baru). */
-        fun open(ctx: Context, plan: String, ask: String? = null) =
-            ctx.startActivity(Intent(ctx, ProjectActivity::class.java).putExtra(X_PLAN, plan).putExtra(X_ASK, ask))
+        fun open(ctx: Context, plan: String, ask: String? = null, notes: Boolean = false) =
+            ctx.startActivity(Intent(ctx, ProjectActivity::class.java).putExtra(X_PLAN, plan).putExtra(X_ASK, ask).putExtra(X_NOTES, notes))
     }
 
     private val planId get() = intent.getStringExtra(X_PLAN).orEmpty()
@@ -34,14 +35,14 @@ class ProjectActivity : Screen() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        notes = savedInstanceState?.getBoolean("notes") ?: false
+        notes = savedInstanceState?.getBoolean("notes") ?: intent.getBooleanExtra(X_NOTES, false)
         content = column().apply { setPadding(0, 0, 0, dp(80)) }
         scroll = ScrollView(this).apply { addView(content); setBackgroundColor(C.BG) }
         Ui.applyInsets(scroll, dp(16)); noAutoFocus(scroll)
         setContentView(scroll)
     }
     override fun onSaveInstanceState(o: Bundle) { super.onSaveInstanceState(o); o.putBoolean("notes", notes) }
-    override fun onNewIntent(i: Intent) { super.onNewIntent(i); setIntent(i); notes = false }
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); setIntent(i); notes = i.getBooleanExtra(X_NOTES, false) }
 
     override fun onResume() {
         super.onResume()

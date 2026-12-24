@@ -48,6 +48,9 @@ object Pomodoro {
     const val A_RESUME = "pomo_resume"
     const val A_SKIP = "pomo_skip"
     const val A_STOP = "pomo_stop"
+    const val A_OK = "pomo_ok"
+    /** Berbunyi berulang sampai ditutup, paling lama 20 detik. Sama dengan PC. */
+    const val RING_MS = 20_000L
     const val A_END = "pomo_end"
 
     private fun sp(ctx: Context) = ctx.applicationContext.getSharedPreferences("pomodoro", Context.MODE_PRIVATE)
@@ -97,6 +100,7 @@ object Pomodoro {
     }
 
     fun pause(ctx: Context) {
+        hush(ctx)
         val s = state(ctx); if (!s.active || s.paused) return
         cancelAlarm(ctx)
         save(ctx, s.copy(pausedLeft = s.left()))
@@ -110,13 +114,18 @@ object Pomodoro {
         begin(ctx, s.copy(startedAt = now - (s.total - s.pausedLeft), endAt = now + s.pausedLeft, pausedLeft = -1))
     }
 
+    /** Diamkan bunyi ganti fase. */
+    fun hush(ctx: Context) = ctx.getSystemService(NotificationManager::class.java).cancel(NOTIF_ALERT)
+
     /** Lewati fase ini. Fokus yang dilewati tidak dicatat sebagai 🍅. */
     fun skip(ctx: Context) {
+        hush(ctx)
         val s = state(ctx); if (!s.active) return
         advance(ctx, s, completed = false)
     }
 
     fun stop(ctx: Context) {
+        hush(ctx)
         val s = state(ctx)
         cancelAlarm(ctx)
         // Sama seperti di PC: 🍅 yang dihentikan di tengah jalan tidak dicatat.
@@ -279,11 +288,14 @@ object Pomodoro {
             .setContentTitle(if (next == Phase.WORK) "Waktunya fokus" else "Waktunya istirahat")
             .setContentText(text)
             .setAutoCancel(true)
-            .setTimeoutAfter(60_000)
+            .setTimeoutAfter(RING_MS)
             .setCategory(Notification.CATEGORY_REMINDER)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(openFocus(ctx))
-            .build()
+            .addAction(Notification.Action.Builder(null, "Oke", action(ctx, A_OK)).build())
+            .addAction(Notification.Action.Builder(null, "Lewati", action(ctx, A_SKIP)).build())
+            .addAction(Notification.Action.Builder(null, "Stop", action(ctx, A_STOP)).build())
+            .build().apply { flags = flags or Notification.FLAG_INSISTENT }
         ctx.getSystemService(NotificationManager::class.java).notify(NOTIF_ALERT, n)
     }
 }
@@ -299,6 +311,7 @@ class PomodoroReceiver : BroadcastReceiver() {
                 Pomodoro.A_RESUME -> Pomodoro.resume(ctx)
                 Pomodoro.A_SKIP -> Pomodoro.skip(ctx)
                 Pomodoro.A_STOP -> Pomodoro.stop(ctx)
+                Pomodoro.A_OK -> Pomodoro.hush(ctx)
             }
         } finally { Cloud.finish(ctx, pending) }
     }

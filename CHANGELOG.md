@@ -6,8 +6,8 @@ Satu sistem, tiga bagian yang saling sinkron:
 
 | Bagian | Versi terbaru | Isi |
 |---|---|---|
-| 🖥️ **PC (Windows)** | **0.11.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
-| 📱 **HP (Android)** | **2.9** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
+| 🖥️ **PC (Windows)** | **0.12.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
+| 📱 **HP (Android)** | **2.10** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
 | ☁️ **Server** | **0.9.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
 
 Urutan: terbaru di atas. Semua tanggal 2026.
@@ -15,6 +15,13 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## 🖥️ PC (Windows)
+
+### 0.12.0 — 24 Des · Today dan fokus
+- **Perlu perhatian** di Today: paling banyak 3 hal, tiap baris punya tombol aksi (Sudah, Tagih, Jadwalkan, Pilih langkah). Jenisnya digilir, jadi satu jenis tidak memenuhi semuanya. Sisanya di "Lihat lagi".
+- **Penting, belum dijadwalkan**: task Tinggi, atau Normal yang sudah mendesak, yang belum punya sesi.
+- **Pilih task saat fokus**: sesi Kerja yang sedang berjalan langsung dipakai. Selain itu bisa pilih task atau Fokus umum.
+- **Cari dengan Ctrl+K**: Loop, Project, milestone, task, dan catatan. Jalan juga tanpa internet.
+- Bagian "Terlambat" pindah ke Perlu perhatian.
 
 ### 0.11.0 — 24 Des · Manage Project
 - **Loop**: pengelompokan di kiri (Lab, Tesis, OnG, Kuliah) sekarang bernama Loop. Isinya tidak berubah.
@@ -193,6 +200,10 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## 📱 HP (Android)
+
+### 2.10 — 24 Des · Today dan fokus
+- **Perlu perhatian, Penting belum dijadwalkan, pilih task saat fokus, Cari**: sama dengan PC 0.12.0. Cari ada di ikon kaca pembesar.
+- **Alarm Pomodoro seperti di PC**: berbunyi berulang sampai ditutup, paling lama 20 detik, dengan tombol Oke, Lewati, Stop. Tetap mengikuti mode senyap HP.
 
 ### 2.9 — 24 Des · Manage Project
 - **Loop, Project, milestone, Berikutnya apa?, Menunggu, Cicil, Tinjauan mingguan, catatan**: sama dengan PC 0.11.0, di tab Task.

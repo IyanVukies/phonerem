@@ -464,3 +464,43 @@ fun Screen.milestoneSheet(id: String) {
     else sh.footer(smallButton("Tutup") { sh.dismiss() })
     sh.show()
 }
+
+// ------------------------------------------------------------------ fokus & cari
+
+/** Sesi Kerja yang sedang berjalan langsung dipakai; selain itu boleh pilih task atau Fokus umum. */
+fun Screen.focusSheet(now: Long = System.currentTimeMillis()) {
+    val hidden = Cloud.archivedIds(this); val tasks = Cloud.tasks(this).filter { it.projectId !in hidden }; val blocks = Cloud.blocks(this); val by = tasks.associateBy { it.id }
+    Today.running(tasks, blocks, now / 1000)?.let { id -> return FocusActivity.startFor(this, id, by.getValue(id).title) }
+    val ids = Today.focusPicks(tasks, blocks, atMs(Plan.addDays(Cloud.day(now), 1), 0) / 1000).ifEmpty { return FocusActivity.startFor(this, null, "") }
+    val loops = Cloud.projects(this).associateBy { it.id }; val sh = Sheet(this, "Fokus ${Pomodoro.config(this).work} menit")
+    for (t in ids.map { by.getValue(it) }) sh.body.addView(optionCard(t.title, loops[t.projectId]?.name.orEmpty(), false) { sh.dismiss(); FocusActivity.startFor(this, t.id, t.title) })
+    sh.body.addView(optionCard("Fokus umum", "Tanpa task", false) { sh.dismiss(); FocusActivity.startFor(this, null, "") })
+    sh.show()
+}
+
+private val FIND = linkedMapOf("loop" to "Loop", "plan" to "Project", "ms" to "Milestone", "task" to "Task", "note" to "Catatan")
+
+/** Cari dari salinan lokal, jadi jalan juga tanpa internet. */
+fun Screen.searchSheet() {
+    val loops = (Cloud.projects(this) + Cloud.projects(this, archived = true)).associateBy { it.id }; val plans = Cloud.plans(this).associateBy { it.id }; val rows = mutableListOf<Today.Row>()
+    val sh = Sheet(this, "Cari")
+    fun openPlan(id: String, notes: Boolean = false) = ProjectActivity.open(this, id, notes = notes)
+    for (p in plans.values) loops[p.loopId]?.name.orEmpty().let { l -> rows += Today.Row("plan", p.id, p.name, l, p.doneAt != null, l) { openPlan(p.id) } }
+    for (m in Cloud.milestones(this)) plans[m.planId]?.let { p -> rows += Today.Row("ms", m.id, m.title, p.name, m.doneAt != null, p.name) { openPlan(p.id) } }
+    for (t in Cloud.tasks(this).sortedByDescending { it.createdAt }) { val l = loops[t.projectId]?.name.orEmpty(); val p = plans[t.planId]?.name.orEmpty()
+        rows += Today.Row("task", t.id, t.title, "$l $p ${t.notes}", t.status == "done", listOf(p.ifEmpty { l }, if (t.status == "done") "selesai" else t.due?.let { "deadline ${prettyDay(it)}" }.orEmpty()).filter { it.isNotEmpty() }.joinToString(", ")) { openTask(t) } }
+    for (n in Cloud.notes(this).sortedByDescending { it.createdAt }) plans[n.planId]?.let { p -> rows += Today.Row("note", n.id, n.body.lineSequence().first().take(160), "${n.body} ${n.reason} ${n.url.orEmpty()} ${p.name}", n.supersededBy != null, p.name) { openPlan(p.id, notes = true) } }
+    val e = input("Task, project, atau catatan"); val out = column(); sh.body.addView(e); sh.body.addView(out)
+    fun paint() {
+        out.removeAllViews(); val q = e.text.toString().trim(); val hit = Today.search(rows, q)
+        if (q.isNotEmpty() && hit.isEmpty()) out.addView(Ui.text(this, "Tidak ketemu. Coba kata lain.", 14f, C.MUTED).apply { setPadding(0, dp(14), 0, dp(14)) })
+        for ((k, label) in FIND) hit.filter { it.kind == k }.takeIf { it.isNotEmpty() }?.let { l ->
+            label13(out, label)
+            for (r in l) out.addView(column(Ui.text(this, r.title, 15f, if (r.done) C.MUTED else C.INK), Ui.text(this, r.sub, 12f, C.MUTED).apply { if (r.sub.isEmpty()) visibility = android.view.View.GONE }).apply {
+                minimumHeight = dp(48); gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(0, dp(4), 0, dp(4)); layoutParams = wide(); setOnClickListener { sh.dismiss(); r.open() } })
+        }
+    }
+    e.addTextChangedListener(object : android.text.TextWatcher { override fun afterTextChanged(x: android.text.Editable?) = paint(); override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}; override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {} })
+    sh.footer(smallButton("Tutup") { sh.dismiss() }); sh.show(); e.requestFocus()
+    sh.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+}

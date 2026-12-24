@@ -84,8 +84,9 @@ class HomeActivity : Screen() {
                 syncText = Ui.text(this@HomeActivity, "", 12f, C.MUTED)
                 addView(syncText)
             })
+            addView(iconButton(R.drawable.ic_t_search, "Cari") { searchSheet() })
             addView(smallButton("Sinkron") { syncNow(quiet = false) })
-            addView(smallButton("Pengaturan") { startActivity(Intent(this@HomeActivity, MainActivity::class.java)) })
+            addView(iconButton(R.drawable.ic_t_gear, "Pengaturan") { startActivity(Intent(this@HomeActivity, MainActivity::class.java)) })
         })
 
         // Tab
@@ -252,9 +253,12 @@ class HomeActivity : Screen() {
         }
         items.sortBy { it.start }
 
-        for (t in Chase.due(this)) if (!Chase.isLater(this, t, now)) content.addView(chaseCard(t))
-        for (a in Stale.list(this, now).take(5)) content.addView(staleCard(a))
-        if (Plans.reviewKey(now) != null) Plans.review(this, Plans.Snap(this, now)).let { if (it.isNotEmpty()) content.addView(reviewCard(it)) }
+        val today = Cloud.day(now); val hidden = Cloud.archivedIds(this); val asks = Stale.list(this, now); val all = tasks.values.filter { it.projectId !in hidden }
+        val review = if (Plans.reviewKey(now) != null) Plans.review(this, Plans.Snap(this, now)) else emptyList() // saat ada Tinjauan, project dibahas di sana
+        val need = Today.attention(all, allBlocks, today, now / 1000, asks.map { it.task.id }, Chase.due(this).filter { !Chase.isLater(this, it, now) }.map { it.id },
+            if (review.isEmpty()) Today.planStates(this, now) { if (!isDestroyed && !typing()) render() } else emptyList()) { Priority.isUrgent(it, allBlocks, now) == true }
+        if (need.items.isNotEmpty()) content.addView(attentionCard(need.items, tasks, plans, asks))
+        if (review.isNotEmpty()) content.addView(reviewCard(review))
         content.addView(focusCard(day0, primary = content.childCount == 0))
 
         content.addView(Ui.text(this, Scheduler.fmt("EEEE, d MMMM", now), 20f, C.INK, serif = true).apply {
@@ -275,47 +279,54 @@ class HomeActivity : Screen() {
         }
         content.addView(card)
 
-        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(now))
-        val hiddenProjects = Cloud.archivedIds(this)
-        val open = Cloud.tasks(this).filter { it.status != "done" && !it.waiting && it.due != null && it.projectId !in hiddenProjects }
-        val dueToday = open.filter { it.due == today }
-        val late = open.filter { it.due!! < today }
+        if (need.loose.isNotEmpty()) content.addView(looseCard(need.loose.mapNotNull { tasks[it] }, projects, plans, allBlocks, now))
+        val dueToday = all.filter { !it.quiet && it.due == today && it.id !in need.loose && asks.none { a -> a.task.id == it.id } }
         if (dueToday.isNotEmpty()) taskSection("Deadline hari ini", dueToday)
-        if (late.isNotEmpty()) taskSection("Terlambat", late)
     }
 
-    /** Hari tagih: "… sudah ada?" dengan pesan yang bisa diedit sebelum disalin. */
-    private fun chaseCard(t: Cloud.Task): View = column(
-        Ui.text(this, Chase.title(t), 16f, C.INK, bold = true), Ui.text(this, Chase.since(t), 14f, Color.parseColor("#7E3820")),
-    ).apply {
-        background = shape(C.ORANGE_SOFT, 16); setPadding(dp(16), dp(12), dp(16), dp(10)); layoutParams = wide().apply { topMargin = dp(12) }
-        val e = input("", Chase.message(t), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
-        addView(e)
-        addView(smallButton("Salin pesan", primary = true) {
-            act({ Chase.tagih(this@HomeActivity, t, e.text.toString()) }) { toast("Pesan disalin. Ditagih lagi ${prettyDay(Plan.addWorkdays(Cloud.day(), Plan.CHASE_WORKDAYS))}.") }
-        }.apply { layoutParams = wide().apply { topMargin = dp(6) } })
-        addView(buttons(smallButton("Sudah") { arrived(t) }, smallButton("Nanti") { act({ Chase.later(this@HomeActivity, t); Scheduler.reschedule(this@HomeActivity) }) }).apply { layoutParams = wide() })
-        addView(Ui.text(this@HomeActivity, "Timeloo tidak mengirimnya sendiri.", 12f, Color.parseColor("#7E3820")))
-        setOnClickListener { openTask(t) }
+    private var needAll = false
+    private var looseAll = false
+
+    /** Paling banyak 3 baris; tiap baris langsung punya tombol aksinya. */
+    private fun attentionCard(items: List<Today.Need>, tasks: Map<String, Cloud.Task>, plans: Map<String, Cloud.Proj>, asks: List<Stale.Ask>): View = Ui.card(this).apply {
+        val l = if (needAll) items else items.take(Today.MAX)
+        addView(row(Ui.title(this@HomeActivity, "Perlu perhatian").apply { layoutParams = grow() }, Ui.text(this@HomeActivity, if (l.size < items.size) "${l.size} dari ${items.size}" else "${items.size} hal", 13f, C.MUTED)))
+        var primary = true
+        fun line(ic: Int, title: String, sub: String, open: () -> Unit, vararg b: Pair<String, () -> Unit>) {
+            addView(View(this@HomeActivity).apply { setBackgroundColor(C.BORDER) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply { topMargin = dp(10) })
+            addView(row(icon(ic, C.ORANGE_DARK, 18), column(Ui.text(this@HomeActivity, title, 15f, C.INK, bold = true), Ui.text(this@HomeActivity, sub, 13f, C.MUTED)).apply { layoutParams = grow().apply { marginStart = dp(10) } }).apply {
+                minimumHeight = dp(48); setPadding(0, dp(8), 0, 0); setOnClickListener { open() } })
+            addView(buttons(*b.mapIndexed { i, (t, f) -> smallButton(t, primary = primary && i == 0) { f() } }.toTypedArray()).apply { layoutParams = wide() }); primary = false
+        }
+        for (n in l) when (n.kind) {
+            "stale" -> asks.first { it.task.id == n.id }.let { a -> line(R.drawable.ic_t_wait, "“${a.task.title}” sudah?", "Jadwalnya ${Scheduler.fmt("EEE d MMM, HH.mm", a.block.startTs * 1000)}–${Scheduler.fmt("HH.mm", a.block.endTs * 1000)}", { openTask(a.task) }, "✓ Sudah" to { toggleDone(a.task) }, "Geser" to { moveStale(a) }) }
+            "chase" -> tasks.getValue(n.id).let { t -> line(R.drawable.ic_t_wait, Chase.title(t), Chase.since(t), { openTask(t) }, "Tagih" to { tagihSheet(t) }, "Sudah" to { arrived(t) }, "Nanti" to { act({ Chase.later(this@HomeActivity, t); Scheduler.reschedule(this@HomeActivity) }) }) }
+            "late" -> tasks.getValue(n.id).let { t ->
+                val next = Cloud.blocks(this@HomeActivity).filter { it.taskId == t.id && it.endTs * 1000 > System.currentTimeMillis() }.minByOrNull { it.startTs }
+                val sub = "Deadline ${prettyDay(t.due!!)}" + (next?.let { ", dijadwalkan ${Scheduler.fmt("EEE d MMM HH.mm", it.startTs * 1000)}" } ?: "")
+                if (next == null) line(R.drawable.ic_t_warn, t.title, sub, { openTask(t) }, "Jadwalkan" to { askWhen(t) }, "Selesai" to { toggleDone(t) }) else line(R.drawable.ic_t_warn, t.title, sub, { openTask(t) }, "Selesai" to { toggleDone(t) })
+            }
+            else -> plans[n.id]?.let { p -> val stuck = n.kind == "macet"
+                line(R.drawable.ic_t_board, p.name, if (stuck) "Belum ada langkah berikutnya" else "Perlu dicek", { ProjectActivity.open(this@HomeActivity, p.id) },
+                    if (stuck) "Pilih langkah" to { askNext(p.id, "Berikutnya apa?", force = true) } else "Lihat alasannya" to { Plans.Snap(this@HomeActivity).info(p.id)?.let { healthSheet(it) } ?: Unit }) }
+        }
+        if (items.size > Today.MAX) addView(textLink(if (needAll) "Tampilkan 3 saja" else "Lihat ${items.size - Today.MAX} lagi") { needAll = !needAll; render() })
+    }
+
+    private fun looseCard(l: List<Cloud.Task>, projects: Map<String, Cloud.Project>, plans: Map<String, Cloud.Proj>, blocks: List<Cloud.Block>, now: Long): View = Ui.card(this).apply {
+        addView(Ui.title(this@HomeActivity, "Penting, belum dijadwalkan"))
+        for (t in if (looseAll) l else l.take(Today.MAX)) {
+            val sub = listOfNotNull(plans[t.planId]?.name ?: projects[t.projectId]?.name, t.due?.let { "deadline ${prettyDay(it)}" }, t.estimateMin?.let { hours(it) }).joinToString(", ")
+            addView(row(checkCircle(t.status) { toggleDone(t) }, column(Ui.text(this@HomeActivity, t.title, 15f, C.INK), Ui.text(this@HomeActivity, sub, 12f, C.MUTED).apply { if (sub.isEmpty()) visibility = View.GONE }).apply { layoutParams = grow().apply { marginStart = dp(4); marginEnd = dp(6) } },
+                smallButton("Jadwalkan") { askWhen(t) }).apply { minimumHeight = dp(48); setOnClickListener { openTask(t) } })
+        }
+        if (l.size > Today.MAX) addView(textLink(if (looseAll) "Tampilkan 3 saja" else "Lihat ${l.size - Today.MAX} lagi") { looseAll = !looseAll; render() })
     }
 
     private fun reviewCard(l: List<Plans.Info>): View = Ui.card(this).apply {
         addView(row(column(Ui.text(this@HomeActivity, "Tinjauan minggu ini", 16f, C.INK, bold = true),
             Ui.text(this@HomeActivity, "${l.size} project butuh keputusan: ${l.joinToString(", ") { it.p.name }}", 13.5f, C.MUTED).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }).apply { layoutParams = grow() },
             smallButton("Tinjau") { reviewSheet() }))
-    }
-
-    /** Sesi sudah lewat tapi belum ditandai selesai. */
-    private fun staleCard(a: Stale.Ask): View = Ui.card(this).apply {
-        addView(Ui.text(this@HomeActivity, "“${a.task.title}” sudah?", 16f, C.INK, bold = true))
-        addView(Ui.text(this@HomeActivity, "Jadwalnya ${Scheduler.fmt("EEE d MMM, HH.mm", a.block.startTs * 1000)}–${Scheduler.fmt("HH.mm", a.block.endTs * 1000)}", 13f, C.MUTED))
-        addView(LinearLayout(this@HomeActivity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, Ui.dp(this@HomeActivity, 8), 0, 0)
-            addView(smallButton("✓ Sudah", primary = true) { toggleDone(a.task) })
-            addView(smallButton("Geser") { moveStale(a) })
-        })
-        setOnClickListener { openTask(a.task) }
     }
 
     private fun moveStale(a: Stale.Ask) {
@@ -509,7 +520,7 @@ class HomeActivity : Screen() {
             col.addView(Ui.text(this, "Fokus", 15f, C.INK, bold = true))
             col.addView(Ui.text(this, if (n == 0) "Belum ada 🍅 hari ini" else "$n🍅 hari ini · $mins mnt", 12f, C.MUTED))
             row.addView(col)
-            row.addView(smallButton("Mulai ${Pomodoro.config(this).work} mnt", primary = primary) { FocusActivity.startFor(this, null, "") })
+            row.addView(smallButton("Mulai ${Pomodoro.config(this).work} mnt", primary = primary) { focusSheet() })
         }
         card.addView(row)
         card.setOnClickListener { startActivity(Intent(this, FocusActivity::class.java)) }
@@ -591,7 +602,7 @@ class HomeActivity : Screen() {
         // Focus (Pomodoro yang sama dengan layar Fokus, notifikasi, dan widget)
         val p = Pomodoro.state(this); val cfg = Pomodoro.config(this)
         val (n, mins) = Cloud.focusSince(this, Daily.dayStart() * 1000)
-        val focusActions = if (!p.active) listOf(smallButton("Mulai ${cfg.work} mnt", primary = true) { FocusActivity.startFor(this, null, "") })
+        val focusActions = if (!p.active) listOf(smallButton("Mulai ${cfg.work} mnt", primary = true) { focusSheet() })
         else listOf(smallButton(if (p.paused) "Lanjut" else "Jeda") { if (p.paused) Pomodoro.resume(this) else Pomodoro.pause(this); render() },
             smallButton("Stop") { Pomodoro.stop(this); render() })
         val what = if (p.phase == Pomodoro.Phase.WORK) p.title.ifBlank { "Fokus umum" } else Pomodoro.label(p.phase)

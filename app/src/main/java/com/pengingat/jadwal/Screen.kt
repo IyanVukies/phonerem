@@ -471,6 +471,9 @@ abstract class Screen : Activity() {
         v.background = InsetDrawable(d, 0, dp(y), 0, dp(y)); v.setPadding(p[0], p[1], p[2], p[3])
     }
     fun icon(res: Int, tint: Int, size: Int = 20) = ImageView(this).apply { setImageResource(res); setColorFilter(tint); contentDescription = null; layoutParams = LinearLayout.LayoutParams(dp(size), dp(size)) }
+    fun iconButton(res: Int, desc: String, onClick: () -> Unit) = ImageView(this).apply {
+        setImageResource(res); setColorFilter(C.INK); contentDescription = desc; setPadding(dp(13), dp(13), dp(13), dp(13)); layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)); setOnClickListener { onClick() }
+    }
     fun label13(box: LinearLayout, s: String) = box.addView(Ui.text(this, s, 13f, C.MUTED).apply { setPadding(0, dp(10), 0, 0) })
 
     fun field(parent: LinearLayout, label: String, value: String, type: Int): EditText {
