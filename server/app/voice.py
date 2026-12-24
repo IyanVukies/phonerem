@@ -21,6 +21,7 @@ from urllib.parse import urlparse
 from fastapi import HTTPException
 
 from . import db, plan, store
+from .overview import Overview, busy_of
 
 URL, MODEL = "https://api.deepseek.com", "deepseek-flash"
 EAR_URL, EAR_MODEL = "https://api.groq.com/openai/v1", "whisper-large-v3"
@@ -238,9 +239,10 @@ Tiap item:
 - kind: "work" kalau harus duduk mengerjakan (menulis, membaca, menghitung, membuat), "reminder" untuk acara, rapat, telepon, bayar, urusan.
 - priority: 1 kalau disebut penting atau mendesak, 3 kalau disebut santai atau tidak penting, selain itu 2.
 - estimate_min: lamanya dalam menit kalau disebut, selain itu perkiraan wajar.
-- due: "YYYY-MM-DD" kalau ada batas waktu ("paling lambat", "deadline", "sebelum"), atau kalau harinya disebut tanpa jam. Selain itu null.
+- due: "YYYY-MM-DD" kalau ada batas waktu ("paling lambat", "deadline", "sebelum", "Jumat harus selesai", "pastikan hari Minggu sudah beres"). Selain itu null.
+- day: "YYYY-MM-DD" kalau hari mengerjakannya disebut tanpa jam ("besok belajar"). Selain itu null. Jamnya nanti dipilihkan aplikasi.
 - start: "YYYY-MM-DDTHH:MM" kalau jam atau bagian hari ("pagi", "malam") mengerjakannya disebut. Selain itu null.
-- repeat: null, atau {{"freq": "day|week|month", "every": 1, "days": [1], "month_day": null, "time": "19:00", "start_date": null, "until": null}} kalau disebut berulang ("tiap", "setiap", "rutin"). every: 1 sampai 12, misalnya dua minggu sekali = "week" dengan every 2. days hanya untuk "week": 0 Minggu, 1 Senin, sampai 6 Sabtu. month_day hanya untuk "month": tanggal 1 sampai 31, 31 = akhir bulan. time null kalau jamnya tidak disebut. start_date dan until: "YYYY-MM-DD" kalau mulai atau berakhirnya disebut, selain itu null. Kalau repeat terisi, start, due, dan waiting null.
+- repeat: null, atau {{"freq": "day|week|month", "every": 1, "days": [1], "month_day": null, "time": "19:00", "start_date": null, "until": null}} kalau disebut berulang ("tiap", "setiap", "rutin"). every: 1 sampai 12, misalnya dua minggu sekali = "week" dengan every 2. days hanya untuk "week": 0 Minggu, 1 Senin, sampai 6 Sabtu. month_day hanya untuk "month": tanggal 1 sampai 31, 31 = akhir bulan. time null kalau jamnya tidak disebut. start_date dan until: "YYYY-MM-DD" kalau mulai atau berakhirnya disebut, selain itu null. Kalau repeat terisi, start, day, due, dan waiting null.
 - waiting: null, atau {{"for": "siapa", "what": "apa", "chase": "YYYY-MM-DD"}} kalau dia menunggu orang lain. chase = kapan ditagih, null kalau tidak disebut.
 - unsure: nama kolom yang kamu tebak atau tidak jelas, dari: {", ".join(UNSURE)}. Jangan tandai yang jelas.
 - quote: potongan ucapan sumbernya, paling banyak 15 kata.
@@ -250,7 +252,7 @@ Aturan:
 - Kalau dia meralat ("eh bukan", "maksudnya"), pakai yang terakhir. Yang dibatalkan tidak ditulis.
 - "pagi" = 08:00, "siang" = 13:00, "sore" = 16:00, "malam" = 19:00, dan tandai "start". "jam 3" tanpa keterangan berarti 15:00 kalau lebih masuk akal daripada 03:00, dan tandai "start".
 - Kalau jam disebut tanpa hari: pakai jam itu yang terdekat sesudah sekarang, dan tandai "start". Nama hari saja ("Jumat") berarti yang terdekat sesudah hari ini.
-- Kalau hari dan jam sama-sama tidak disebut, jangan menebak: start dan due null.
+- Kalau hari dan jam sama-sama tidak disebut, jangan menebak: start, day, dan due null.
 - Kalau dia minta mengubah, menyelesaikan, atau menghapus task yang sudah ada, jangan buat item; tulis di note bahwa itu dilakukan di aplikasi.
 - Kalau tidak ada pekerjaan sama sekali: items kosong dan alasannya di note, satu kalimat."""
 
@@ -295,7 +297,7 @@ def clean(out: dict, now: datetime, loops: list[dict], plans: list[dict]) -> dic
         due = _day(x.get("due"), lo, hi)
         if x.get("due") and not due or due and due < today:
             un.add("due")
-        start = None
+        start, on = None, _day(x.get("day"), today, hi)
         if x.get("start"):
             m = re.fullmatch(r"(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d)(:\d\d)?.*", x["start"].strip()) if isinstance(x["start"], str) else None
             d = m and CLOCK.fullmatch(m[2]) and _day(m[1], lo, hi)
@@ -321,13 +323,15 @@ def clean(out: dict, now: datetime, loops: list[dict], plans: list[dict]) -> dic
                 un.add("waiting")
             w = None
         if rep:
-            start = due = None
+            start = due = on = None
+        if w:
+            on = None
         for k, v in (("start", start), ("due", due), ("repeat", rep), ("waiting", w)):
             if v is None and not x.get(k):
                 un.discard(k)  # tidak ada isinya, tidak ada yang perlu dicek
         items.append({"title": _text(x["title"], 300), "notes": notes,
                       "project_id": loop_id, "plan_id": pl and pl["id"], "kind": kind, "priority": prio or 2, "estimate_min": est or 60,
-                      "due": due and due.isoformat(), "start": start, "repeat": rep, "waiting": w, "unsure": [u for u in UNSURE if u in un], "quote": _text(x.get("quote"), 200)})
+                      "due": due and due.isoformat(), "start": start, "repeat": rep, "waiting": w, "unsure": [u for u in UNSURE if u in un], "quote": _text(x.get("quote"), 200), "day": None if start or not on else on.isoformat()})
     note = _text(out.get("note"), 300)
     if len(items) > MAX_ITEMS:
         items, note = items[:MAX_ITEMS], f"Hanya {MAX_ITEMS} usulan pertama yang tampil. Sisanya susun terpisah. {note}".strip()
@@ -359,6 +363,53 @@ def _repeat(r, start: str | None, today: date, hi: date, un: set) -> dict | None
             "time": clock, "start_date": first.isoformat(), "until": until and until.isoformat()}
 
 
+def arrange(items: list[dict], now: datetime) -> list[dict]:
+    """Pilihkan jam dari waktu kosong untuk yang tidak menyebut jam: sesudah jadwal yang ada, dalam kapasitas harian, sebelum deadline.
+    Yang dipilihkan ditandai `auto` dan "start" di unsure. Tidak ada slot = tetap tanpa jadwal."""
+    o = Overview(now)
+    opts, today, clock = {**plan.DEFAULTS, **o.opts}, o.today, now.hour * 60 + now.minute + 15
+    busy, load = [*busy_of([b for b in o.blocks if b["end_ts"] > o.now_ts and b["task_id"] not in o.waiting()]), {"date": today, "start": 0, "end": clock}], dict(o.loads)
+
+    def take(i: dict, d: str, s: int) -> None:
+        length = i["estimate_min"]
+        i["start"], i["auto"] = f"{d}T{s // 60:02d}:{s % 60:02d}", True
+        i["unsure"] = [u for u in UNSURE if u in i["unsure"] or u == "start"]
+        busy.append({"date": d, "start": s, "end": s + length})
+        load[d] = load.get(d, 0) + length
+
+    for i in items:
+        if i["start"]:
+            d, (h, m) = i["start"][:10], map(int, i["start"][11:].split(":"))
+            busy.append({"date": d, "start": h * 60 + m, "end": h * 60 + m + i["estimate_min"]})
+            load[d] = load.get(d, 0) + i["estimate_min"]
+    free = [i for i in items if not (i["start"] or i["repeat"] or i["waiting"])]
+    for i in sorted(free, key=lambda i: (i["day"] or i["due"] or "9999", i["priority"])):
+        n, late = i["estimate_min"], i["due"] and i["due"] < today
+        first = today if i["day"] or i["due"] == today else plan.add_days(today, 1)
+        last = i["day"] or (i["due"] if i["due"] and not late else plan.add_days(today, 14))
+        days = [i["day"]] if i["day"] else [plan.add_days(first, k) for k in range(min(60, plan.days_between(first, last)) + 1)]
+        if i["kind"] == "reminder" and i["due"] and not late:
+            days.reverse()  # pengingat paling berguna di hari deadline-nya, kerjaan sedini mungkin
+        for d in days:
+            limit = plan.cap_of(opts, d)
+            if not i["day"] and limit and load.get(d, 0) and load.get(d, 0) + n > limit:
+                continue
+            if (s := plan._slot(d, n, opts, busy)) is not None:
+                take(i, d, s)
+                break
+        else:  # tidak muat di jam kesukaan: harinya sudah pasti atau deadline-nya dekat, jadi cari dari jam 8
+            for d in days if i["day"] or i["due"] and not late else []:
+                if (s := plan._slot(d, n, {**opts, "weekday_start": 480, "weekend_start": 480}, busy)) is not None:
+                    take(i, d, s)
+                    break
+    for i in items:
+        i.setdefault("auto", False)
+        if (d := i.pop("day")) and not i["start"] and not i["due"]:
+            i["due"] = d  # harinya jangan sampai hilang
+            i["unsure"] = [u for u in UNSURE if u in i["unsure"] or u == "due"]
+    return items
+
+
 # ------------------------------------------------------------------ dipakai API
 def parse(text: str) -> dict:
     text = text.replace("\x00", "").strip()
@@ -380,7 +431,9 @@ def parse(text: str) -> dict:
         _used["n"] += 1
         con = db.get_con()
         loops, plans, terms = _names(con)
-        return clean(ask(c, prompt(now, loops, plans, terms), text), now, loops, plans)
+        out = clean(ask(c, prompt(now, loops, plans, terms), text), now, loops, plans)
+        arrange(out["items"], now)
+        return out
     finally:
         _busy.release()
 

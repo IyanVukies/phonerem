@@ -59,3 +59,8 @@ Sama dengan HP (Rekam → teks → Susun task → Cek dulu → Simpan N task, sa
 - Istilah ada di pengaturan `voice.terms` (dipisah koma, paling banyak 600 huruf, ikut sinkron).
 - PC: `listen()` memakai server kalau ada, selain itu whisper.cpp lokal. Kalau gagal dan model lokal ada, lokal dipakai selama semenit sebelum mencoba server lagi. Pilihan "PC ini" (`voiceLocal`) berlaku per PC dan membuat suara tidak pernah dikirim.
 - HP tetap memakai pengenal suara Android.
+
+## Jam dipilihkan (server 0.12, PC 0.17)
+
+- AI mengisi `day` kalau harinya disebut tanpa jam. `arrange()` di server memilihkan `start` untuk usulan tanpa jam, pengulangan, atau menunggu: di jam kesukaan Cicil, tidak bentrok, dalam kapasitas harian, paling lambat hari deadline. Kerja sedini mungkin mulai besok, pengingat di hari deadline-nya. Kalau harinya pasti atau deadline-nya dekat dan jam kesukaan penuh: dari jam 8. Tanpa slot = tanpa jadwal.
+- Yang dipilihkan ditandai `auto: true` dan `start` di `unsure`. PC menulisnya di kartu; HP lama menampilkan "Cek: waktu".

@@ -15,7 +15,7 @@ const today = () => isoDate(new Date());
 const prefStr = (k) => S.prefs[k] && S.prefs[k].value;
 function cicilOpts() {
   const D = { ...Plan.DEFAULTS, cap_weekday: 360, cap_weekend: 360 }, n = (k, d) => (prefStr(k) == null || isNaN(Number(prefStr(k))) ? d : Number(prefStr(k))), days = prefStr("cicil.days");
-  return { len: n("cicil.len", D.len), days: days ? days.split(",").map(Number) : D.days, weekday_start: n("cicil.weekday_start", D.weekday_start), weekend_start: n("cicil.weekend_start", D.weekend_start), cap_weekday: n("cap.weekday", D.cap_weekday), cap_weekend: n("cap.weekend", D.cap_weekend) };
+  return { day_end: D.day_end, len: n("cicil.len", D.len), days: days ? days.split(",").map(Number) : D.days, weekday_start: n("cicil.weekday_start", D.weekday_start), weekend_start: n("cicil.weekend_start", D.weekend_start), cap_weekday: n("cap.weekday", D.cap_weekday), cap_weekend: n("cap.weekend", D.cap_weekend) };
 }
 /** Semua sesi mendatang sebagai [{ date, start, end }] menit. Task selesai/menunggu tidak menyita waktu. */
 function busyList() {

@@ -101,7 +101,8 @@ const Speech = (() => {
       const repeat = bad("repeat", x.repeat, rule(x.repeat, day)), w = !repeat && x.waiting && typeof x.waiting === "object" ? x.waiting : null; bad("waiting", x.waiting, w);
       const m = /^(\d{4}-\d\d-\d\d)T(\d\d:\d\d)$/.exec(typeof x.start === "string" ? x.start : ""), start = !repeat && !w && bad("start", x.start, m && isDate(m[1]) && clock(m[2]) ? m : null);
       const chase = w && isDate(w.chase) && w.chase >= day ? w.chase : null; if (w && !chase) un.add("waiting");
-      items.push({ k: newKey(), on: true, title, notes: typeof x.notes === "string" ? x.notes.trim().slice(0, 10000) : "", ...at, quote,
+      const auto = !!start && x.auto === true; if (auto) un.delete("start"); // jamnya dipilihkan server dari waktu kosong: ditulis di kartu, bukan ditandai "Cek"
+      items.push({ k: newKey(), on: true, auto, title, notes: typeof x.notes === "string" ? x.notes.trim().slice(0, 10000) : "", ...at, quote,
         kind: bad("kind", x.kind, ["work", "reminder"].includes(x.kind) ? x.kind : null) || "reminder", priority: bad("priority", x.priority, int(x.priority, 1, 3)) || 2, estimate_min: bad("estimate", x.estimate_min, int(x.estimate_min, 1, 1440)) || 60,
         due: repeat ? null : bad("due", x.due, isDate(x.due) ? x.due : null), date: start ? start[1] : null, time: start ? start[2] : "", repeat,
         waiting: w && { for: text(w.for, 200), what: text(w.what, 1000), chase: chase || Pl.addWorkdays(day, Pl.CHASE_WORKDAYS) }, unsure: Object.keys(UNSURE).filter((u) => un.has(u)) });

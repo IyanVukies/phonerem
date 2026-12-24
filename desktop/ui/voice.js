@@ -207,7 +207,7 @@ function textView() {
     : V.micErr ? top(V.micErr, null, rec(has ? "Rekam lagi" : "Coba lagi", recStart)) : top(has ? "Ada yang mau ditambah?" : "Ceritakan apa saja yang harus dikerjakan", has ? "Rekaman berikutnya disambung di akhir teks." : "Mis. besok jam 9 rapat TMMIN, revisi bab 3 paling lambat Jumat.", rec(V.starting ? "Menyalakan…" : has ? "Rekam lagi" : "Rekam", recStart))));
   const wait = !!(r || V.busy || V.queue.length), e = V.err;
   swapKids(vcFoot, ...[e || V.ai ? h("div", { class: "vc-err", role: "alert" }, h("span", { class: "grow" }, e ? e.msg : V.ai, !e || e.go === voiceParse ? " Teksmu tetap tersimpan." : ""), e && e.go ? h("button", { type: "button", class: "btn", onclick: () => { V.err = null; e.go(); } }, "Coba lagi") : null) : null,
-    h("div", { class: "row" }, h("span", { class: "muted small grow" }, PC_VOICE() ? `${cloudOn() ? `Suara dikirim ke ${V.hear.host} lewat servermu.` : "Suara diproses di PC ini."} Teksnya dikirim ke AI yang dipasang di servermu.` : "Teksnya dikirim ke AI yang dipasang di servermu."),
+    h("div", { class: "row" }, h("span", { class: "muted small grow" }, PC_VOICE() ? `${cloudOn() ? `Suara dikirim ke ${V.hear.host} lewat servermu.` : V.hear || V.ai ? "Suara diproses di PC ini." : "Suara diproses di PC ini, lebih lambat dan kurang teliti. Supaya lewat Groq, jalankan pasang-suara.sh di server."} Teksnya dikirim ke AI yang dipasang di servermu.` : "Teksnya dikirim ke AI yang dipasang di servermu."),
       has && !V.ask && !wait ? h("button", { type: "button", class: "btn ghost", onclick: () => { const old = { ...d }; voiceClear(); voicePaint(); actToast("Teks dihapus", "Urungkan", () => { if (!V.d.text && !V.d.items.length) { Object.assign(V.d, old); voiceKeep(); render(true); } }); } }, "Hapus") : null,
       d.items.length && !V.ask && !wait ? h("button", { type: "button", class: "btn", onclick: () => { d.step = "check"; voiceKeep(); voicePaint(); } }, `Lihat ${d.items.length} usulan`) : null,
       V.ask ? [h("span", { class: "muted" }, "Menyusun, bisa sampai satu menit"), h("button", { type: "button", class: "btn", onclick: voiceStopAsk }, "Batal")]
@@ -237,11 +237,11 @@ function itemWarn(it, i, edited) {
   if (c) out.push(it.repeat ? h("div", { class: "cap-box" }, c.text) : capBox(get, (d) => { it.date = Repeat.today(d.getTime()); touch(it, "start"); edited(); }));
   return out;
 }
-const touch = (it, ...cols) => { it.unsure = it.unsure.filter((u) => !cols.includes(u)); };
+const touch = (it, ...cols) => { if (cols.includes("start")) it.auto = false; it.unsure = it.unsure.filter((u) => !cols.includes(u)); };
 function itemCard(it, i) {
   const open = V.open === it.k, box = h("article", { class: "vc-card" + (it.on ? "" : " off") + (open ? " open" : ""), "aria-label": it.title });
   const toggle = () => { V.open = open ? null : it.k; closePop(); voicePaint(); };
-  const info = h("div", { class: "vc-info" }), keep = () => { voiceKeep(); draw(); foot(); }, draw = () => info.replaceChildren(...[Speech.marks(it).length ? h("div", {}, h("span", { class: "hchip warn" }, "Cek: " + Speech.marks(it).map((u) => Speech.UNSURE[u]).join(", "))) : null, ...itemWarn(it, i, () => { voiceKeep(); voicePaint(); })].filter(Boolean));
+  const info = h("div", { class: "vc-info" }), keep = () => { voiceKeep(); draw(); foot(); }, draw = () => info.replaceChildren(...[it.auto && it.on ? h("div", { class: "vc-auto" }, "Jamnya dipilihkan dari waktu kosongmu.") : null, Speech.marks(it).length ? h("div", {}, h("span", { class: "hchip warn" }, "Cek: " + Speech.marks(it).map((u) => Speech.UNSURE[u]).join(", "))) : null, ...itemWarn(it, i, () => { voiceKeep(); voicePaint(); })].filter(Boolean));
   const foot = () => { const b = document.getElementById("vc-save"); if (b) b.replaceWith(saveBtn()); };
   draw();
   box.append(h("input", { type: "checkbox", class: "check", checked: it.on, "aria-label": `Ikut disimpan: ${it.title}`, onchange: (e) => { it.on = e.target.checked; voiceKeep(); voicePaint(); } }),
@@ -250,6 +250,14 @@ function itemCard(it, i) {
       h("button", { type: "button", class: "btn ghost muted-btn", onclick: () => { const d = V.d, at = d.items.indexOf(it); d.items.splice(at, 1); if (!d.items.length) d.step = "text"; voiceKeep(); voicePaint();
         actToast(`“${clip(it.title)}” dibuang`, "Urungkan", () => { if (V.d !== d || d.items.includes(it)) return; d.items.splice(Math.min(at, d.items.length), 0, it); d.step = "check"; voiceKeep(); render(true); }); } }, "Buang")));
   return box;
+}
+/** Jam kosong di tanggal itu, supaya memilih tanggal saja sudah cukup. "" kalau penuh. */
+function freeTime(it, date) {
+  const o = cicilOpts(), now = new Date(), len = it.estimate_min || 60, busy = busyList();
+  if (date === today()) busy.push({ date, start: 0, end: now.getHours() * 60 + now.getMinutes() + 15 });
+  for (const x of V.d.items) { const s = x !== it && x.on ? itemSpan(x) : null; if (s) { const a = new Date(s.start_ts * 1000), m = a.getHours() * 60 + a.getMinutes(); busy.push({ date: isoDate(a), start: m, end: m + (s.end_ts - s.start_ts) / 60 }); } }
+  const s = Plan._slot(date, len, o, busy) ?? Plan._slot(date, len, { ...o, weekday_start: 480, weekend_start: 480 }, busy);
+  return s == null ? "" : `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
 }
 function itemForm(it, keep) {
   const again = () => { voiceKeep(); voicePaint(); }, set = (cols, ch) => { Object.assign(it, ch); touch(it, ...[cols].flat()); again(); }, id = (n) => `vc-${n}-${it.k}`;
@@ -261,7 +269,7 @@ function itemForm(it, keep) {
     fld("title", "Judul", inp("title", it.title, "title", (v) => { it.title = v; })),
     h("div", { class: "grid2" }, fld("loop", "Loop", dropdown(projOptions(it.project_id), it.project_id || "", (v) => set("loop", { project_id: v || null, plan_id: null }), "Loop")),
       pls.length ? fld("loop", "Project", dropdown([{ value: "", label: "Task lepas" }, ...pls.map((p) => ({ value: p.id, label: p.name, color: planColor(p) }))], it.plan_id || "", (v) => set("loop", { plan_id: v || null }), "Project")) : null),
-    h("div", { class: "vc-3" }, it.repeat || w ? null : [fld("start", "Tanggal", datePicker(it.date, (v) => set("start", { date: v, time: v ? it.time : "" }), { clear: true, placeholder: "Belum ada", label: "Tanggal", short: true })), it.date ? fld("start", "Jam · hh:mm", inp("time", it.time, "start", (v) => { it.time = v; }, { placeholder: "hh:mm", inputmode: "numeric" }), " vc-nar") : null],
+    h("div", { class: "vc-3" }, it.repeat || w ? null : [fld("start", "Tanggal", datePicker(it.date, (v) => set("start", { date: v, time: v ? it.time || freeTime(it, v) : "" }), { clear: true, placeholder: "Belum ada", label: "Tanggal", short: true })), it.date ? fld("start", "Jam · hh:mm", inp("time", it.time, "start", (v) => { it.time = v; }, { placeholder: "hh:mm", inputmode: "numeric" }), " vc-nar") : null],
       fld("estimate", "Durasi (mnt)", inp("est", it.estimate_min || "", "estimate", (v) => { it.estimate_min = Number(v) || 0; }, { type: "number", min: "1", max: "1440", step: "15" }), " vc-nar"),
       it.repeat ? null : fld("due", "Deadline", datePicker(it.due, (v) => set("due", { due: v }), { clear: true, placeholder: "Belum ada", label: "Deadline", short: true }))),
     h("div", { class: "grid2" }, fld("kind", "Jenis", kindSeg(it.kind, (k) => set("kind", { kind: k }))),

@@ -6,7 +6,7 @@ Satu sistem, tiga bagian yang saling sinkron:
 
 | Bagian | Versi terbaru | Isi |
 |---|---|---|
-| 🖥️ **PC (Windows)** | **0.16.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
+| 🖥️ **PC (Windows)** | **0.17.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
 | 📱 **HP (Android)** | **2.13** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
 | ☁️ **Server** | **0.12.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
 
@@ -15,6 +15,11 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## 🖥️ PC (Windows)
+
+### 0.17.0 — 25 Des · Jam dipilihkan
+- **Usulan sudah ada jamnya.** Kalau jamnya tidak disebut, Timeloo memilihkan dari waktu kosong. Di kartunya tertulis "Jamnya dipilihkan dari waktu kosongmu".
+- **Memilih tanggal saja cukup:** jamnya terisi sendiri dan tetap bisa diganti.
+- Layar Catat suara memberi tahu kalau suara masih diproses di PC karena Groq belum dipasang.
 
 ### 0.16.0 — 25 Des · Suara lebih teliti lewat Groq
 - **Suara jadi teks lewat Groq** (Whisper large-v3), tanpa mengunduh apa pun di PC. Perlu server 0.12 dan `pasang-suara.sh`.
@@ -53,6 +58,7 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 
 ### 0.12.0 — 25 Des · Pengenal suara Groq
 - `POST /v1/voice/hear`: satu potongan suara jadi teks, lewat Groq atau API lain dengan format OpenAI. Suara tidak disimpan di server. Paling banyak 4 jam per hari.
+- Usulan tanpa jam dipilihkan jamnya: tidak bentrok, dalam kapasitas harian, sebelum deadline. Berlaku juga untuk HP tanpa pembaruan aplikasi, di sana ditandai "Cek: waktu".
 - `pasang-suara.sh`: memasang kuncinya, terpisah dari kunci penyusun task.
 - Penyusun task membetulkan salah dengar yang jelas ("hari keinggu" jadi hari Minggu) dan menandainya untuk dicek.
 

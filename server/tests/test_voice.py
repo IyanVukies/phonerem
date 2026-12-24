@@ -59,6 +59,7 @@ def c(tmp_path, monkeypatch, ai):
     db.reset_for_tests(str(tmp_path / "t.db"))
     monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "t.db"))
     monkeypatch.setattr(voice, "datetime", Clock)
+    monkeypatch.setattr(voice, "arrange", lambda items, now: [i.update(due=i["due"] or i["day"]) or i.pop("day") for i in items])  # diuji tersendiri di bawah
     voice._used.update(day="", n=0)
     auth.create_user("tegar", "rahasia-panjang-123")
     k = TestClient(app)
@@ -230,7 +231,7 @@ def test_lebih_dari_30_dikabarkan(c, ai):
 
 def test_perintah_ai_tidak_bertentangan(c, ai):
     say(c, ai); p = ai["seen"][-1][2]["messages"][0]["content"]
-    for x in ('"start_date"', "31 = akhir bulan", "harinya disebut tanpa jam", "15:00", "jam disebut tanpa hari"): assert x in p, x
+    for x in ('"start_date"', "31 = akhir bulan", "hari mengerjakannya disebut tanpa jam", "15:00", "jam disebut tanpa hari"): assert x in p, x
 
 
 @pytest.mark.skipif(os.getuid() != 0, reason="butuh root")
@@ -345,3 +346,43 @@ def test_istilah_ikut_ke_penyusun(c, ai):
     say(c, ai)
     p = ai["seen"][-1][2]["messages"][0]["content"]
     assert "Istilah yang sering dia sebut: Banggai, kertas kerja" in p and "Salah dengar" in p
+
+
+# ------------------------------------------------------------------ jam dipilihkan dari waktu kosong
+ARRANGE = voice.arrange
+
+
+@pytest.fixture()
+def slot(c, monkeypatch):
+    monkeypatch.setattr(voice, "arrange", ARRANGE)  # sekarang Senin 5 Jan 2099 10.00
+
+
+def _sesi(c, start, end):
+    t = c.post("/v1/tasks", json={"title": "Sudah ada"}).json()["id"]
+    assert c.post("/v1/blocks", json={"task_id": t, "start": start + ":00+07:00", "end": end + ":00+07:00"}).status_code < 300
+
+
+def test_jam_dipilihkan(c, ai, slot):
+    _sesi(c, "2099-01-06T19:00", "2099-01-06T20:00")
+    r = say(c, ai, {"title": "Pelajari kertas kerja", "kind": "work", "estimate_min": 90}, {"title": "Laporan ke teman", "kind": "reminder", "estimate_min": 15, "due": "2099-01-11"},
+            {"title": "Rapat", "start": "2099-01-06T20:00", "estimate_min": 60}, {"title": "Belajar", "kind": "work", "day": "2099-01-07", "estimate_min": 60})["items"]
+    a, b, d, e = r
+    assert (d["start"], d["auto"], d["unsure"]) == ("2099-01-06T20:00", False, [])  # yang disebut tidak diubah
+    assert (e["start"], e["auto"], e["unsure"]) == ("2099-01-07T19:00", True, ["start"])
+    assert a["start"] == "2099-01-07T20:00" and a["auto"]  # Selasa malam sisa satu jam: tidak bentrok dengan sesi lama maupun usulan lain
+    assert b["start"] == "2099-01-11T09:00" and b["due"] == "2099-01-11"  # pengingat di hari deadline-nya
+    assert all("day" not in i for i in r)
+
+
+def test_jam_dipilihkan_batasnya(c, ai, slot):
+    i = one(c, ai, day="2099-01-07", estimate_min=300, kind="work"); assert i["start"] == "2099-01-07T08:00"  # tidak muat malam: dari jam 8
+    i = one(c, ai, due="2099-01-05", kind="work", estimate_min=60); assert i["start"] == "2099-01-05T19:00"
+    i = one(c, ai, day="2099-01-07", estimate_min=1200); assert (i["start"], i["due"], i["auto"]) == (None, "2099-01-07", False)  # tidak ada slot: harinya tetap ada
+    i = one(c, ai, repeat={"freq": "day", "every": 1, "time": None}); assert i["start"] is None and i["repeat"]
+    i = one(c, ai, waiting={"for": "Budi", "what": "x", "chase": "2099-01-08"}, day="2099-01-07"); assert i["start"] is None and i["waiting"] and i["due"] is None
+    i = one(c, ai, due="2099-01-01", kind="work"); assert i["start"] == "2099-01-06T19:00" and "due" in i["unsure"]  # deadline sudah lewat: secepatnya
+    c.put("/v1/prefs/cap.weekday", json={"value": 120}); _sesi(c, "2099-01-06T08:00", "2099-01-06T10:00")
+    assert one(c, ai, kind="work", estimate_min=60)["start"] == "2099-01-07T19:00"  # Selasa sudah penuh
+    many = say(c, ai, *[{"title": f"T{n}", "kind": "work", "estimate_min": 120} for n in range(20)])["items"]
+    got = [i["start"] for i in many if i["start"]]
+    assert len(got) == len(set(got)) and got

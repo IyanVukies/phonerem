@@ -534,3 +534,4 @@ textarea.input.note-in { height: 44px; min-height: 44px; padding: 11px 14px; res
 .field.cek > span { color: #6B4E0C; font-weight: 600; } .field.cek .input, .field.cek .seg3 { box-shadow: 0 0 0 2px #EBD9A6; }
 @media (max-height: 760px) { .side > .nav { padding-top: 7px; padding-bottom: 7px; } .side .brand { padding-bottom: 12px; } .side-h { padding-top: 12px; } .side .proj { padding-top: 6px; padding-bottom: 6px; } }
 .vc-terms { width: 300px; min-height: 64px; resize: vertical; font-size: 13px; line-height: 1.45; }
+.vc-auto { color: var(--ok); font-size: 13px; }
