@@ -113,6 +113,7 @@ class VoiceTest : TestKit() {
         val d = Robolectric.buildActivity(VoiceActivity::class.java, tapped()).setup().get(); settle(); assertNotNull("izin ditanya", shadowOf(d).lastRequestedPermission); assertEquals(0, mic.starts.size)
     }
     /** Semua widget yang punya tombolnya: digambar di ukuran biasa, tombolnya membuka layar suara di atas Home. */
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     @Test fun widgetPunyaTombolMikrofon() {
         val now = System.currentTimeMillis(); val r = Reminder("k", now + 47 * 60_000, 1, now + 57 * 60_000, "Bimbingan tesis dengan Pak Dosen", "Lab Sistem Produksi", 10, end = now + 117 * 60_000)
         val cls = Class.forName("com.pengingat.jadwal.Surfaces\$WState"); val con = cls.declaredConstructors[0].apply { isAccessible = true }
