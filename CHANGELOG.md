@@ -8,7 +8,7 @@ Satu sistem, tiga bagian yang saling sinkron:
 |---|---|---|
 | 🖥️ **PC (Windows)** | **0.13.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
 | 📱 **HP (Android)** | **2.11** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
-| ☁️ **Server** | **0.10.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
+| ☁️ **Server** | **0.11.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
 
 Urutan: terbaru di atas. Semua tanggal 2026.
 
@@ -309,6 +309,10 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## ☁️ Server
+
+### 0.11.0 — 24 Des · Catat suara
+- Menyusun usulan task dari teks ucapan lewat AI pilihan sendiri (bawaan DeepSeek). Dipasang sekali: `bash server/deploy/pasang-ai.sh`. Kuncinya hanya ada di server.
+- Yang dikirim ke AI hanya teks ucapan, tanggal, dan nama Loop serta Project. Tidak ada yang disimpan sebelum disetujui di aplikasi.
 
 ### 0.10.0 — 24 Des
 - **Task berulang**: pengulangan disiapkan dua minggu ke depan sebagai task biasa, jadi aplikasi versi lama pun ikut berdering.

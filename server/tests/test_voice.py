@@ -1,0 +1,179 @@
+"""Catat dengan suara: teks -> usulan. AI-nya ditiru dengan server HTTP kecil."""
+import json
+import os
+import stat
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import auth, db, store, voice
+from app.main import app
+
+KEY = "sk-rahasia-sekali-123"
+NOW = datetime(2099, 1, 5, 10, 0, tzinfo=store.WIB)  # Senin
+SERVER = Path(__file__).resolve().parents[1]
+
+
+class Clock(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return NOW
+
+
+@pytest.fixture()
+def ai():
+    seen, box = [], {"reply": lambda b: (200, {"items": [], "note": ""})}
+
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            seen.append((self.path, dict(self.headers), body))
+            code, out = box["reply"](body)
+            raw = out if isinstance(out, bytes) else json.dumps({"choices": [{"message": {"content": out if isinstance(out, str) else json.dumps(out)}}]}).encode()
+            self.send_response(code); self.send_header("Content-Length", str(len(raw))); self.end_headers()
+            try:
+                self.wfile.write(raw)
+            except OSError:
+                pass
+
+        def log_message(self, *a):
+            pass
+
+    s = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    box.update(seen=seen, url=f"http://127.0.0.1:{s.server_port}")
+    yield box
+    s.shutdown()
+
+
+@pytest.fixture()
+def c(tmp_path, monkeypatch, ai):
+    db.reset_for_tests(str(tmp_path / "t.db"))
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "t.db"))
+    monkeypatch.setattr(voice, "datetime", Clock)
+    voice._used.update(day="", n=0)
+    auth.create_user("tegar", "rahasia-panjang-123")
+    k = TestClient(app)
+    k.headers["Authorization"] = "Bearer " + k.post("/v1/auth/login", json={"username": "tegar", "password": "rahasia-panjang-123", "device": "HP"}).json()["token"]
+    voice.save(ai["url"], KEY, "uji")
+    return k
+
+
+def say(c, ai, *items, text="ucapan", note="", code=200):
+    ai["reply"] = lambda b: (200, {"items": list(items), "note": note})
+    r = c.post("/v1/voice/parse", json={"text": text})
+    assert r.status_code == code, r.text
+    return r.json()
+
+
+def one(c, ai, **x):
+    return say(c, ai, {"title": "Uji", **x})["items"][0]
+
+
+def test_lengkap_dan_tidak_menyimpan_apa_pun(c, ai):
+    lab = c.post("/v1/projects", json={"name": "Lab"}).json()["id"]
+    ong = c.post("/v1/projects", json={"name": "OnG"}).json()["id"]
+    c.post("/v1/projects", json={"name": "Arsip rahasia"}); arsip = c.get("/v1/projects").json()[-1]["id"]; c.patch(f"/v1/projects/{arsip}", json={"archived": True})
+    tps = c.post("/v1/plans", json={"loop_id": lab, "name": "Lab TPS"}).json()["plan"]["id"]
+    c.post("/v1/tasks", json={"title": "Task pribadi", "notes": "jangan bocor"})
+    rev = c.get("/v1/sync").json()["rev"]
+    r = say(c, ai, {"title": " Pasang  rak ", "loop": "L2", "project": "P1", "kind": "work", "priority": 1, "estimate_min": 90, "due": None, "start": "2099-01-06T09:00", "repeat": None, "waiting": None, "unsure": [], "quote": "besok jam 9 pasang rak"},
+            {"title": "Kirim laporan", "loop": "l2", "project": None, "due": "2099-01-09", "unsure": ["due", "ngawur", 3]}, text="besok jam 9 pasang rak, terus kirim laporan")
+    a, b = r["items"]
+    assert a == {"title": "Pasang rak", "notes": "", "project_id": lab, "plan_id": tps, "kind": "work", "priority": 1, "estimate_min": 90, "due": None, "start": "2099-01-06T09:00",
+                 "repeat": None, "waiting": None, "unsure": [], "quote": "besok jam 9 pasang rak"}  # Project menentukan Loop-nya
+    assert (b["project_id"], b["plan_id"], b["due"], b["kind"], b["priority"], b["unsure"]) == (ong, None, "2099-01-09", "reminder", 2, ["due"])
+    assert c.get("/v1/sync").json()["rev"] == rev
+    path, head, body = ai["seen"][-1]
+    sent = json.dumps(body, ensure_ascii=False)
+    assert path == "/chat/completions" and head["Authorization"] == "Bearer " + KEY and body["messages"][1]["content"] == "besok jam 9 pasang rak, terus kirim laporan"
+    assert "L1 = Lab" in sent and "P1 = Lab TPS (di L1)" in sent and "2099-01-06 Selasa (besok)" in sent
+    assert not any(x in sent for x in ("Arsip rahasia", "Task pribadi", "jangan bocor", lab, tps)) and "thinking" not in body
+
+
+def test_waktu_yang_aneh_ditandai(c, ai):
+    assert (one(c, ai, start="2099-01-05T09:00")["start"], one(c, ai, start="2099-01-05T09:00")["unsure"]) == ("2099-01-05T09:00", ["start"])  # sudah lewat
+    for bad in ("besok", "2099-02-30T09:00", "2099-01-06T25:00", "2150-01-01T09:00", 5):
+        i = one(c, ai, start=bad); assert (i["start"], i["unsure"]) == (None, ["start"]), bad
+    i = one(c, ai, start="2099-01-06"); assert (i["start"], i["due"], i["unsure"]) == (None, "2099-01-06", ["due", "start"])
+    assert one(c, ai, start="2099-01-06 09:00:00+07:00")["start"] == "2099-01-06T09:00"
+    assert one(c, ai, due="2099-13-01")["unsure"] == ["due"] and one(c, ai, due="2099-01-01")["unsure"] == ["due"]
+    assert one(c, ai, unsure=["start", "due", "repeat", "waiting"])["unsure"] == []  # kosong: tidak ada yang perlu dicek
+
+
+def test_berulang_dan_menunggu(c, ai):
+    i = one(c, ai, start="2099-01-08T19:00", due="2099-01-08", repeat={"freq": "week", "days": [4, 1, 1, 9, "2", True], "every": 1, "time": "19:00"})
+    assert i["start"] is None and i["due"] is None and i["repeat"] == {"freq": "week", "every": 1, "days": [1, 4], "month_day": None, "time": "19:00", "start_date": "2099-01-08", "until": None} and i["unsure"] == []
+    i = one(c, ai, repeat={"freq": "week", "days": [], "time": "7 malam"}); assert (i["repeat"]["days"], i["repeat"]["time"], i["unsure"]) == ([1], None, ["repeat"])
+    i = one(c, ai, repeat={"freq": "month", "month_day": 31, "until": "2098-01-01", "every": 99}); assert (i["repeat"]["month_day"], i["repeat"]["until"], i["repeat"]["every"], i["unsure"]) == (31, None, 1, ["repeat"])
+    i = one(c, ai, repeat={"freq": "year"}, start="2099-01-08T19:00"); assert (i["repeat"], i["start"], i["unsure"]) == (None, "2099-01-08T19:00", ["repeat"])
+    i = one(c, ai, start="2099-01-06T09:00", waiting={"for": "Pak Budi", "what": "data", "chase": None}); assert (i["waiting"], i["start"], i["unsure"]) == ({"for": "Pak Budi", "what": "data", "chase": "2099-01-08"}, None, ["waiting"])
+    assert one(c, ai, waiting={"for": None, "chase": "2099-01-07"})["waiting"] == {"for": "", "what": "", "chase": "2099-01-07"}
+    # hasilnya benar-benar diterima endpoint berulang
+    r = one(c, ai, repeat={"freq": "week", "days": [1], "time": "19:00"})["repeat"]
+    assert c.post("/v1/repeats", json={"title": "x", **r}).status_code == 201
+
+
+def test_jawaban_ngawur_tidak_merusak(c, ai):
+    r = say(c, ai, None, "x", {}, {"title": ""}, {"title": 5}, {"title": "Aman\x00 \ud83d", "notes": 7, "loop": "L9", "project": ["P1"], "kind": "hapus", "priority": 9, "estimate_min": "lama", "unsure": "start", "quote": 1, "repeat": 3, "waiting": "Budi"})
+    assert len(r["items"]) == 1
+    i = r["items"][0]
+    assert (i["title"], i["notes"], i["project_id"], i["plan_id"], i["kind"], i["priority"], i["estimate_min"], i["repeat"], i["waiting"], i["quote"]) == ("Aman", "", None, None, "reminder", 2, 60, None, None, "")
+    assert set(i["unsure"]) == {"loop", "repeat"}
+    assert len(say(c, ai, *[{"title": f"t{n}"} for n in range(80)])["items"]) == voice.MAX_ITEMS
+    assert say(c, ai) == {"items": [], "note": "Tidak ada pekerjaan yang ketemu di teks itu."}
+    ai["reply"] = lambda b: (200, 'Ini hasilnya:\n```json\n{"items": [{"title": "Dalam pagar"}]}\n```')
+    assert c.post("/v1/voice/parse", json={"text": "x"}).json()["items"][0]["title"] == "Dalam pagar"
+
+
+def test_galat_siap_tampil_dan_kunci_tidak_bocor(c, ai, caplog, monkeypatch):
+    def go():
+        r = c.post("/v1/voice/parse", json={"text": "x"}); assert KEY not in r.text and KEY not in caplog.text; return r.status_code, r.json()["detail"]
+    for code, word in ((401, "Kunci AI ditolak"), (402, "Saldo AI habis"), (404, "nama model"), (429, "penuh"), (500, "kode 500")):
+        ai["reply"] = lambda b, k=code: (k, {"error": KEY}); s, d = go(); assert s == 502 and word in d
+    ai["reply"] = lambda b: (200, "maaf"); n = len(ai["seen"]); assert go() == (502, "Jawaban AI tidak bisa dibaca. Coba lagi.") and len(ai["seen"]) == n + 3
+    ai["reply"] = lambda b: (400, "tidak kenal") if "response_format" in b else (200, {"items": [{"title": "Tetap jalan"}]}); assert c.post("/v1/voice/parse", json={"text": "x"}).json()["items"]
+    monkeypatch.setattr(voice, "TIMEOUT", 1); ai["reply"] = lambda b: time.sleep(2) or (200, {}); assert go()[0] == 504
+    voice.save("http://127.0.0.1:9", KEY, "uji"); assert go()[0] == 502
+    for t in ("", "  \n"): assert c.post("/v1/voice/parse", json={"text": t}).status_code == 422
+    assert "terlalu panjang" in c.post("/v1/voice/parse", json={"text": "a" * 12_001}).json()["detail"]
+
+
+def test_status_belum_dipasang_dan_wajib_login(c, ai):
+    assert c.get("/v1/voice/status").json() == {"ready": True, "model": "uji", "host": "127.0.0.1"}
+    assert stat.S_IMODE(os.stat(voice.conf_path()).st_mode) == 0o600
+    voice.save("http://contoh.com", KEY, "uji"); assert c.get("/v1/voice/status").json()["ready"] is False  # kunci tidak boleh lewat http
+    os.remove(voice.conf_path()); assert c.get("/v1/voice/status").json() == {"ready": False, "model": None, "host": None}
+    r = c.post("/v1/voice/parse", json={"text": "x"}); assert r.status_code == 409 and "belum dipasang" in r.json()["detail"]
+    assert KEY not in json.dumps(c.get("/v1/export").json())
+    k = TestClient(app); assert k.get("/v1/voice/status").status_code == 401 and k.post("/v1/voice/parse", json={"text": "x"}).status_code == 401
+
+
+def test_satu_per_satu_dan_batas_harian(c, ai, monkeypatch):
+    go, done = threading.Event(), []
+    ai["reply"] = lambda b: go.wait(5) and (200, {"items": []})
+    t = threading.Thread(target=lambda: done.append(c.post("/v1/voice/parse", json={"text": "x"}).status_code)); t.start()
+    while not voice._busy.locked(): time.sleep(.01)
+    assert c.post("/v1/voice/parse", json={"text": "x"}).status_code == 429
+    t0 = time.time(); assert c.get("/v1/tasks").status_code == 200 and time.time() - t0 < 1  # API lain tidak ikut menunggu
+    go.set(); t.join(); assert done == [200]
+    voice._used["n"] = voice.PER_DAY; assert "hari ini" in c.post("/v1/voice/parse", json={"text": "x"}).json()["detail"]
+
+
+def test_skrip_pasang(c, ai, tmp_path):
+    os.remove(voice.conf_path())
+    def run(answers):  # getpass membaca stdin kalau tidak ada terminal
+        return subprocess.run([sys.executable, "-W", "ignore", "-m", "app.voice"], cwd=SERVER, input=answers, text=True, capture_output=True, start_new_session=True, env=dict(os.environ, PHONEREM_DB=str(tmp_path / "t.db")))
+    ai["reply"] = lambda b: (200, {"items": [{"title": "Telepon bengkel", "start": "2099-01-06T09:00"}]})
+    r = run(f"{ai['url']}\nuji-2\n{KEY}\n"); assert r.returncode == 0 and "Berhasil" in r.stdout and KEY not in r.stdout + r.stderr, r.stdout + r.stderr
+    assert voice.conf() == {"url": ai["url"], "key": KEY, "model": "uji-2"}
+    ai["reply"] = lambda b: (401, "")
+    r = run(f"\n\nsalah\n"); assert r.returncode == 1 and "ditolak" in r.stdout and voice.conf()["key"] == KEY
+    r = run(f"https://lain.contoh\n\n\n"); assert r.returncode == 1 and "kosong" in r.stdout  # kunci lama tidak dikirim ke penyedia lain
