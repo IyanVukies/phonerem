@@ -5,14 +5,14 @@
         <ImageView android:layout_width="14dp" android:layout_height="14dp" android:src="@drawable/ic_w_bell_ring" android:tint="@color/w_accent" android:importantForAccessibility="no" />
         <TextView android:id="@+id/tv_label" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="6dp" android:maxLines="1"
             android:text="Berikutnya" android:textSize="12sp" android:textStyle="bold" android:textColor="@color/w_muted" />
-        <FrameLayout android:id="@+id/btn_mic" android:layout_width="40dp" android:layout_height="32dp" android:layout_marginStart="4dp"
+        <FrameLayout android:id="@+id/btn_mic" android:layout_width="40dp" android:layout_height="28dp" android:layout_marginStart="4dp"
             android:background="@drawable/w_btn_outline" android:contentDescription="Catat suara">
             <ImageView android:layout_width="16dp" android:layout_height="16dp" android:layout_gravity="center" android:src="@drawable/ic_t_mic" android:tint="@color/w_btn_ink" android:importantForAccessibility="no" />
         </FrameLayout>
     </LinearLayout>
     <TextView android:id="@+id/tv_time" android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:text="13.00" android:fontFamily="@font/source_serif" android:textSize="38sp" android:textColor="@color/w_ink" android:includeFontPadding="false" />
-    <TextView android:id="@+id/tv_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+    <TextView android:id="@+id/tv_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp"
         android:text="Bimbingan tesis" android:textSize="14sp" android:textStyle="bold" android:textColor="@color/w_ink" android:maxLines="2" android:ellipsize="end" />
     <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:minHeight="4dp" />
     <TextView android:id="@+id/tv_pill" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/w_pill"

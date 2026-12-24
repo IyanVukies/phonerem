@@ -226,6 +226,7 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ### 2.13 — 24 Des · Mikrofon di widget
 - **Tombol mikrofon di widget** kecil, sedang, tipis, besar, dan Toki lebar: membuka Catat suara dan langsung merekam.
 - Kalau masih ada usulan yang belum disimpan, yang dibuka adalah usulan itu, bukan rekaman baru.
+- Widget tipis: ikonnya tidak lagi menempel di tepi.
 
 ### 2.12 — 24 Des · Catat suara
 - **Catat suara**: ikon mikrofon di Beranda, atau tekan lama ikon aplikasi. Bicara bebas sampai 10 menit, betulkan teksnya, lalu **Susun task**.
