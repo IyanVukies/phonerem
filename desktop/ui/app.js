@@ -896,7 +896,7 @@ function calendarView() {
       const top = bs < d0 ? 0 : Math.max(0, ((bs.getHours() * 60 + bs.getMinutes() - DAY_START * 60) / 60) * HOUR_PX);
       const height = Math.min(H - top, Math.max(22, (((be - bs) / 60e3) / 60) * HOUR_PX - 3));
       const lanePos = ln.n > 1 ? { left: `calc(${(ln.lane * 100) / ln.n}% + 2px)`, right: "auto", width: `calc(${100 / ln.n}% - 4px)` } : {};
-      const el = h("div", { class: "blk" + (height < 50 ? " compact" : "") + (cl.length ? " clash" : ""), draggable: "true",
+      const el = h("div", { class: "blk" + (height < 50 ? " compact" : "") + (height < 30 ? " tiny" : "") + (cl.length ? " clash" : ""), draggable: "true",
         title: `${t ? t.title : b.title || "Blok"} · ${hm(bs)}–${hm(be)}${cl.length ? "\n⚠ " + clashText(cl) : ""}`,
         style: Object.assign({ top: top + "px", height: height + "px", background: mix(c, "#FFFFFF", 0.78), color: mix(c, "#000000", 0.45), opacity: be < now ? 0.55 : 1 }, lanePos),
         ondragstart: (e) => e.dataTransfer.setData("text/plain", "block:" + b.id),

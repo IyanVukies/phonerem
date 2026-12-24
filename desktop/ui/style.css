@@ -174,7 +174,7 @@ textarea.input { height: 90px; padding: 8px 10px; resize: vertical; }
 .swatches button.on { border-color: var(--ink); }
 #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #2B2A27; color: #F5F4ED; padding: 10px 16px; border-radius: 10px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 20; }
 #toast.show { opacity: 1; }
-#undo { position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 16px; max-width: calc(100vw - 32px); background: #2B2A27; color: #F5F4ED; padding: 8px 8px 8px 18px; border-radius: 12px; z-index: 20; }
+#undo { width: max-content; position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 16px; max-width: calc(100vw - 32px); background: #2B2A27; color: #F5F4ED; padding: 8px 8px 8px 18px; border-radius: 12px; z-index: 20; }
 #undo.show { display: flex; }
 #undo span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #undo button { height: 38px; padding: 0 16px; border-radius: 10px; border: 1px solid #55524A; background: #3A3833; color: #F0A081; font-weight: 600; flex: none; }
@@ -506,7 +506,8 @@ textarea.input.note-in { height: 44px; min-height: 44px; padding: 11px 14px; res
 .find-row.on, .find-row:hover { background: var(--accent-soft); } .find-row.done .grow { color: var(--muted); }
 
 /* Task berulang, kapasitas harian, angka mingguan (0.13) */
-.rep { display: inline-flex; margin-left: 6px; color: var(--muted); vertical-align: -1px; } .blk .rep { color: inherit; opacity: .75; margin-left: 4px; vertical-align: -2px; } .blk .rep svg { width: 11px; height: 11px; }
+.rep { display: inline-flex; margin-left: 6px; color: var(--muted); vertical-align: -1px; } .blk .rep { position: absolute; right: 5px; bottom: 4px; margin: 0; color: inherit; opacity: .75; } .blk.tiny:has(.rep) { padding-right: 19px; } .blk .rep svg { width: 11px; height: 11px; }
+.head-s .linkbtn + .linkbtn { margin-left: 16px; } .pills.tight { gap: 6px; } .pills.tight .pill { padding: 0 12px; } .modal:focus { outline: none; }
 .rep-form { display: flex; flex-direction: column; gap: 12px; } .rep-form .row > .input { width: 72px; } .days7 { gap: 5px; flex-wrap: nowrap; } .days7 .pill { flex: 1; min-width: 0; padding: 0; min-height: 34px; font-size: 13px; }
 .rep-row { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); margin-top: -1px; } .rep-row b { font-weight: 600; overflow-wrap: anywhere; } .rep-row .grow { margin-right: 6px; }
 .cap-box { background: #F3E6C4; color: #6B4E0C; border-radius: 12px; padding: 10px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; font-size: 13px; line-height: 1.45; } .cap-box:empty { display: none; } .cap-box .grow { flex: 1 1 180px; } .cap-box .btn { height: 34px; color: var(--ink); }

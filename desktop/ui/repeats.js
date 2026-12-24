@@ -29,7 +29,7 @@ function repeatForm(v, from, o = {}) {
   const set = (f) => () => { if (f && !repOk()) return; v.freq = f; paint(); };
   function paint() {
     hint();
-    swapKids(el, h("div", { class: "pills" }, o.none ? pill("Tidak", !v.freq, set(null)) : null, [["day", "Tiap hari"], ["week", "Tiap minggu"], ["month", "Tiap bulan"]].map(([f, l]) => pill(l, v.freq === f, set(f)))),
+    swapKids(el, h("div", { class: "pills" + (o.none ? " tight" : "") }, o.none ? pill("Tidak", !v.freq, set(null)) : null, [["day", "Tiap hari"], ["week", "Tiap minggu"], ["month", "Tiap bulan"]].map(([f, l]) => pill(l, v.freq === f, set(f)))),
       ...(!v.freq ? [] : [
         v.freq === "week" ? h("div", { class: "pills days7", role: "group", "aria-label": "Hari" }, DAY_ORDER.map((k) => pill(HARI[k], v.days.includes(k), () => { const d = v.days.includes(k) ? v.days.filter((x) => x !== k) : [...v.days, k].sort(); if (d.length) v.days = d; else toast("Pilih minimal satu hari."); paint(); }))) : null,
         v.freq === "month" ? h("div", { class: "row" }, h("span", {}, "Tanggal"), md, h("span", { class: "muted small" }, "31 = hari terakhir bulan")) : null,
@@ -77,7 +77,7 @@ function askScope(t, rule, one) {
   // aturan tidak menyentuh pengulangan yang pernah diubah sendiri atau yang harinya sudah lewat, jadi yang ini diubah langsung
   const direct = t.repeat_own || t.repeat_date < today();
   const m = sheet("Ubah yang mana?", 440, () => [h("div", { class: "muted" }, `“${r.title}” diulang ${low1(Repeat.label(r))}. Pilihan kedua mengubah semua yang belum selesai mulai hari ini.`),
-    h("div", { class: "row end" }, h("button", { class: "btn", onclick: () => { m.close(); write(one); render(true); } }, "Yang ini saja"),
+    h("div", { class: "row" }, h("button", { class: "btn ghost", onclick: () => m.close() }, "Batal"), h("span", { class: "grow" }), h("button", { class: "btn", onclick: () => { m.close(); write(one); render(true); } }, "Yang ini saja"),
       h("button", { class: "btn primary", onclick: () => { m.close(); undoToast("Pengulangan diubah", write([W("PATCH", "/v1/repeats/" + r.id, rule, r.title), direct ? one : null])); keepOpen(r.id); render(true); } }, "Ini dan berikutnya"))]);
 }
 const low1 = (s) => s[0].toLowerCase() + s.slice(1);
@@ -86,13 +86,13 @@ function deleteTask(t) {
   const one = () => { UI.open = null; write(W("DELETE", "/v1/tasks/" + t.id, undefined, t.title), `Task “${t.title}” dihapus`); render(true); }, r = ruleOf(t);
   if (!r || t.status === "done") return one();
   const m = sheet(`Hapus “${t.title}”?`, 440, () => [h("div", { class: "muted" }, `Diulang ${low1(Repeat.label(r))}. Kalau dihentikan, yang belum selesai ikut terhapus dan riwayat yang selesai tetap ada.`),
-    h("div", { class: "row end" }, h("button", { class: "btn", onclick: () => { m.close(); one(); } }, "Yang ini saja"), h("button", { class: "btn danger", onclick: () => { UI.open = null; m.close(); stopRepeat(r); } }, "Hentikan pengulangan"))]);
+    h("div", { class: "row" }, h("button", { class: "btn ghost", onclick: () => m.close() }, "Batal"), h("span", { class: "grow" }), h("button", { class: "btn", onclick: () => { m.close(); one(); } }, "Yang ini saja"), h("button", { class: "btn danger", onclick: () => { UI.open = null; m.close(); stopRepeat(r); } }, "Hentikan pengulangan"))]);
 }
 /** Halaman Loop → Berulang (n). */
 function repeatsModal(loopId) {
   const m = sheet("Berulang", 600, () => { const l = rulesOf(loopId);
     return [h("div", { class: "lcard" }, l.map((r) => { const nx = !r.paused && Repeat.first(r, today());
-      return h("div", { class: "rep-row" }, h("div", { class: "grow" }, h("b", {}, r.title), h("div", { class: "muted small" }, `${Repeat.label(r)}. ${r.paused ? "Dijeda" : nx ? `Berikutnya ${fmtDate(nx)}` : "Tidak ada lagi"}`)),
+      return h("div", { class: "rep-row" }, h("div", { class: "grow" }, h("b", {}, r.title), h("div", { class: "muted small" }, Repeat.label(r)), h("div", { class: "muted small" }, r.paused ? "Dijeda" : nx ? `Berikutnya ${fmtDate(nx)}` : "Tidak ada lagi")),
         h("button", { class: "btn", onclick: () => { write(W("PATCH", "/v1/repeats/" + r.id, { paused: !r.paused }, r.title)); m.paint(); } }, r.paused ? "Lanjut" : "Jeda"),
         h("button", { class: "btn", onclick: () => repeatModal(null, S.repeats[r.id]) }, "Ubah"), h("button", { class: "btn danger", onclick: () => { m.close(); stopRepeat(r); } }, "Hentikan")); })),
     l.length ? null : h("div", { class: "muted" }, "Belum ada yang diulang."), h("div", { class: "row end" }, h("button", { class: "btn", onclick: () => m.close() }, "Tutup"))]; });
