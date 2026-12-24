@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_shortcut_voice"
+        android:shortcutId="catat_suara"
+        android:shortcutShortLabel="@string/voice_label">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetClass="com.pengingat.jadwal.HomeActivity"
+            android:targetPackage="com.pengingat.jadwal" />
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.pengingat.jadwal.VoiceActivity"
+            android:targetPackage="com.pengingat.jadwal" />
+    </shortcut>
+</shortcuts>

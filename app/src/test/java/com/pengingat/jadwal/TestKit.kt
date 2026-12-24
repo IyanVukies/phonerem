@@ -37,6 +37,9 @@ class FakeServer(private val new: Boolean = true, private val repeats: Boolean =
     @Volatile var epoch = "e1"
     /** Kembalikan kode HTTP + detail untuk menggagalkan; null = layani biasa. "putus" = data diterima tapi balasannya hilang, "kosong" = dijawab tanpa isi (proxy tanpa aplikasi di belakangnya). */
     @Volatile var fail: (Req) -> Pair<Int, String>? = { null }
+    /** Balasan /v1/voice/parse; null = server lama (404). */
+    @Volatile var voice: ((JSONObject) -> Pair<Int, String>)? = { 200 to """{"items":[],"note":""}""" }
+    @Volatile var ready = true
     private val gone = LocalDb.TABLES.associateWith { LinkedHashMap<String, JSONObject>() }
     private val ss = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
     val url = "http://127.0.0.1:${ss.localPort}"
@@ -52,7 +55,7 @@ class FakeServer(private val new: Boolean = true, private val repeats: Boolean =
             val (m, p) = lines[0].split(" ")
             val req = Req(h("X-HTTP-Method-Override") ?: m, p, String(buf).takeIf { it.isNotBlank() }?.let { JSONObject(it) })
             val f = fail(req); log += req
-            val (code, out) = if (f != null && f.second != "putus") f.first to if (f.second == "kosong") "" else JSONObject().put("detail", f.second).toString() else serve(req)
+            val (code, out) = if (f != null && f.second != "putus") f.first to if (f.second == "kosong") "" else JSONObject().put("detail", f.second).toString() else if (p.startsWith("/v1/voice/")) voice.let { v -> if (v == null) 404 to """{"detail":"Not Found"}""" else if (m == "GET") 200 to """{"ready":$ready,"model":null,"host":null}""" else v(req.body!!) } else serve(req)
             if (f?.second == "putus") return@use // tutup tanpa menjawab
             val b = out.toByteArray()
             s.getOutputStream().apply { write("HTTP/1.1 $code X\r\nContent-Type: application/json\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n".toByteArray()); write(b); flush() }
@@ -103,12 +106,25 @@ class FakeServer(private val new: Boolean = true, private val repeats: Boolean =
     }
 }
 
+/** Pengenal suara tiruan: tes yang menentukan apa yang "terdengar". */
+class FakeSpeech : Speech {
+    var ev: Speech.Events? = null; val starts = mutableListOf<Boolean>(); var stops = 0; var closed = 0
+    var onStart: (Speech.Events) -> Unit = {}
+    override fun start(segmented: Boolean, ev: Speech.Events) { starts += segmented; this.ev = ev; onStart(ev) }
+    override fun stop() { stops++ }
+    override fun close() { closed++ }
+}
+
 abstract class TestKit {
     val ctx: Context get() = RuntimeEnvironment.getApplication()
 
     @Before fun kit() { TimeZone.setDefault(TimeZone.getTimeZone("Asia/Jakarta")); online(true) }
 
-    @After fun forget() = Today.forget()
+    private val speech = Voice.speech
+    @After fun forget() { Today.forget(); Dictation.hush(); Voice.clear(ctx); Voice.speech = speech }
+
+    /** Pekerjaan di thread lain: tunggu sampai hasilnya terlihat. */
+    fun until(what: String, ok: () -> Boolean) { val t0 = System.currentTimeMillis(); while (!ok()) { assertTrue("terlalu lama: $what", System.currentTimeMillis() - t0 < 10_000); Thread.sleep(30); settle() } }
 
     fun online(on: Boolean) {
         val cm = ctx.getSystemService(ConnectivityManager::class.java); val caps = ShadowNetworkCapabilities.newInstance()
@@ -153,6 +169,7 @@ abstract class TestKit {
             if (x.visibility != View.VISIBLE) return
             val what = "${x.javaClass.simpleName} “${texts(x).joinToString(" ").take(40)}”"
             (x.parent as? ViewGroup)?.let { p -> if (!scroll && p.width > 0 && (x.left < 0 || x.right > p.width + 1)) out += "$what melebar: ${x.left}..${x.right} dari ${p.width}" }
+            (x.parent as? Flow)?.let { p -> if (x.left < p.paddingLeft || x.top < p.paddingTop || x.right > p.width - p.paddingRight + 1) out += "$what terpotong di Flow" }
             if (x is TextView && x !is EditText && x.text.isNotEmpty()) x.layout?.let { l ->
                 if (x.ellipsize == null && (0 until l.lineCount).any { l.getLineMax(it) > x.width - x.compoundPaddingLeft - x.compoundPaddingRight + 2 }) out += "$what teksnya terpotong"
                 if (x.maxLines in 1 until l.lineCount && x.ellipsize == null) out += "$what lebih dari ${x.maxLines} baris"

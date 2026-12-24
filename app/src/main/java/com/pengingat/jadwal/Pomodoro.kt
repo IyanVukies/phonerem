@@ -157,6 +157,7 @@ object Pomodoro {
             else -> Phase.SHORT
         }
         if (s.phase == Phase.LONG) done = 0
+        if (completed) Dictation.hush()
         if (completed) alert(ctx, next, s.title)
         begin(ctx, State(next, s.taskId, s.title, now, now + minutesOf(ctx, next) * MIN, -1, done))
     }
