@@ -83,3 +83,33 @@ def test_random_inputs_same_as_js(tmp_path):
                 L.options(c["need"], c["from"], c["to"], c["opts"], c["busy"], c["earliest"]),
                 L.effort(c["need"], c["p"]["tasks"], c["p"]["blocks"], 1000000), L.health(c["p"], c["today"], 1000000),
                 L.spread(c["from"], c["to"], c["n"]), L.add_workdays(c["from"], c["n"])] == w
+
+
+# ------------------------------------------------------------------ kapasitas & angka mingguan (0.10)
+@pytest.mark.parametrize("k", CASES["suggest_cap"], ids=lambda k: k["name"])
+def test_suggest_cap(k):
+    r = L.suggest(k["need"], k["from"], k["to"], k["opts"], k["busy"], k["load"])
+    assert [[s["date"], s["start"], s["len"]] for s in r["sessions"]] == k["sessions"]
+    assert {f: r[f] for f in ("fits", "short_min", "capacity_min")} == {f: k[f] for f in ("fits", "short_min", "capacity_min")}
+
+
+def test_load():
+    k = CASES["load"]
+    assert {d: L.load(k["blocks"], d, set(k["waiting"])) for d in k["expect"]} == k["expect"]
+    assert L.load(k["blocks"][::-1], "2026-12-28", k["waiting"]) == k["expect"]["2026-12-28"]
+    a = {"task_id": None, "start_ts": 1798423200, "end_ts": 1798423200 + 3600}
+    assert L.load([a, a, {**a, "end_ts": a["end_ts"] + 1800}, {**a, "start_ts": a["start_ts"] + 60}], "2026-12-28") == 90
+
+
+def test_options_cap():
+    """Pilihan 'tidak muat' juga menghormati kapasitas: sesi 3 jam tidak ditawarkan di hari yang sudah berisi 4 jam."""
+    load = {L.add_days("2026-12-28", i): 240 for i in range(5)}
+    a = ("2026-12-28", "2027-01-01", {"cap_weekday": 360, "cap_weekend": 360}, [], None)
+    assert [o["kind"] for o in L.options(540, *a)] == ["longer", "later"]
+    assert [o["kind"] for o in L.options(540, *a, load)] == ["later"]
+
+
+def test_week():
+    k = json.loads((ROOT / "shared" / "week_cases.json").read_text())
+    assert L.week(k["tasks"], k["focus"], k["projects"], k["monday"]) == k["expect"]
+    assert L.week([], [], [], k["monday"]) == {"done": 0, "done_prev": 0, "focus_min": 0, "focus_prev": 0, "loops": []}

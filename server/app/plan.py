@@ -1,6 +1,6 @@
 """Logika inti Project (milestone, langkah berikutnya, cicil, kesehatan) — padanan persis desktop/ui/plan.js.
 
-Tanpa database dan tanpa zona waktu: tanggal = "YYYY-MM-DD", jam = menit sejak 00.00.
+Tanpa database: tanggal = "YYYY-MM-DD", jam = menit sejak 00.00. Hanya loads() dan week() yang mengubah detik ke tanggal WIB.
 Kasus uji bersama: shared/plan_cases.json. Ubah rumus = ubah di plan.js, Plan.kt, dan di sini."""
 
 from datetime import date, timedelta
@@ -10,6 +10,8 @@ STUCK_DAYS = 7      # Macet: selama ini tanpa langkah berikutnya
 CHASE_LIMIT = 2     # sudah ditagih sebanyak ini tanpa balasan = Perlu dicek
 CHASE_WORKDAYS = 3  # tagih lagi setelah sekian hari kerja
 DEFAULTS = {"len": 120, "days": [1, 3, 4, 6], "weekday_start": 19 * 60, "weekend_start": 9 * 60, "day_end": 22 * 60}  # days: 0 = Minggu
+CAP = {"cap_weekday": 360, "cap_weekend": 360}  # kapasitas harian bawaan (menit), 0 = tanpa batas
+TZ_S = 7 * 3600  # Asia/Jakarta
 
 
 def _jsround(x: float) -> int:
@@ -62,6 +64,50 @@ def effort(estimate_min: int | None, tasks: list[dict], blocks: list[dict], now_
     return {"progress_min": progress, "need_min": need, "scheduled_min": min(scheduled, need), "unscheduled_min": max(0, need - scheduled)}
 
 
+# ---- kapasitas harian ----
+def loads(blocks: list[dict], waiting=()) -> dict[str, int]:
+    """{tanggal: menit terpakai}: gabungan sesi, yang bertabrakan dihitung sekali, dipotong tengah malam. Sesi task Menunggu tidak dihitung."""
+    out, end = {}, 0
+    for b in sorted((b for b in blocks if not b.get("task_id") or b["task_id"] not in waiting), key=lambda b: b["start_ts"]):
+        a, z = max(b["start_ts"], end), b["end_ts"]
+        end = max(end, z)
+        while a < z:
+            day = (a + TZ_S) // 86400
+            stop = min(z, (day + 1) * 86400 - TZ_S)
+            out[day] = out.get(day, 0) + stop - a
+            a = stop
+    return {(date(1970, 1, 1) + timedelta(days=d)).isoformat(): _jsround(s / 60) for d, s in out.items()}
+
+
+def load(blocks: list[dict], day: str, waiting=()) -> int:
+    return loads(blocks, waiting).get(day, 0)
+
+
+def cap_of(opts: dict, d: str) -> int:
+    return opts.get("cap_weekend" if dow(d) in (0, 6) else "cap_weekday") or 0
+
+
+# ---- angka mingguan ----
+def week(tasks: list[dict], focus: list[dict], projects: list[dict], monday: str) -> dict:
+    """Task selesai (done_at, ms) dan menit fokus (end_ts, detik) minggu itu dan minggu sebelumnya; per Loop terbanyak dulu, id None = Umum."""
+    a = days_between("1970-01-01", monday) * 86400 - TZ_S
+    span = 7 * 86400
+
+    def done(t0):
+        return sum(1 for t in tasks if t["status"] == "done" and t.get("done_at") and t0 * 1000 <= t["done_at"] < (t0 + span) * 1000)
+
+    def rows(t0):
+        return [f for f in focus if t0 <= f["end_ts"] < t0 + span]
+    loop, order, per = {t["id"]: t.get("project_id") for t in tasks}, [p["id"] for p in projects], {}
+    for f in rows(a):
+        k = loop.get(f.get("task_id"))
+        k = k if k in order else None
+        per[k] = per.get(k, 0) + f["minutes"]
+    ids = sorted((k for k in per if k is not None), key=lambda k: (-per[k], order.index(k))) + ([None] if None in per else [])
+    return {"done": done(a), "done_prev": done(a - span), "focus_min": sum(per.values()), "focus_prev": sum(f["minutes"] for f in rows(a - span)),
+            "loops": [{"id": k, "minutes": per[k]} for k in ids]}
+
+
 # ---- cicil ----
 def _slot(d: str, length: int, o: dict, busy: list[dict]) -> int | None:
     """Mulai di jam kesukaan, mundur per 30 menit kalau bentrok."""
@@ -74,12 +120,16 @@ def _slot(d: str, length: int, o: dict, busy: list[dict]) -> int | None:
     return None
 
 
-def suggest(need: int, from_: str, to: str, opts: dict, busy: list[dict]) -> dict:
-    """need menit antara from_..to (inklusif), satu sesi per hari pilihan. busy: [{date, start, end}] menit."""
+def suggest(need: int, from_: str, to: str, opts: dict, busy: list[dict], load: dict | None = None) -> dict:
+    """need menit antara from_..to (inklusif), satu sesi per hari pilihan. busy: [{date, start, end}] menit.
+    load {tanggal: menit} + opts.cap_weekday/cap_weekend: hari yang sudah terisi dan akan lewat kapasitas dilewati."""
+    load = load or {}
     o = {**DEFAULTS, **opts}
     sessions, left, cap, d = [], need, 0, from_
     while d <= to:
-        s = _slot(d, o["len"], o, busy) if dow(d) in o["days"] else None
+        used, limit = load.get(d, 0), cap_of(o, d)
+        full = limit > 0 and used > 0 and used + o["len"] > limit
+        s = _slot(d, o["len"], o, busy) if dow(d) in o["days"] and not full else None
         if s is not None:
             cap += o["len"]
             if left > 0:
@@ -90,20 +140,20 @@ def suggest(need: int, from_: str, to: str, opts: dict, busy: list[dict]) -> dic
     return {"sessions": sessions, "fits": left <= 0, "capacity_min": cap, "short_min": max(0, left)}
 
 
-def options(need: int, from_: str, to: str, opts: dict, busy: list[dict], earliest: str | None) -> list[dict]:
+def options(need: int, from_: str, to: str, opts: dict, busy: list[dict], earliest: str | None, load: dict | None = None) -> list[dict]:
     """Jalan keluar kalau tidak muat. earliest = tanggal paling awal boleh mulai (None = tidak ditawarkan)."""
     o, out = {**DEFAULTS, **opts}, []
     if earliest and earliest < from_:
-        r = suggest(need, earliest, to, o, busy)
+        r = suggest(need, earliest, to, o, busy, load)
         if r["fits"]:
             out.append({"kind": "earlier", "from": r["sessions"][0]["date"], "sessions": r["sessions"]})
     for length in (60, 120, 180, 240):
         if length > o["len"]:
-            r = suggest(need, from_, to, {**o, "len": length}, busy)
+            r = suggest(need, from_, to, {**o, "len": length}, busy, load)
             if r["fits"]:
                 out.append({"kind": "longer", "len": length, "sessions": r["sessions"]})
                 break
-    far = suggest(need, from_, add_days(to, 180), o, busy)
+    far = suggest(need, from_, add_days(to, 180), o, busy, load)
     if far["fits"]:
         out.append({"kind": "later", "target": far["sessions"][-1]["date"], "sessions": far["sessions"]})
     return out

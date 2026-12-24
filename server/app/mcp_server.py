@@ -21,7 +21,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
-from . import db, plan as L, store
+from . import db, plan as L, repeat as R, store
 from . import priority as P
 from .oauth import PUBLIC_URL, SCOPE, login_page, logo, provider, wordmark
 from .overview import Overview
@@ -56,6 +56,11 @@ mcp = MCPServer(
         "Kepentingan: Tinggi/Normal/Rendah (default Normal). Complexity = tingkat kesulitan (Ringan/Sedang/Berat), "
         "bukan durasi. Jenis task: Pengingat (default: acara, meeting, ujian, urusan) atau Kerja (duduk mengerjakan; "
         "alarmnya punya tombol mulai fokus). Durasi (menit) = panjang tiap sesi. Deadline berbeda dengan jadwal. "
+        "Task berulang (olahraga, kelas, laporan bulanan): `buat_berulang` membuat aturannya; tiap pengulangan jadi task biasa untuk dua minggu "
+        "ke depan, dan daftar hanya menampilkan yang sekarang. Yang terlewat tidak menumpuk: diganti begitu tanggal berikutnya tiba. "
+        "Selesai, geser, atau `ubah_task` hanya mengubah satu pengulangan itu; `ubah_berulang` mengubah aturannya dan yang berikutnya, "
+        "termasuk jeda dan lanjut. Kapasitas harian = batas jam sesi per hari: `usul_cicil` menghindari hari penuh, sedangkan `jadwalkan` dan "
+        "`geser_jadwal` tetap menyimpan tapi membalas `peringatan`; sampaikan ke pengguna dan tawarkan hari lain. "
         "Tidak ada tool hapus: menghapus (dan memulihkan dari Tempat sampah, 30 hari) hanya dilakukan pengguna di aplikasi."
     ),
     version="0.10.0",
@@ -120,6 +125,7 @@ def _now() -> datetime:
 
 
 def _all_blocks() -> list[dict]:
+    R.fresh()
     return [dict(r) for r in db.get_con().execute("SELECT * FROM blocks WHERE deleted = 0")]
 
 
@@ -230,6 +236,10 @@ def _task_view(t: dict, blocks: list[dict], projects: dict, now: datetime, focus
         "jenis": KIND_OUT.get(t.get("kind"), "Pengingat"),
         "deadline": t.get("due"), "durasi_menit": t.get("estimate_min"),
     }
+    if t.get("repeat_id"):
+        rep = store.find(db.get_con(), "repeats", t["repeat_id"])
+        if rep and not rep["deleted"]:
+            v["berulang"] = {"berulang_id": rep["id"], "aturan": R.label(rep), "tanggal": t["repeat_date"]}
     if t.get("subtasks_total"):
         v["subtask"] = f"{t.get('subtasks_done', 0)}/{t['subtasks_total']}"
     if up:
@@ -253,6 +263,11 @@ def _task_view(t: dict, blocks: list[dict], projects: dict, now: datetime, focus
 
 def _tasks_raw(project_id: str | None = None, include_done: bool = False) -> list[dict]:
     return _call(_api().list_tasks, project_id=project_id, status=None, include_done=include_done)
+
+
+def _tasks_shown(project_id: str | None = None, include_done: bool = False) -> list[dict]:
+    """Untuk daftar dan hitungan: dari tiap task berulang cukup pengulangan yang sekarang."""
+    return R.visible(_tasks_raw(project_id, include_done), R.today())
 
 
 def _view_by_id(task_id: str) -> dict:
@@ -289,7 +304,7 @@ def hari_ini(tanggal: Annotated[str | None, Field(description="YYYY-MM-DD; koson
 
 @_tool(annotations=READ, description="Daftar Loop (bidang yang jalan terus: Kuliah, Lab, OnG, Tesis) beserta jumlah task dan Project yang aktif.")
 def daftar_loop() -> list[dict]:
-    tasks, plans = _tasks_raw(), _plans(done=False)
+    tasks, plans = _tasks_shown(), _plans(done=False)
     return [{"id": p["id"], "nama": p["name"], "task_aktif": sum(1 for t in tasks if t.get("project_id") == p["id"]),
              "project_aktif": sum(1 for x in plans if x["loop_id"] == p["id"])}
             for p in _projects().values() if not p["archived"]]
@@ -359,7 +374,7 @@ def detail_project(project: Annotated[str, Field(description="nama/id Project")]
     h = o.health(pid)
     tasks, _, ms = o.of_plan(pid)
     projects, focus = _projects(), _focus_stats()
-    views = {t["id"]: _task_view(t, o.blocks, projects, now, focus) for t in tasks if t["status"] != "done"}
+    views = {t["id"]: _task_view(t, o.blocks, projects, now, focus) for t in R.visible(tasks, o.today) if t["status"] != "done"}
     v = _plan_view(o, o.plans[pid], h)
     v["milestones"] = [_milestone_view(o, m, h["work"][m["id"]]) for m in ms]
     v["task_terbuka"] = [x for x in views.values() if "menunggu" not in x]
@@ -386,7 +401,7 @@ def daftar_task(
     termasuk_selesai: bool = False,
 ) -> list[dict]:
     lid, pid = _place(loop, project)
-    rows = [t for t in _tasks_raw(lid, include_done=termasuk_selesai or status == "selesai") if not pid or t["plan_id"] == pid]
+    rows = [t for t in _tasks_shown(lid, include_done=termasuk_selesai or status == "selesai") if not pid or t["plan_id"] == pid]
     if status:
         rows = [t for t in rows if t["status"] == STATUS_IN[status]]
     if cari:
@@ -421,7 +436,7 @@ def analisis_prioritas(
     matrix: Literal["eisenhower", "impact_complexity", "keduanya"] = "keduanya",
 ) -> dict:
     lid, pid = _place(loop, project)
-    all_rows = [t for t in _tasks_raw(lid, include_done=True) if not pid or t["plan_id"] == pid]
+    all_rows = [t for t in _tasks_shown(lid, include_done=True) if not pid or t["plan_id"] == pid]
     open_rows = [t for t in all_rows if t["status"] != "done" and not t["chase"]]
     projects, blocks, now = _projects(), _all_blocks(), _now()
     out: dict[str, Any] = {"progress": P.progress(all_rows),
@@ -440,29 +455,36 @@ def analisis_prioritas(
     return out
 
 
-@_tool(annotations=READ, description="Rekap satu minggu (Senin–Minggu) untuk weekly review: task selesai, sesi kerja, lewat deadline, dan deadline minggu depan.")
+@_tool(annotations=READ, description="Rekap satu minggu (Senin–Minggu) untuk weekly review: angka minggu ini dibanding minggu lalu, task selesai, sesi kerja, lewat deadline, dan deadline minggu depan.")
 def rekap_minggu(senin: Annotated[str | None, Field(description="YYYY-MM-DD hari Senin; kosong = minggu ini")] = None) -> dict:
     now = _now()
     start = date.fromisoformat(senin) if senin else now.date() - timedelta(days=now.weekday())
     a = datetime(start.year, start.month, start.day, tzinfo=TZ)
     b = a + timedelta(days=7)
-    rows = _tasks_raw(include_done=True)
-    projects, blocks = _projects(), _all_blocks()
-    tasks = {t["id"]: t for t in rows}
+    every = _tasks_raw(include_done=True)
+    projects, blocks, rows = _projects(), _all_blocks(), R.visible(every, now.date().isoformat())
+    tasks = {t["id"]: t for t in every}
     done = [t for t in rows if t["status"] == "done" and t.get("done_at") and a.timestamp() * 1000 <= t["done_at"] < b.timestamp() * 1000]
     sess = sorted((x for x in blocks if a.timestamp() <= x["start_ts"] < b.timestamp()), key=lambda x: x["start_ts"])
     next_a, next_b = b.date(), (b + timedelta(days=7)).date()
     nxt = [t for t in rows if t["status"] != "done" and t.get("due") and next_a.isoformat() <= t["due"] < next_b.isoformat()]
     late = [t for t in rows if t["status"] != "done" and not t["chase"] and t.get("due") and t["due"] < now.date().isoformat()]
     fr = [dict(r) for r in db.get_con().execute(
-        "SELECT task_id, minutes FROM focus WHERE deleted = 0 AND start_ts >= ? AND start_ts < ?",
-        (int(a.timestamp()), int(b.timestamp())))]
+        "SELECT task_id, minutes, end_ts FROM focus WHERE deleted = 0 AND end_ts >= ? AND end_ts < ?",
+        (int(a.timestamp()) - 7 * 86400, int(b.timestamp())))]
+    # fokus di pengulangan yang kemudian terlewat tetap milik Loop-nya
+    tasks.update({r["id"]: dict(r) for r in db.get_con().execute("SELECT * FROM tasks WHERE missed = 1")})
+    w = L.week(list(tasks.values()), fr, list(projects.values()), start.isoformat())
+    fr = [r for r in fr if r["end_ts"] >= a.timestamp()]
     per: dict[str, int] = {}
     for r in fr:
         key = (tasks.get(r["task_id"] or "") or {}).get("title") or "Fokus umum"
         per[key] = per.get(key, 0) + r["minutes"]
     return {
         "minggu": f"{start.isoformat()} s.d. {(b - timedelta(days=1)).date().isoformat()}",
+        "angka": {"task_selesai": w["done"], "task_selesai_minggu_lalu": w["done_prev"],
+                  "menit_fokus": w["focus_min"], "menit_fokus_minggu_lalu": w["focus_prev"],
+                  "fokus_per_loop": [{"loop": projects[x["id"]]["name"] if x["id"] else "Umum", "menit": x["minutes"]} for x in w["loops"]]},
         "pomodoro": {"jumlah": len(fr), "menit_fokus": sum(r["minutes"] for r in fr),
                      "per_task_menit": dict(sorted(per.items(), key=lambda kv: -kv[1]))},
         "selesai": [_task_view(t, blocks, projects, now) for t in done],
@@ -519,6 +541,7 @@ def buat_task(
 
 @_tool(annotations=WRITE, description=(
     "Ubah task: judul, status (belum/jalan/selesai), kepentingan, complexity, deadline, durasi, Loop, Project, milestone, catatan. "
+    "Task berulang: hanya pengulangan ini yang berubah (semuanya: ubah_berulang). "
     "Durasi yang diubah ikut mengubah panjang sesi yang belum lewat. deadline='' untuk menghapus deadline."))
 def ubah_task(
     task_id: str,
@@ -575,7 +598,7 @@ def centang_subtask(subtask_id: str, selesai: bool = True) -> dict:
 
 @_tool(annotations=WRITE, description=(
     "Jadwalkan sesi kerja untuk task. Sesi akan BERDERING di HP & PC sebelum mulai (default 10 menit). "
-    "Durasi default = durasi task (atau 60 menit)."))
+    "Durasi default = durasi task (atau 60 menit). `peringatan` = hari itu lewat kapasitas harian: sampaikan ke pengguna."))
 def jadwalkan(
     task_id: str,
     mulai: Annotated[str, Field(description="YYYY-MM-DDTHH:MM (zona +07:00), mis. 2026-12-15T09:30")],
@@ -592,10 +615,11 @@ def jadwalkan(
     m = durasi_menit or t.get("estimate_min") or 60
     b = _call(api.create_block, api.BlockIn(task_id=task_id, start=start.isoformat(), end=(start + timedelta(minutes=m)).isoformat(),
                                             ring=dering_menit_sebelum > 0, ring_lead_min=dering_menit_sebelum or 10))
-    return _session_view(b, {t["id"]: t}, _projects())
+    return _with_warning(_session_view(b, {t["id"]: t}, _projects()), b)
 
 
-@_tool(annotations=WRITE, description="Geser sesi kerja ke waktu lain dan/atau ubah durasinya.")
+@_tool(annotations=WRITE, description=(
+    "Geser sesi kerja ke waktu lain dan/atau ubah durasinya. `peringatan` = hari itu lewat kapasitas harian: sampaikan ke pengguna."))
 def geser_jadwal(
     sesi_id: str,
     mulai: Annotated[str | None, Field(description="YYYY-MM-DDTHH:MM (+07:00)")] = None,
@@ -609,7 +633,130 @@ def geser_jadwal(
     m = durasi_menit or (cur["end_ts"] - cur["start_ts"]) // 60
     b = _call(api.update_block, sesi_id, api.BlockPatch(start=start.isoformat(), end=(start + timedelta(minutes=m)).isoformat()))
     tasks = {t["id"]: t for t in _tasks_raw(include_done=True)}
-    return _session_view(b, tasks, _projects())
+    return _with_warning(_session_view(b, tasks, _projects()), b)
+
+
+def _with_warning(v: dict, b: dict) -> dict:
+    text = Overview(_now()).over(b)
+    return {**v, "peringatan": text} if text else v
+
+
+# ------------------------------------------------------------------ task berulang
+_HARI = ("minggu", "senin", "selasa", "rabu", "kamis", "jumat", "sabtu")
+Hari = Literal["senin", "selasa", "rabu", "kamis", "jumat", "sabtu", "minggu"]
+FREQ_IN = {"harian": "day", "mingguan": "week", "bulanan": "month"}
+
+
+def _repeats() -> list[dict]:
+    return _call(_api().list_repeats)
+
+
+def _repeat_view(r: dict) -> dict:
+    today = R.today()
+    v = {"id": r["id"], "judul": r["title"], "aturan": R.label(r), **_home(r, _projects()), "durasi_menit": r["estimate_min"],
+         "mulai": r["start_date"], "sampai": r["until"], "dijeda": r["paused"]}
+    v["berikutnya"] = [] if r["paused"] else R.dates(r, max(today, r["start_date"]), L.add_days(max(today, r["start_date"]), 1200))[:3]
+    if r["time"]:
+        v["dering"] = f"{r['ring_lead_min']} menit sebelum" if r["ring"] else "tanpa dering"
+    if r["notes"]:
+        v["catatan"] = r["notes"]
+    return v
+
+
+@_tool(annotations=READ, description="Daftar aturan task berulang: jadwalnya, tiga tanggal berikutnya, dan yang sedang dijeda.")
+def daftar_berulang(loop: Annotated[str | None, Field(description="nama/id Loop; kosong = semua")] = None) -> list[dict]:
+    lid = _loop_id(loop) if loop else None
+    return [_repeat_view(r) for r in _repeats() if not lid or r["project_id"] == lid]
+
+
+@_tool(annotations=WRITE, description=(
+    "Buat task yang berulang tiap hari, minggu, atau bulan. Dengan jam: tiap pengulangan punya sesi yang akan BERDERING. "
+    "Tanpa jam: jatuh tempo di tanggalnya. task_id menjadikan task yang sudah ada sebagai pengulangan pertama."))
+def buat_berulang(
+    judul: str,
+    ulangi: Literal["harian", "mingguan", "bulanan"],
+    hari: Annotated[list[Hari] | None, Field(description="wajib untuk mingguan")] = None,
+    tanggal: Annotated[int | None, Field(ge=1, le=31, description="wajib untuk bulanan; 31 = akhir bulan")] = None,
+    tiap: Annotated[int, Field(ge=1, le=12, description="2 = dua hari/minggu/bulan sekali")] = 1,
+    jam: Annotated[str | None, Field(description="HH:MM (+07:00); kosong = tanpa jam")] = None,
+    durasi_menit: Annotated[int | None, Field(ge=5, le=24 * 60, description="kosong = 60 menit kalau ada jamnya")] = None,
+    mulai: Annotated[str | None, Field(description="YYYY-MM-DD; kosong = hari ini")] = None,
+    sampai: Annotated[str | None, Field(description="YYYY-MM-DD; kosong = terus")] = None,
+    loop: Annotated[str | None, Field(description="nama/id Loop; tidak perlu kalau project diisi")] = None,
+    project: Annotated[str | None, Field(description="nama/id Project")] = None,
+    kepentingan: Literal["tinggi", "normal", "rendah"] | None = None,
+    complexity: Literal["ringan", "sedang", "berat"] | None = None,
+    jenis: Annotated[Literal["pengingat", "kerja"] | None, Field(description="kosong = pengingat")] = None,
+    catatan: str | None = None,
+    dering_menit_sebelum: Annotated[int, Field(ge=0, le=180, description="0 = tanpa dering")] = 10,
+    task_id: str | None = None,
+) -> dict:
+    api = _api()
+    lid, pid = _place(loop, project)
+    body: dict[str, Any] = {}
+    if task_id:  # yang tidak disebut mengikuti task-nya
+        t = _try(lambda: api._get("tasks", task_id))
+        body.update({k: t[k] for k in ("notes", "project_id", "plan_id", "priority", "complexity", "kind", "estimate_min")}, task_id=task_id)
+    if lid or pid:
+        body.update(project_id=lid, plan_id=pid)
+    body.update(title=judul, freq=FREQ_IN[ulangi], every=tiap, days=[_HARI.index(h) for h in hari] if hari else None, month_day=tanggal,
+                time=jam or None, start_date=mulai or None, until=sampai or None, ring=dering_menit_sebelum > 0,
+                ring_lead_min=dering_menit_sebelum or 10, **_attrs(kepentingan, complexity, None))
+    if durasi_menit:
+        body["estimate_min"] = durasi_menit
+    if catatan is not None:
+        body["notes"] = catatan
+    if jenis:
+        body["kind"] = KIND_IN[jenis]
+    return _repeat_view(_call(api.create_repeat, api.RepeatIn(**body))["repeat"])
+
+
+@_tool(annotations=WRITE, description=(
+    "Ubah aturan berulang: pengulangan hari ini dan berikutnya ikut berubah, kecuali yang pernah diubah sendiri. "
+    "jeda=true menghentikan sementara, jeda=false melanjutkan. Menghapus aturan hanya bisa di aplikasi."))
+def ubah_berulang(
+    berulang: Annotated[str, Field(description="id atau judul aturan")],
+    judul: str | None = None,
+    ulangi: Literal["harian", "mingguan", "bulanan"] | None = None,
+    hari: list[Hari] | None = None,
+    tanggal: Annotated[int | None, Field(ge=1, le=31)] = None,
+    tiap: Annotated[int | None, Field(ge=1, le=12)] = None,
+    jam: Annotated[str | None, Field(description="HH:MM, atau '' untuk tanpa jam")] = None,
+    durasi_menit: Annotated[int | None, Field(ge=5, le=24 * 60)] = None,
+    sampai: Annotated[str | None, Field(description="YYYY-MM-DD, atau '' untuk terus")] = None,
+    loop: Annotated[str | None, Field(description="nama/id Loop, atau '' untuk tanpa Loop")] = None,
+    project: Annotated[str | None, Field(description="nama/id Project, atau '' untuk melepas")] = None,
+    kepentingan: Literal["tinggi", "normal", "rendah"] | None = None,
+    complexity: Literal["ringan", "sedang", "berat", "kosong"] | None = None,
+    jenis: Literal["pengingat", "kerja"] | None = None,
+    catatan: str | None = None,
+    dering_menit_sebelum: Annotated[int | None, Field(ge=0, le=180, description="0 = tanpa dering")] = None,
+    jeda: Annotated[bool | None, Field(description="true = jeda, false = lanjutkan")] = None,
+) -> dict:
+    api, ch = _api(), _attrs(kepentingan, complexity, None)
+    ch.update({k: x for k, x in (("title", judul), ("month_day", tanggal), ("every", tiap), ("estimate_min", durasi_menit)) if x})
+    ch.update({k: x or None for k, x in (("time", jam), ("until", sampai)) if x is not None})
+    if ulangi:
+        ch["freq"] = FREQ_IN[ulangi]
+    if hari:
+        ch["days"] = [_HARI.index(h) for h in hari]
+    lid, pid = _place(loop, project)
+    if loop == "" or lid:
+        ch["project_id"] = lid
+    if project == "" or pid:
+        ch["plan_id"] = pid
+    if jenis:
+        ch["kind"] = KIND_IN[jenis]
+    if catatan is not None:
+        ch["notes"] = catatan
+    if dering_menit_sebelum is not None:
+        ch.update(ring=dering_menit_sebelum > 0, **({"ring_lead_min": dering_menit_sebelum} if dering_menit_sebelum else {}))
+    if jeda is not None:
+        ch["paused"] = jeda
+    if not ch:
+        raise ValueError("Tidak ada yang diubah")
+    rid = _pick(_repeats(), berulang, "Task berulang")
+    return _repeat_view(_call(api.update_repeat, rid, api.RepeatPatch(**ch)))
 
 
 # ------------------------------------------------------------------ Project: milestone, catatan, menunggu, cicil
@@ -811,9 +958,6 @@ def selesai_menunggu(task_id: str) -> dict:
     return _view_by_id(task_id)
 
 
-_HARI = ("minggu", "senin", "selasa", "rabu", "kamis", "jumat", "sabtu")
-
-
 def _sessions_view(sessions: list[dict]) -> list[dict]:
     """Bentuknya bisa langsung dikirim ke pasang_cicil."""
     return [{"mulai": f"{s['date']}T{s['start'] // 60:02d}:{s['start'] % 60:02d}", "durasi_menit": s["len"],
@@ -823,7 +967,7 @@ def _sessions_view(sessions: list[dict]) -> list[dict]:
 @_tool(annotations=READ, description=(
     "Usulkan jadwal cicilan untuk sisa jam sebuah milestone, satu sesi per hari pilihan, menghindari jadwal lain. TIDAK menyimpan apa pun. "
     "Kalau tidak muat, disertakan pilihan jalan keluar: mulai lebih awal, sesi lebih panjang, atau target mundur. "
-    "Kalender luar di HP tidak terlihat dari sini. Setelah pengguna setuju, kirim `sesi` pilihannya ke pasang_cicil."))
+    "Hari yang sudah penuh menurut kapasitas harian pengguna dilewati. Kalender luar di HP tidak terlihat dari sini. Setelah pengguna setuju, kirim `sesi` pilihannya ke pasang_cicil."))
 def usul_cicil(
     milestone_id: str,
     menit_per_sesi: Annotated[int | None, Field(ge=30, le=480, description="kosong = kebiasaan pengguna")] = None,
@@ -842,7 +986,7 @@ def usul_cicil(
     opts = {**L.DEFAULTS, **w["opts"], **({"len": menit_per_sesi} if menit_per_sesi else {}),
             **({"days": [_HARI.index(h) for h in hari]} if hari else {})}
     need, to = w["unscheduled_min"], m["target"] or L.add_days(w["from"], 180)
-    r = L.suggest(need, w["from"], to, opts, w["busy"])
+    r = L.suggest(need, w["from"], to, opts, w["busy"], w["load"])
     v = {"project": o.plans[m["plan_id"]]["name"], **_milestone_view(o, m, w), "perlu_dijadwalkan": _dur(need),
          "rentang": f"{w['from']} s.d. {to}", "ritme": f"{_dur(opts['len'])} di {', '.join(_HARI[d].capitalize() for d in sorted(opts['days']))}",
          "muat": r["fits"], "sesi": _sessions_view(r["sessions"])}
@@ -852,7 +996,7 @@ def usul_cicil(
         v["pilihan"] = [{"cara": {"earlier": f"Mulai lebih awal, {x.get('from')}", "longer": f"Sesi jadi {_dur(x.get('len') or 0)}",
                                   "later": f"Target milestone mundur ke {x.get('target')} (ubah juga lewat ubah_milestone)"}[x["kind"]],
                          "sesi": _sessions_view(x["sessions"])}
-                        for x in L.options(need, w["from"], to, opts, w["busy"], w["earliest"])]
+                        for x in L.options(need, w["from"], to, opts, w["busy"], w["earliest"], w["load"])]
     return v
 
 

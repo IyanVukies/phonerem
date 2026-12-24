@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from fastapi.testclient import TestClient
 
-from app import auth, db, plan as L
+from app import auth, db, plan as L, repeat
 from app.main import app
 from app.mcp_server import TZ
 
@@ -291,3 +291,82 @@ def test_mcp_cicil(m):
     assert (t["title"], t["kind"], t["estimate_min"], t["plan_id"], t["project_id"]) == ("Prototipe", "work", 120, p["id"], "L")
     lain = tool("buat_task", judul="lepas", loop="Lab")
     assert "bukan milik" in err("pasang_cicil", milestone_id=a["id"], sesi=sesi, task_id=lain["id"])
+
+
+# ------------------------------------------------------------------ berulang, kapasitas, angka mingguan (0.10)
+def test_mcp_berulang(m, monkeypatch):
+    tool, rest, err = m
+    r = tool("buat_berulang", judul="Olahraga", ulangi="harian", jam="23:30", durasi_menit=15, loop="Lab", dering_menit_sebelum=5)
+    assert (r["aturan"], r["loop"], r["berikutnya"], r["dering"]) == ("Tiap hari, 23.30", "Lab", [_in(0), _in(1), _in(2)], "5 menit sebelum")
+    assert len(rest("GET", "tasks")) == 14
+    [t] = tool("daftar_task")  # hanya yang sekarang
+    assert t["berulang"] == {"berulang_id": r["id"], "aturan": "Tiap hari, 23.30", "tanggal": _in(0)}
+    assert {x["nama"]: x["task_aktif"] for x in tool("daftar_loop")} == {"Lab": 1, "Kuliah": 0}
+    pa = tool("analisis_prioritas")
+    assert pa["progress"]["total"] == 1 and sum(map(len, pa["eisenhower"].values())) == 1
+    assert [s["judul"] for s in tool("hari_ini", tanggal=_in(3))["sesi"]] == ["Olahraga"]  # jadwal tetap memakai semua sesi
+    tool("ubah_task", task_id=t["id"], status="selesai")
+    assert [x["berulang"]["tanggal"] for x in tool("daftar_task")] == [_in(1)]
+
+    u = tool("ubah_berulang", berulang="olah", judul="Lari", ulangi="mingguan", hari=["senin", "kamis"], jam="06:00", dering_menit_sebelum=0)
+    assert (u["judul"], u["aturan"], u["dering"]) == ("Lari", "Tiap Sen dan Kam, 06.00", "tanpa dering")
+    assert tool("ubah_berulang", berulang="Lari", jeda=True)["berikutnya"] == [] and tool("daftar_berulang")[0]["dijeda"] is True
+    assert len(tool("ubah_berulang", berulang="Lari", jeda=False, jam="")["berikutnya"]) == 3 and tool("daftar_berulang", loop="Kuliah") == []
+    assert "hari" in err("buat_berulang", judul="x", ulangi="mingguan") and "Tidak ada yang diubah" in err("ubah_berulang", berulang="Lari")
+    assert "tidak ditemukan" in err("ubah_berulang", berulang="Renang", jeda=True)
+
+    a = tool("buat_task", judul="Laporan", loop="Kuliah", catatan="isi", durasi_menit=45)
+    b = tool("buat_berulang", judul="Laporan bulanan", ulangi="bulanan", tanggal=31, task_id=a["id"])
+    assert (b["aturan"], b["loop"], b["catatan"], b["durasi_menit"]) == ("Tiap akhir bulan", "Kuliah", "isi", 45)
+    assert tool("detail_task", task_id=a["id"])["berulang"]["berulang_id"] == b["id"]
+    assert err("buat_berulang", judul="x", ulangi="harian", task_id="tidak-ada")
+
+
+def test_mcp_peringatan_kapasitas(m):
+    tool, rest, err = m
+    d = next(_in(i) for i in range(2, 9) if L.dow(_in(i)) == 3)  # Rabu
+    n = L.add_days(d, 1)
+    t = tool("buat_task", judul="Bab 3")["id"]
+    rest("POST", "blocks", {"title": "Kelas", "start": f"{d}T08:00:00+07:00", "end": f"{d}T13:00:00+07:00"})
+    assert "peringatan" not in tool("jadwalkan", task_id=t, mulai=f"{d}T13:00", durasi_menit=60)  # pas 6 jam
+    rest("POST", "blocks", {"title": "Bentrok", "start": f"{n}T19:30:00+07:00", "end": f"{n}T20:00:00+07:00"})
+    s = tool("jadwalkan", task_id=t, mulai=f"{d}T19:00", durasi_menit=90)
+    lain = L.add_days(d, 2)
+    assert "sudah 6 jam. Dengan ini jadi 7,5 dari 6 jam." in s["peringatan"] and s["peringatan"].endswith(f"({lain}).")
+    assert "peringatan" not in tool("geser_jadwal", sesi_id=s["sesi_id"], mulai=f"{lain}T19:00")
+    assert "peringatan" in tool("geser_jadwal", sesi_id=s["sesi_id"], mulai=f"{d}T20:00")
+    assert rest("PUT", "prefs/cap.weekday", {"value": 0})["value"] == "0"
+    assert "peringatan" not in tool("geser_jadwal", sesi_id=s["sesi_id"], mulai=f"{d}T21:00")
+    assert "detail" in rest("PUT", "prefs/cap.weekend", {"value": 1441})
+
+
+def test_mcp_cicil_kapasitas(m):
+    tool, rest, err = m
+    p = tool("buat_project", loop="Lab", nama="TPS", milestones=[{"judul": "A", "jam": 4, "target": _in(30)}])
+    a = p["milestones"][0]["id"]
+    first = tool("usul_cicil", milestone_id=a)["sesi"][0]["mulai"]
+    # pagi sudah 5 jam: tidak bentrok dengan jam cicil, tapi 5 + 2 lewat dari 6
+    h = "14" if first.endswith("09:00") else "08"
+    rest("POST", "blocks", {"title": "Kelas", "start": f"{first[:10]}T{h}:00:00+07:00", "end": f"{first[:10]}T{int(h) + 5}:00:00+07:00"})
+    assert first[:10] not in [s["mulai"][:10] for s in tool("usul_cicil", milestone_id=a)["sesi"]]
+    for k in ("cap.weekday", "cap.weekend"):
+        rest("PUT", f"prefs/{k}", {"value": 480})
+    assert tool("usul_cicil", milestone_id=a)["sesi"][0]["mulai"] == first
+
+
+def test_mcp_rekap_angka(m, monkeypatch):
+    tool, rest, err = m
+    t = tool("buat_berulang", judul="Baca", ulangi="harian", loop="Lab") and tool("daftar_task")[0]
+    now = int(datetime.now(TZ).timestamp())
+    rest("POST", "focus", {"task_id": t["id"], "start_ts": now - 1500, "end_ts": now, "minutes": 25})
+    rest("POST", "focus", {"start_ts": now - 60, "end_ts": now, "minutes": 1})
+    rest("POST", "focus", {"start_ts": now - 7 * 86400 - 60, "end_ts": now - 7 * 86400, "minutes": 9})
+    x = tool("buat_task", judul="x")
+    tool("ubah_task", task_id=x["id"], status="selesai")
+    want = {"task_selesai": 1, "task_selesai_minggu_lalu": 0, "menit_fokus": 26, "menit_fokus_minggu_lalu": 9,
+            "fokus_per_loop": [{"loop": "Lab", "menit": 25}, {"loop": "Umum", "menit": 1}]}
+    r = tool("rekap_minggu")
+    assert r["angka"] == want and r["pomodoro"]["menit_fokus"] == 26
+    with db.tx() as con:  # besoknya pengulangan itu terlewat: fokusnya tetap milik Lab
+        repeat.roll(con, _in(1))
+    assert rest("GET", "sync")["tasks"] and tool("rekap_minggu")["angka"] == want
