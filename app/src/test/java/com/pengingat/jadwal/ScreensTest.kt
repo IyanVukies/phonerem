@@ -26,7 +26,7 @@ import java.util.Calendar
 class ScreensTest : TestKit() {
     private lateinit var s: FakeServer
     private var tag = "411"
-    @Before fun up() { s = FakeServer(); seed(s); login(s.url); sync(); assertEquals(9, Cloud.api(ctx)) }
+    @Before fun up() { s = FakeServer(); seed(s); login(s.url); sync(); assertEquals(10, Cloud.api(ctx)) }
     @After fun down() { settle(); s.stop() }
 
     private fun home() = Robolectric.buildActivity(HomeActivity::class.java).setup().get().also { settle() }
@@ -53,7 +53,7 @@ class ScreensTest : TestKit() {
         tap(root(b), "Selesai"); has(root(dialog()), "Mantap. Berikutnya apa?"); has(root(dialog()), "Program update stok"); has(root(dialog()), "Lainnya"); look(root(dialog()), "berikutnya"); dialog().dismiss()
         tap(root(b), "Buka semua catatan"); has(root(b), "Alasan: lebih ramping untuk GAME 7"); has(root(b), "github.com"); look(root(b), "catatan")
         val t = Robolectric.buildActivity(TrashActivity::class.java).setup().get(); settle(); has(root(t), "Percobaan"); has(root(t), "Versi lain"); look(root(t), "sampah")
-        a.reviewSheet(sunday()); has(root(dialog()), "hari tanpa langkah berikutnya"); look(root(dialog()), "tinjau"); dialog().dismiss()
+        a.reviewSheet(sunday()); has(root(dialog()), "Task selesai"); tap(root(dialog()), "Lanjut"); has(root(dialog()), "hari tanpa langkah berikutnya"); look(root(dialog()), "tinjau"); dialog().dismiss()
         Cloud.updateTask(ctx, "tag", j("chase" to today)); settle(); a = home(); has(root(a), "Tag stiker 20 lembar sudah ada?"); assertFalse("kartu tagih tidak mencuri fokus", a.typing()); look(root(a), "tagih"); tap(root(a), "Tagih"); has(root(dialog()), "Salin pesan"); look(root(dialog()), "tagih_lembar"); dialog().dismiss()
         online(false); s.fail = { 503 to "" }; Cloud.updateTask(ctx, "rapat", j("status" to "doing")); Cloud.createTask(ctx, "Cek slide kick-off", "ong"); settle(); a = home(); has(root(a), "Tanpa internet."); tap(root(a), "Task"); has(root(a), "Belum terkirim"); has(root(a), "2 perubahan menunggu"); look(root(a), "offline")
         val m = Robolectric.buildActivity(MainActivity::class.java).setup().get(); settle(); has(root(m), "Data dan cadangan"); look(root(m), "pengaturan")
@@ -105,6 +105,68 @@ class ScreensTest : TestKit() {
         assertEquals(f.getString("running"), Today.running(ts, bs, f.getLong("now"))); assertNull(Today.running(ts, bs, 150_000)); assertEquals(f.l("picks"), Today.focusPicks(ts, bs, f.getLong("day_end")))
         val q = c.getJSONObject("search"); val rows = q.o("rows").map { Today.Row(it.getString("kind"), it.getString("id"), it.getString("title"), it.optString("more"), it.optBoolean("done")) }
         for (x in q.o("cases")) assertEquals(x.getString("q"), x.l("ids"), Today.search(rows, x.getString("q")).map { it.id })
+    }
+
+    private fun fine() = assertEquals("masalah tata letak:\n" + bad.joinToString("\n"), 0, bad.size)
+    private fun save(d: android.app.Dialog) { (d as android.app.AlertDialog).getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick(); settle() }
+    private fun occ() = Cloud.tasks(ctx).filter { it.repeatId != null }.sortedBy { it.repeatDate }
+
+    /** Dari task biasa jadi berulang, ubah, daftar, lalu hentikan. */
+    private fun repeatTour() {
+        val a = home(); tap(root(a), "Task"); assertFalse(texts(root(a)).any { it.startsWith("Berulang (") })
+        a.openTask(task("meja")); val d = dialog(); tap(root(d), "Ulangi: Tidak"); val r = dialog(); has(root(r), "Tiap minggu"); look(root(r), "ulangi")
+        val now = Plan.dow(Repeat.today()); val other = Repeat.DAYS.first { it.first != now }
+        tap(root(r), other.second); tap(root(r), "Lainnya"); tap(root(r), "+"); has(root(r), "Tiap 2 minggu di ${Repeat.dayNames(setOf(now, other.first))}"); look(root(r), "ulangi_lainnya"); tap(root(r), "−")
+        tap(root(r), "Tiap bulan"); has(root(r), "Tiap bulan tanggal"); look(root(r), "ulangi_bulan"); tap(root(r), "Tiap minggu"); tap(root(r), "Pakai")
+        val label = "Tiap ${Repeat.dayNames(setOf(now, other.first))}"; has(root(d), "Ulangi: $label"); look(root(d), "detail_ulangi"); assertEquals("belum disimpan", 0, Cloud.repeats(ctx).size); save(d); assertFalse(d.isShowing)
+        assertEquals(1, Cloud.repeats(ctx).size); assertEquals("meja", occ().first().id); assertEquals(4, occ().size); assertEquals(1, s.db.rows("repeats").size)
+        has(root(a), "↻ Rapikan meja workstation"); assertEquals("satu saja yang tampil", 1, texts(root(a)).count { it.contains("Rapikan meja") }); has(root(a), "Berulang (1)"); look(root(a), "task_berulang")
+        // ubah judul: ditanya; lembar detail tetap terbuka sampai dijawab
+        a.openTask(task("meja")); val e = dialog(); edits(root(e))[0].setText("Rapikan meja"); save(e); has(root(dialog()), "Ubah yang mana?"); assertTrue(e.isShowing); look(root(dialog()), "tanya_ubah")
+        tap(root(dialog()), "Ini dan berikutnya"); settle(); assertFalse(e.isShowing); assertEquals(setOf("Rapikan meja"), occ().map { it.title }.toSet()); assertTrue(occ().none { it.repeatOwn })
+        a.openTask(task("meja")); val f = dialog(); edits(root(f))[0].setText("Rapikan rak"); save(f); tap(root(dialog()), "Yang ini saja"); settle(); assertEquals("Rapikan rak", task("meja").title); assertTrue(task("meja").repeatOwn); assertEquals("Rapikan meja", occ()[1].title)
+        // selesai: tidak bertanya, yang berikutnya tampil
+        a.toggleDone(task("meja")); settle(); has(root(a), "↻ Rapikan meja"); assertEquals(occ()[1].id, Cloud.shown(ctx).first { it.repeatId != null && it.status != "done" }.id)
+        tap(root(a), "Berulang (1)"); val l = dialog(); has(root(l), label); look(root(l), "berulang"); tap(root(l), "Jeda"); settle(); has(root(l), "Dijeda"); assertTrue(occ().none { it.status != "done" }); tap(root(l), "Lanjut"); settle(); assertEquals(4, occ().size)
+        tap(root(l), "Ubah"); look(root(dialog()), "ubah_berulang"); edits(root(dialog()))[0].setText("Bersih-bersih"); tap(root(dialog()), "Simpan"); settle(); has(root(l), "Bersih-bersih"); l.dismiss()
+        a.askDelete(occ()[1]); has(root(dialog()), "Hentikan pengulangan"); look(root(dialog()), "tanya_hapus"); val gone = occ()[1]; tap(root(dialog()), "Yang ini saja"); settle(); assertFalse(occ().any { it.id == gone.id }); assertEquals(setOf(gone.repeatDate), Cloud.repeats(ctx)[0].rule.skips)
+        tap(root(a), "Urungkan"); settle(); assertTrue(occ().any { it.id == gone.id }); assertTrue(Cloud.repeats(ctx)[0].rule.skips.isEmpty())
+        a.askDelete(gone); tap(root(dialog()), "Hentikan pengulangan"); settle(); assertEquals(listOf("meja"), occ().map { it.id }); assertEquals(0, Cloud.repeats(ctx).size); tap(root(a), "Urungkan"); settle(); assertEquals(4, occ().size)
+        assertEquals("", Cloud.notice(ctx)); fine()
+    }
+    @Test fun berulang411() = repeatTour()
+    @Test @Config(qualifiers = "w360dp-h1100dp-xhdpi") fun berulang360HurufBesar() { tag = "360x13"; RuntimeEnvironment.setFontScale(1.3f); repeatTour() }
+
+    /** Peringatan, baris di atas jadwal, pengaturan. */
+    private fun capTour() {
+        s.block("p1", "rapat", day(2), 540, 300); s.block("p2", "meja", today, 0, 240); s.block("p3", "stok", today, 120, 180); Cloud.setPref(ctx, "cap.weekend", 360); sync()
+        val a = home(); has(root(a), "2 sesi, 5 dari 6 jam"); look(root(a), "hariini_kapasitas")
+        var got = 0L; val at = atMs(day(2), 900); a.withCap(at, 60) { got = it }; assertEquals("masih muat: langsung", at, got)
+        a.withCap(at, 120) { got = it }; has(root(dialog()), "${prettyDay(day(2))} sudah 5 jam. Dengan ini jadi 7 dari 6 jam."); look(root(dialog()), "lewat_kapasitas"); tap(root(dialog()), "Pindah ke ${prettyDay(day(3))}"); assertEquals(atMs(day(3), 900), got)
+        a.withCap(at, 120) { got = it }; tap(root(dialog()), "Tetap di sini"); assertEquals(at, got)
+        assertTrue("slot usulan melewati hari penuh", Plans.Snap(ctx).slots(120, 6).none { it.date == day(2) })
+        val m = Robolectric.buildActivity(MainActivity::class.java).setup().get(); settle(); has(root(m), "Kapasitas harian"); look(root(m), "pengaturan_kapasitas")
+        edits(root(m)).filter { it.text.toString() == "6" }.let { assertEquals(2, it.size); it[0].setText("7,5"); it[1].setText("0") }; tap(root(m), "Simpan & jadwalkan ulang"); settle()
+        assertEquals("450", s.db.get("prefs", "cap.weekday")!!.getString("value")); assertEquals(0, Plans.opts(ctx).capWeekend); fine()
+    }
+    @Test fun kapasitas411() = capTour()
+    @Test @Config(qualifiers = "w360dp-h1100dp-xhdpi") fun kapasitas360HurufBesar() { tag = "360x13"; RuntimeEnvironment.setFontScale(1.3f); capTour() }
+
+    private fun weekTour() {
+        val sun = sunday(); fun f(id: String, task: String?, back: Int, min: Int) { val e = sun / 1000 - back * 86400; s.edit("POST", "/v1/focus", j("id" to id, "task_id" to task, "start_ts" to e - min * 60, "end_ts" to e, "minutes" to min)) }
+        f("x1", "baca", 1, 150); f("x2", "suplai", 2, 50); f("x3", null, 3, 25); f("x4", "baca", 8, 90); s.db.put("tasks", LocalDb.copy(s.db.get("tasks", "rc")!!).put("done_at", sun - 86400_000L).put("rev", ++s.rev)); sync()
+        val a = home(); a.reviewSheet(sun); val d = root(dialog())
+        for (x in listOf("Task selesai", "1", "minggu lalu 0", "Fokus tercatat", "3 jam 45 mnt", "minggu lalu 1,5 jam", "Lab", "OnG", "Umum")) has(d, x); look(d, "tinjau_angka")
+        assertTrue(texts(d).indexOf("Lab") < texts(d).indexOf("OnG") && texts(d).indexOf("OnG") < texts(d).indexOf("Umum"))
+        tap(d, "Lanjut"); has(root(dialog()), "Tinjauan minggu ini"); has(root(dialog()), "Lewati"); assertNull("angka cukup sekali", Plans.numbers(ctx, sun)); fine()
+    }
+    @Test fun angkaMinggu411() = weekTour()
+    @Test @Config(qualifiers = "w360dp-h1100dp-xhdpi") fun angkaMinggu360HurufBesar() { tag = "360x13"; RuntimeEnvironment.setFontScale(1.3f); weekTour() }
+
+    @Test fun serverLamaMemberiTahuTaskBerulang() {
+        settle(); s.stop(); s = FakeServer(repeats = false); seed(s); Cloud.clearCache(ctx); login(s.url); sync(); assertEquals(9, Cloud.api(ctx))
+        val a = home(); a.openTask(task("meja")); tap(root(dialog()), "Ulangi: Tidak"); assertEquals("Server perlu di-update supaya task bisa diulang.", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        edits(root(dialog()))[0].setText("Rapikan"); save(dialog()); assertEquals("Rapikan", s.db.get("tasks", "meja")!!.getString("title")); assertEquals(0, Cloud.pending(ctx)); assertEquals("", Cloud.notice(ctx))
     }
 
     private fun sunday() = Calendar.getInstance().apply { while (get(Calendar.DAY_OF_WEEK) != Calendar.SUNDAY) add(Calendar.DAY_OF_YEAR, -1); set(Calendar.HOUR_OF_DAY, 19) }.timeInMillis

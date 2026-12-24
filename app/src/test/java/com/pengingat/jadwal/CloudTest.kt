@@ -19,7 +19,7 @@ import java.io.File
 @Config(sdk = [34])
 class CloudTest : TestKit() {
     private lateinit var s: FakeServer
-    @Before fun up() { s = FakeServer(); s.edit("POST", "/v1/projects", j("id" to "lab", "name" to "Lab")); login(s.url); sync(); assertEquals(9, Cloud.api(ctx)); s.log.clear() }
+    @Before fun up() { s = FakeServer(); s.edit("POST", "/v1/projects", j("id" to "lab", "name" to "Lab")); login(s.url); sync(); assertEquals(10, Cloud.api(ctx)); s.log.clear() }
     @After fun down() { settle(); s.stop() }
     private fun offline() { online(false); s.fail = { 503 to "mati" } }
     private fun back() { online(true); s.fail = { null }; sync() }

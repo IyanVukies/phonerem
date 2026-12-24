@@ -500,11 +500,12 @@ object Surfaces {
             return Mood(R.drawable.toki_santai, "TAGIH?", short(Chase.title(it)), Chase.since(it))
         }
         val hidden = if (loggedIn) Cloud.archivedIds(ctx) else emptySet()
-        val late = tasks.filter { it.status != "done" && !it.waiting && it.due != null && it.due < today && it.projectId !in hidden }
+        val shown = Repeat.visible(tasks, today)
+        val late = shown.filter { it.status != "done" && !it.waiting && it.due != null && it.due < today && it.projectId !in hidden }
         if (late.isNotEmpty()) return Mood(R.drawable.toki_poisoned, "LEWAT DEADLINE", "${late.size} task belum selesai", short(late.first().title))
-        val todayIds = tasks.filter { it.due == today }.map { it.id }.toSet() +
+        val todayIds = shown.filter { it.due == today }.map { it.id }.toSet() +
             blocks.filter { sameDay(it.startTs * 1000, now) }.mapNotNull { it.taskId }
-        val todayTasks = tasks.filter { it.id in todayIds && !it.waiting }
+        val todayTasks = shown.filter { it.id in todayIds && !it.waiting }
         if (todayTasks.isNotEmpty() && todayTasks.all { it.status == "done" } && !st.nextToday)
             return Mood(R.drawable.toki_level_up, "LEVEL UP!", "Semua task hari ini beres", "Mantap 🎉")
         val h = Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.HOUR_OF_DAY)

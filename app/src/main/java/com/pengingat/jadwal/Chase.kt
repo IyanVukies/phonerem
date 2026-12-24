@@ -29,7 +29,7 @@ object Chase {
 
     fun due(ctx: Context, today: String = Cloud.day()): List<Cloud.Task> {
         val hidden = Cloud.archivedIds(ctx)
-        return Cloud.tasks(ctx).filter { it.waiting && it.chase!! <= today && it.projectId !in hidden }.sortedBy { it.chase }
+        return Cloud.shown(ctx, today).filter { it.waiting && it.chase!! <= today && it.projectId !in hidden }.sortedBy { it.chase }
     }
 
     fun title(t: Cloud.Task) = "${t.waitingWhat?.takeIf { it.isNotBlank() } ?: t.title} sudah ada?"
@@ -76,7 +76,7 @@ object Chase {
     fun check(ctx: Context, now: Long = System.currentTimeMillis()) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         val hidden = Cloud.archivedIds(ctx)
-        val wait = Cloud.tasks(ctx).filter { it.waiting && it.projectId !in hidden }
+        val wait = Cloud.shown(ctx).filter { it.waiting && it.projectId !in hidden }
         val due = wait.filter { at(it.chase!!) <= now }
         val live = due.map { it.id.hashCode() }.toSet()
         for (n in nm.activeNotifications) if (n.tag == TAG && n.id !in live) nm.cancel(TAG, n.id)

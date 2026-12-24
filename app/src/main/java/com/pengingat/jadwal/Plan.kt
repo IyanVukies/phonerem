@@ -1,6 +1,8 @@
 package com.pengingat.jadwal
 
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 /**
@@ -15,6 +17,7 @@ object Plan {
     data class Opts(
         val len: Int = 120, val days: Set<Int> = setOf(1, 3, 4, 6), // 0 = Minggu
         val weekdayStart: Int = 19 * 60, val weekendStart: Int = 9 * 60, val dayEnd: Int = 22 * 60,
+        val capWeekday: Int = 0, val capWeekend: Int = 0, // kapasitas harian (menit); 0 = tanpa batas
     )
     data class T(
         val id: String, val done: Boolean = false, val waiting: Boolean = false, val estimateMin: Int? = null,
@@ -74,12 +77,12 @@ object Plan {
         return null
     }
 
-    /** need menit antara from..to (inklusif). sessions = usulan, capacityMin = semua slot yang ada, shortMin = kekurangannya. */
-    fun suggest(need: Int, from: String, to: String, o: Opts, busy: List<Busy>): Suggest {
+    /** need menit antara from..to (inklusif). sessions = usulan, capacityMin = semua slot yang ada, shortMin = kekurangannya. [load]: menit terpakai per tanggal; hari yang akan lewat kapasitas dilewati. */
+    fun suggest(need: Int, from: String, to: String, o: Opts, busy: List<Busy>, load: Map<String, Int> = emptyMap()): Suggest {
         val byDate = busy.groupBy { it.date }
         val sessions = mutableListOf<Session>(); var left = need; var cap = 0; var d = from
         while (d <= to) {
-            if (dow(d) in o.days) slot(d, o.len, o, byDate[d].orEmpty())?.let { s ->
+            if (dow(d) in o.days && (load[d] ?: 0).let { it == 0 || fits(d, it + o.len, o) }) slot(d, o.len, o, byDate[d].orEmpty())?.let { s ->
                 cap += o.len
                 if (left > 0) { val len = maxOf(30, minOf(o.len, left)); sessions += Session(d, s, len); left -= len }
             }
@@ -89,19 +92,60 @@ object Plan {
     }
 
     /** Jalan keluar kalau tidak muat. earliest = tanggal paling awal boleh mulai (null = tidak ditawarkan). */
-    fun options(need: Int, from: String, to: String, o: Opts, busy: List<Busy>, earliest: String?): List<Option> {
+    fun options(need: Int, from: String, to: String, o: Opts, busy: List<Busy>, earliest: String?, load: Map<String, Int> = emptyMap()): List<Option> {
         val out = mutableListOf<Option>()
         if (earliest != null && earliest < from) {
-            val r = suggest(need, earliest, to, o, busy)
+            val r = suggest(need, earliest, to, o, busy, load)
             if (r.fits && r.sessions.isNotEmpty()) out += Option("earlier", r.sessions, from = r.sessions.first().date)
         }
         for (len in listOf(60, 120, 180, 240)) if (len > o.len) {
-            val r = suggest(need, from, to, o.copy(len = len), busy)
+            val r = suggest(need, from, to, o.copy(len = len), busy, load)
             if (r.fits) { out += Option("longer", r.sessions, len = len); break }
         }
-        val far = suggest(need, from, addDays(to, 180), o, busy)
+        val far = suggest(need, from, addDays(to, 180), o, busy, load)
         if (far.fits && far.sessions.isNotEmpty()) out += Option("later", far.sessions, target = far.sessions.last().date)
         return out
+    }
+
+    // ---- kapasitas harian
+    fun cap(date: String, o: Opts) = if (weekend(date)) o.capWeekend else o.capWeekday
+    private fun fits(date: String, min: Int, o: Opts) = cap(date, o).let { it <= 0 || min <= it }
+
+    /** Menit terpakai per tanggal. Sesi yang bertabrakan dihitung sekali, dipotong tengah malam, sesi task Menunggu tidak dihitung. */
+    fun loads(blocks: List<B>, waiting: Set<String>): Map<String, Int> {
+        val z = ZoneId.systemDefault(); val by = HashMap<LocalDate, MutableList<LongRange>>()
+        for (b in blocks) if (b.taskId !in waiting && b.endTs > b.startTs) {
+            var a = b.startTs
+            while (a < b.endTs) { val d = Instant.ofEpochSecond(a).atZone(z).toLocalDate(); val e = minOf(b.endTs, d.plusDays(1).atStartOfDay(z).toEpochSecond()); by.getOrPut(d) { mutableListOf() } += a..e; a = e }
+        }
+        return by.entries.associate { (d, l) ->
+            var sec = 0L; var end = Long.MIN_VALUE
+            for (r in l.sortedBy { it.first }) { sec += maxOf(0, r.last - maxOf(end, r.first)); end = maxOf(end, r.last) }
+            d.toString() to jsRound(sec / 60.0)
+        }
+    }
+
+    /** Hari itu lewat kapasitas kalau sesi ini ditambahkan. [move]: hari terdekat berikutnya di jam yang sama yang kosong dan muat. */
+    data class Over(val load: Int, val total: Int, val cap: Int, val move: String?)
+    fun over(date: String, start: Int, len: Int, o: Opts, load: Map<String, Int>, busy: List<Busy>): Over? {
+        val now = load[date] ?: 0; val len = minOf(len, 1440 - start) // yang lewat tengah malam milik besok
+        if (fits(date, now + len, o)) return null
+        val by = busy.groupBy { it.date }
+        val move = (1..14).map { addDays(date, it) }.firstOrNull { d -> fits(d, (load[d] ?: 0) + len, o) && by[d].orEmpty().none { it.start < start + len && it.end > start } }
+        return Over(now, now + len, cap(date, o), move)
+    }
+
+    // ---- angka mingguan
+    data class LoopMin(val id: String?, val minutes: Int)
+    data class Week(val done: Int, val donePrev: Int, val focusMin: Int, val focusPrev: Int, val loops: List<LoopMin>) { val empty get() = done == 0 && focusMin == 0 }
+    /** [monday]: hari Senin minggu itu. Fokus tanpa task atau Loop yang sudah tidak ada = null (Umum), selalu terakhir. */
+    fun week(tasks: List<Cloud.Task>, focus: List<Cloud.Focus>, projects: List<Cloud.Project>, monday: String): Week {
+        val z = ZoneId.systemDefault(); fun at(n: Int) = LocalDate.parse(addDays(monday, n)).atStartOfDay(z).toEpochSecond()
+        val prev = at(-7) until at(0); val cur = at(0) until at(7)
+        fun done(r: LongRange) = tasks.count { it.status == "done" && it.doneAt != null && Math.floorDiv(it.doneAt, 1000L) in r }
+        val mine = focus.filter { it.endTs in cur }; val loopOf = tasks.associate { it.id to it.projectId }; val live = projects.map { it.id }.toSet()
+        val by = mine.groupBy { f -> loopOf[f.taskId]?.takeIf { it in live } }.map { (k, l) -> LoopMin(k, l.sumOf { it.minutes }) }
+        return Week(done(cur), done(prev), mine.sumOf { it.minutes }, focus.filter { it.endTs in prev }.sumOf { it.minutes }, by.sortedWith(compareBy({ it.id == null }, { -it.minutes })))
     }
 
     // ---- langkah berikutnya & kesehatan

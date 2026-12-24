@@ -13,6 +13,7 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class PlanTest {
+    @org.junit.Before fun wib() = java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Jakarta"))
     private val c = JSONObject(File("../shared/plan_cases.json").readText())
     private fun arr(a: JSONArray) = (0 until a.length()).map { a.getJSONObject(it) }
     private fun arr(o: JSONObject, k: String) = arr(o.getJSONArray(k))
@@ -36,6 +37,34 @@ class PlanTest {
         if (x.has("capacity_min")) assertEquals(n, x.getInt("capacity_min"), r.capacityMin)
         if (x.has("sessions")) x.getJSONArray("sessions").let { e -> assertEquals(n, (0 until e.length()).map { e.getJSONArray(it).let { q -> Plan.Session(q.getString(0), q.getInt(1), q.getInt(2)) } }, r.sessions) }
     } }
+
+    @Test fun cicilDenganKapasitas() { for (x in arr(c, "suggest_cap")) {
+        val o = x.getJSONObject("opts"); val l = x.getJSONObject("load"); val n = x.getString("name")
+        val r = Plan.suggest(x.getInt("need"), x.getString("from"), x.getString("to"), Plan.Opts(capWeekday = o.getInt("cap_weekday"), capWeekend = o.getInt("cap_weekend")), busy(x), l.keys().asSequence().associateWith { l.getInt(it) })
+        assertEquals(n, x.getBoolean("fits"), r.fits); assertEquals(n, x.getInt("short_min"), r.shortMin); assertEquals(n, x.getInt("capacity_min"), r.capacityMin)
+        x.getJSONArray("sessions").let { e -> assertEquals(n, (0 until e.length()).map { e.getJSONArray(it).let { q -> Plan.Session(q.getString(0), q.getInt(1), q.getInt(2)) } }, r.sessions) }
+    } }
+
+    @Test fun menitTerpakai() { val x = c.getJSONObject("load"); val e = x.getJSONObject("expect")
+        val r = Plan.loads(arr(x, "blocks").map { Plan.B(s(it, "task_id"), it.getLong("start_ts"), it.getLong("end_ts")) }, x.getJSONArray("waiting").let { w -> (0 until w.length()).map { w.getString(it) } }.toSet())
+        for (d in e.keys()) assertEquals(d, e.getInt(d), r[d] ?: 0)
+    }
+
+    @Test fun lewatKapasitas() {
+        val o = Plan.Opts(capWeekday = 360, capWeekend = 60); val wed = "2026-12-30"
+        assertNull(Plan.over(wed, 600, 60, o, mapOf(wed to 300), emptyList())); assertNull("tanpa batas", Plan.over(wed, 600, 600, Plan.Opts(), mapOf(wed to 900), emptyList()))
+        assertEquals(Plan.Over(300, 420, 360, "2026-12-31"), Plan.over(wed, 600, 120, o, mapOf(wed to 300), emptyList()))
+        // Kamis bentrok, Jumat penuh, akhir pekan batasnya kecil: Senin
+        assertEquals("2027-01-04", Plan.over(wed, 600, 120, o, mapOf(wed to 300, "2027-01-01" to 300), listOf(Plan.Busy("2026-12-31", 660, 700)))!!.move)
+        assertNull("tidak ada hari yang muat", Plan.over(wed, 600, 400, o, emptyMap(), emptyList())!!.move); assertNull("lewat tengah malam milik besok", Plan.over(wed, 1380, 120, o, mapOf(wed to 300), emptyList()))
+    }
+
+    @Test fun angkaMingguan() {
+        val x = JSONObject(File("../shared/week_cases.json").readText()); val e = x.getJSONObject("expect")
+        val w = Plan.week(arr(x, "tasks").map { Cloud.Task(it.getString("id"), s(it, "project_id"), "", "", it.getString("status"), null, null, 0.0, 0, null, null, doneAt = if (it.isNull("done_at")) null else it.getLong("done_at")) },
+            arr(x, "focus").map { Cloud.Focus("", s(it, "task_id"), 0, it.getLong("end_ts"), it.getInt("minutes")) }, arr(x, "projects").map { Cloud.Project(it.getString("id"), it.getString("name"), "", 0.0) }, x.getString("monday"))
+        assertEquals(Plan.Week(e.getInt("done"), e.getInt("done_prev"), e.getInt("focus_min"), e.getInt("focus_prev"), arr(e, "loops").map { Plan.LoopMin(s(it, "id"), it.getInt("minutes")) }), w)
+    }
 
     @Test fun jalanKeluar() { for (x in arr(c, "options")) {
         val r = Plan.options(x.getInt("need"), x.getString("from"), x.getString("to"), Plan.Opts(), busy(x), s(x, "earliest")); val e = arr(x, "expect")

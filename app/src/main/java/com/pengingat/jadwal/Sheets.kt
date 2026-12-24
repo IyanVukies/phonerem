@@ -48,7 +48,7 @@ fun Screen.askWhen(t: Cloud.Task, title: String = "Kapan dikerjakan?") {
     sh.text(t.title, C.INK, 16f, true); sh.text("Sekitar ${hours(min)}")
     val at = slotPicker(sh.body, Plans.Snap(this), min)
     sh.footer(smallButton("Nanti") { sh.dismiss() }, smallButton("Jadwalkan", primary = true) {
-        val ms = at(); if (ms == null) toast("Pilih waktunya dulu") else { sh.dismiss(); act({ schedule(t, ms, min) }) { toast("Dijadwalkan ${Scheduler.fmt("EEE d MMM, HH.mm", ms)}") } }
+        val ms = at(); if (ms == null) toast("Pilih waktunya dulu") else withCap(ms, min) { x -> sh.dismiss(); act({ schedule(t, x, min) }) { toast("Dijadwalkan ${Scheduler.fmt("EEE d MMM, HH.mm", x)}") } }
     })
     sh.show()
 }
@@ -92,12 +92,12 @@ fun Screen.askNext(planId: String, title: String = "Mantap. Berikutnya apa?", fo
     val at = slotPicker(sh.body, s, len)
     sh.footer(smallButton("Nanti") { sh.dismiss() }, smallButton("Jadwalkan", primary = true) {
         val ms = at(); val txt = other.text.toString().trim(); val t = if (txt.isEmpty()) offer.firstOrNull { it.id == pick } else null
-        if (t == null && txt.isEmpty()) toast("Pilih atau tulis langkahnya dulu") else if (ms == null) toast("Pilih waktunya dulu") else {
+        if (t == null && txt.isEmpty()) toast("Pilih atau tulis langkahnya dulu") else if (ms == null) toast("Pilih waktunya dulu") else withCap(ms, t?.estimateMin ?: len) { x ->
             sh.dismiss()
             act({
                 val id = t?.id ?: Cloud.createTask(this, txt, i.p.loopId, planId, cur?.m?.id, len, work = true)
-                Cloud.createBlock(this, id, ms, t?.estimateMin ?: len, Prefs(this).leads.first())
-            }) { toast("Dijadwalkan ${Scheduler.fmt("EEE d MMM, HH.mm", ms)}") }
+                Cloud.createBlock(this, id, x, t?.estimateMin ?: len, Prefs(this).leads.first())
+            }) { toast("Dijadwalkan ${Scheduler.fmt("EEE d MMM, HH.mm", x)}") }
         }
     })
     sh.show()
@@ -105,8 +105,8 @@ fun Screen.askNext(planId: String, title: String = "Mantap. Berikutnya apa?", fo
 
 // ------------------------------------------------------------------ Cicil
 
-private val HARI = listOf(1 to "Sen", 2 to "Sel", 3 to "Rab", 4 to "Kam", 5 to "Jum", 6 to "Sab", 0 to "Min")
-private fun hari(days: Set<Int>) = HARI.filter { it.first in days }.map { it.second }.let { if (it.size < 2) it.joinToString() else it.dropLast(1).joinToString(", ") + (if (it.size > 2) "," else "") + " dan " + it.last() }
+private val HARI = Repeat.DAYS
+private fun hari(days: Set<Int>) = Repeat.dayNames(days)
 
 /** Pasang sesi. Task: yang dipilih, atau satu task Kerja per milestone. */
 private fun Screen.install(m: Cloud.Milestone, taskId: String?, sessions: List<Plan.Session>, extra: List<JSONObject> = emptyList(), revert: List<JSONObject> = emptyList()) {
@@ -138,7 +138,7 @@ fun Screen.cicil(milestoneId: String) {
     val go = smallButton("Pasang", primary = true) {}
     fun paint() {
         out.removeAllViews()
-        val r = Plan.suggest(need, x.from, to, o, x.busy)
+        val r = Plan.suggest(need, x.from, to, o, x.busy, x.load)
         val sess = r.sessions
         if (sess.isNotEmpty()) out.addView(grid(sess, x.from))
         val ok = r.fits
@@ -210,8 +210,8 @@ private fun Screen.grid(sess: List<Plan.Session>, from: String): View {
 /** Milestone tidak muat: tiga jalan keluar. */
 fun Screen.noFit(m: Cloud.Milestone, x: Plans.Ms, o: Plan.Opts, task: String? = null) {
     val need = x.effort.unscheduledMin; val target = m.target ?: return
-    val r = Plan.suggest(need, x.from, target, o, x.busy)
-    val opts = Plan.options(need, x.from, target, o, x.busy, x.earliest)
+    val r = Plan.suggest(need, x.from, target, o, x.busy, x.load)
+    val opts = Plan.options(need, x.from, target, o, x.busy, x.earliest, x.load)
     val sibs = Cloud.milestones(this).filter { it.planId == m.planId }; val at = sibs.indexOfFirst { it.id == m.id }
     val prev = sibs.take(at).lastOrNull { it.doneAt == null }; val next = sibs.drop(at + 1).firstOrNull { it.doneAt == null && it.target != null }
     val sh = Sheet(this, "${m.title} kurang ${hours(r.shortMin)}")
@@ -295,9 +295,11 @@ fun Screen.tagihSheet(t: Cloud.Task) {
 
 fun Screen.arrived(t: Cloud.Task) = act({ Chase.arrived(this, t) }) { askWhen(t.copy(chase = null)) }
 
-/** Tinjauan mingguan: satu project per lembar, hanya yang macet atau perlu dicek. */
+/** Tinjauan mingguan: angka minggu itu, lalu satu project per lembar, hanya yang macet atau perlu dicek. */
 fun Screen.reviewSheet(now: Long = System.currentTimeMillis()) {
-    val s = Plans.Snap(this, now); val list = Plans.review(this, s); val i = list.firstOrNull() ?: return render()
+    val s = Plans.Snap(this, now); val list = Plans.review(this, s)
+    Plans.numbers(this, now)?.let { return weekSheet(it, now, list.isNotEmpty()) }
+    val i = list.firstOrNull() ?: return render()
     val sh = Sheet(this, i.p.name)
     sh.body.addView(row(Ui.text(this, "Tinjauan minggu ini" + if (list.size > 1) ", masih ${list.size} project" else ", project terakhir", 13f, C.MUTED).apply { layoutParams = grow() }, healthChip(i.health.state) ?: View(this)))
     fun done() { sh.dismiss(); Plans.reviewed(this, i.p.id, now); if (Plans.review(this, Plans.Snap(this, now)).isNotEmpty()) reviewSheet(now) else render() }
@@ -311,8 +313,8 @@ fun Screen.reviewSheet(now: Long = System.currentTimeMillis()) {
         val at = slotPicker(sh.body, s, 60)
         go = smallButton("Jadwalkan", primary = true) {
             val x = e.text.toString().trim(); val ms = at()
-            if (x.isEmpty()) toast("Tulis dulu satu hal kecilnya") else if (ms == null) toast("Pilih waktunya dulu") else {
-                act({ val id = Cloud.createTask(this, x, i.p.loopId, i.p.id, i.current?.m?.id, 60, work = true); Cloud.createBlock(this, id, ms, 60, Prefs(this).leads.first()) }); done()
+            if (x.isEmpty()) toast("Tulis dulu satu hal kecilnya") else if (ms == null) toast("Pilih waktunya dulu") else withCap(ms, 60) { at2 ->
+                act({ val id = Cloud.createTask(this, x, i.p.loopId, i.p.id, i.current?.m?.id, 60, work = true); Cloud.createBlock(this, id, at2, 60, Prefs(this).leads.first()) }); done()
             }
         }
     } else {
@@ -401,7 +403,7 @@ fun Screen.planSheet(p: Cloud.Proj) {
 }
 
 private fun Screen.deletePlanDialog(p: Cloud.Proj) {
-    val n = Cloud.tasks(this).count { it.planId == p.id }
+    val n = Cloud.shown(this).count { it.planId == p.id }
     fun del(all: Boolean) { act({ undoable(Cloud.deletePlan(this, p.id, all)) }); if (this is ProjectActivity) finish() }
     if (n == 0) return del(false)
     var all = false
@@ -444,7 +446,7 @@ fun Screen.milestoneSheet(id: String) {
     if (m.doneAt == null && x.shortMin > 0) sh.body.addView(row(icon(R.drawable.ic_t_warn, Color.parseColor("#6B4E0B"), 16), Ui.text(this, "Kurang ${hours(x.shortMin)}", 14f, Color.parseColor("#6B4E0B"), bold = true).apply { layoutParams = grow().apply { marginStart = dp(6) } }).apply { minimumHeight = dp(48); setOnClickListener { sh.dismiss(); noFit(m, x, s.opts) } })
     for (t in x.tasks.sortedBy { it.status == "done" }) sh.body.addView(row(
         checkCircle(if (t.waiting) "wait" else t.status) { sh.dismiss(); toggleDone(t) },
-        column(Ui.text(this, t.title, 15f, if (t.status == "done") C.MUTED else C.INK).apply { if (t.status == "done") paintFlags = paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG }).apply {
+        column(Ui.text(this, t.mark + t.title, 15f, if (t.status == "done") C.MUTED else C.INK).apply { if (t.status == "done") paintFlags = paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG }).apply {
             val sub = when { t.status == "done" -> null; t.waiting -> "${Chase.since(t)}, tagih ${prettyDay(t.chase!!)}"; else -> s.nextBlock(t.id)?.let { "${relDay(it.startTs * 1000)} ${Scheduler.fmt("HH.mm", it.startTs * 1000)}" } ?: "Belum dijadwalkan" }
             if (sub != null) addView(Ui.text(this@milestoneSheet, sub, 13f, C.MUTED)); layoutParams = grow()
         }).apply { minimumHeight = dp(48); setOnClickListener { sh.dismiss(); openTask(t) } })
@@ -469,9 +471,9 @@ fun Screen.milestoneSheet(id: String) {
 
 /** Sesi Kerja yang sedang berjalan langsung dipakai; selain itu boleh pilih task atau Fokus umum. */
 fun Screen.focusSheet(now: Long = System.currentTimeMillis()) {
-    val hidden = Cloud.archivedIds(this); val tasks = Cloud.tasks(this).filter { it.projectId !in hidden }; val blocks = Cloud.blocks(this); val by = tasks.associateBy { it.id }
+    val hidden = Cloud.archivedIds(this); val tasks = Cloud.tasks(this).filter { it.projectId !in hidden }; val shown = Repeat.visible(tasks, Cloud.day(now)); val blocks = Cloud.blocks(this); val by = tasks.associateBy { it.id }
     Today.running(tasks, blocks, now / 1000)?.let { id -> return FocusActivity.startFor(this, id, by.getValue(id).title) }
-    val ids = Today.focusPicks(tasks, blocks, atMs(Plan.addDays(Cloud.day(now), 1), 0) / 1000).ifEmpty { return FocusActivity.startFor(this, null, "") }
+    val ids = Today.focusPicks(shown, blocks, atMs(Plan.addDays(Cloud.day(now), 1), 0) / 1000).ifEmpty { return FocusActivity.startFor(this, null, "") }
     val loops = Cloud.projects(this).associateBy { it.id }; val sh = Sheet(this, "Fokus ${Pomodoro.config(this).work} menit")
     for (t in ids.map { by.getValue(it) }) sh.body.addView(optionCard(t.title, loops[t.projectId]?.name.orEmpty(), false) { sh.dismiss(); FocusActivity.startFor(this, t.id, t.title) })
     sh.body.addView(optionCard("Fokus umum", "Tanpa task", false) { sh.dismiss(); FocusActivity.startFor(this, null, "") })
@@ -487,7 +489,7 @@ fun Screen.searchSheet() {
     fun openPlan(id: String, notes: Boolean = false) = ProjectActivity.open(this, id, notes = notes)
     for (p in plans.values) loops[p.loopId]?.name.orEmpty().let { l -> rows += Today.Row("plan", p.id, p.name, l, p.doneAt != null, l) { openPlan(p.id) } }
     for (m in Cloud.milestones(this)) plans[m.planId]?.let { p -> rows += Today.Row("ms", m.id, m.title, p.name, m.doneAt != null, p.name) { openPlan(p.id) } }
-    for (t in Cloud.tasks(this).sortedByDescending { it.createdAt }) { val l = loops[t.projectId]?.name.orEmpty(); val p = plans[t.planId]?.name.orEmpty()
+    for (t in Cloud.shown(this).sortedByDescending { it.createdAt }) { val l = loops[t.projectId]?.name.orEmpty(); val p = plans[t.planId]?.name.orEmpty()
         rows += Today.Row("task", t.id, t.title, "$l $p ${t.notes}", t.status == "done", listOf(p.ifEmpty { l }, if (t.status == "done") "selesai" else t.due?.let { "deadline ${prettyDay(it)}" }.orEmpty()).filter { it.isNotEmpty() }.joinToString(", ")) { openTask(t) } }
     for (n in Cloud.notes(this).sortedByDescending { it.createdAt }) plans[n.planId]?.let { p -> rows += Today.Row("note", n.id, n.body.lineSequence().first().take(160), "${n.body} ${n.reason} ${n.url.orEmpty()} ${p.name}", n.supersededBy != null, p.name) { openPlan(p.id, notes = true) } }
     val e = input("Task, project, atau catatan"); val out = column(); sh.body.addView(e); sh.body.addView(out)

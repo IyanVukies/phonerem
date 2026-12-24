@@ -28,7 +28,7 @@ import java.net.ServerSocket
 import java.util.TimeZone
 
 /** Server tiruan kecil di localhost: menyimpan data dengan rev, idempoten, dan bisa disuruh gagal. */
-class FakeServer(private val new: Boolean = true) {
+class FakeServer(private val new: Boolean = true, private val repeats: Boolean = new) {
     class Req(val method: String, val path: String, val body: JSONObject?)
     val log = java.util.Collections.synchronizedList(mutableListOf<Req>())
     val db = LocalDb()
@@ -67,7 +67,7 @@ class FakeServer(private val new: Boolean = true) {
         if (path == "/v1/auth/login") return 200 to """{"token":"baru"}"""
         if (path == "/v1/sync") {
             val since = r.path.substringAfter("since=").toLong(); val o = JSONObject().put("rev", rev).put("epoch", epoch)
-            for (t in LocalDb.TABLES) if (new || t !in setOf("plans", "milestones", "notes"))
+            for (t in LocalDb.TABLES) if ((new || t !in setOf("plans", "milestones", "notes")) && (repeats || t != "repeats"))
                 o.put(t, JSONArray((db.rows(t) + gone.getValue(t).values).filter { it.optLong("rev") > since }))
             return 200 to o.toString()
         }
@@ -75,20 +75,30 @@ class FakeServer(private val new: Boolean = true) {
         if (path == "/v1/conflicts") return 200 to """[{"id":"c1","created_at":${System.currentTimeMillis()},"kind":"task","row_id":"a","title":"Cek slide kick-off","device":"PC Tegar","fields":{"title":"Cek slide pembuka","status":"todo"},"current":{"title":"Cek slide kick-off","status":"done"}}]"""
         if (path == "/v1/backup/status") return 200 to """{"last_local":${System.currentTimeMillis() / 1000},"last_offsite":null,"last_restore_test":null,"restore_ok":null,"offsite_configured":false,"error":null}"""
         if (!new && (seg[2] in setOf("plans", "milestones", "notes", "trash") || path == "/v1/blocks/bulk")) return 404 to """{"detail":"Not Found"}"""
+        if (!repeats && seg[2] == "repeats") return 404 to """{"detail":"Not Found"}"""
+        if (!repeats && path.startsWith("/v1/prefs/cap")) return 404 to """{"detail":"pengaturan tidak dikenal"}"""
         val table = seg.getOrNull(4)?.takeIf { it in LocalDb.TABLES } ?: seg[2]
         if (r.method == "PATCH" && db.get(table, seg[3]) == null) return 404 to """{"detail":"task tidak ditemukan"}"""
+        change { db.apply(JSONObject().put("t", System.currentTimeMillis()).put("m", r.method).put("p", r.path).put("b", r.body ?: JSONObject())) }
+        if (r.method == "DELETE") return 204 to ""
+        val id = r.body?.optString("id")?.ifEmpty { null } ?: seg.getOrNull(3)
+        if (r.method == "POST" && seg[2] == "repeats") { val mine = db.rows("tasks").filter { it.optString("repeat_id") == id }; val ids = mine.map { it.getString("id") }
+            return 201 to JSONObject().put("repeat", db.get("repeats", id)).put("tasks", JSONArray(mine)).put("blocks", JSONArray(db.rows("blocks").filter { it.optString("task_id") in ids })).toString() }
+        return 200 to (db.get(table, id)?.toString() ?: "{}")
+    }
+    /** Penanda hapus dari server untuk baris yang baru saja terhapus. */
+    @Synchronized fun tag(batch: String) { for (t in listOf("tasks", "blocks")) for (x in gone.getValue(t).values) if (x.optLong("rev") == rev) x.put("del_batch", batch) }
+    /** Hari berganti di server. */
+    @Synchronized fun roll(today: String) = change { db.roll(today, System.currentTimeMillis()) }
+    private fun change(work: () -> Unit) {
         rev++
-        db.before = LinkedHashMap()
-        db.apply(JSONObject().put("t", System.currentTimeMillis()).put("m", r.method).put("p", r.path).put("b", r.body ?: JSONObject()))
+        db.before = LinkedHashMap(); work()
         val ch = db.before!!; db.before = null
         for ((k, old) in ch) {
             val n = db.get(k.first, k.second)
             if (n == null) gone.getValue(k.first)[k.second] = LocalDb.copy(old!!).put("deleted", true).put("rev", rev)
             else { gone.getValue(k.first).remove(k.second); db.put(k.first, LocalDb.copy(n).put("rev", rev)) }
         }
-        if (r.method == "DELETE") return 204 to ""
-        val id = r.body?.optString("id")?.ifEmpty { null } ?: seg.getOrNull(3)
-        return 200 to (db.get(table, id)?.toString() ?: "{}")
     }
 }
 
