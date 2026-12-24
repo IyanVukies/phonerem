@@ -174,7 +174,7 @@ abstract class Screen : Activity() {
             setPadding(Ui.dp(this@Screen, 4), 0, 0, 0)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        col.addView(Ui.text(this, t.title, 15f, if (t.status == "done") C.MUTED else C.INK).apply {
+        col.addView(Ui.text(this, t.mark + t.title, 15f, if (t.status == "done") C.MUTED else C.INK).apply {
             if (t.status == "done") paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
         })
         val sub = SpannableStringBuilder()
@@ -352,6 +352,15 @@ abstract class Screen : Activity() {
             }.show()
         }
         box.addView(dueBtn)
+
+        // Ulangi: aturan baru atau yang sudah ada; baru berlaku setelah Simpan
+        val rep = Cloud.repeats(this).firstOrNull { it.id == t.repeatId }; var rule = rep?.rule
+        if (rep != null || t.status != "done") {
+            val b = Ui.button(this, "", Ui.Style.GHOST) {}
+            fun paintRule() { b.text = "Ulangi: ${rule?.let { Repeat.label(it) } ?: "Tidak"}" + if (rep?.paused == true) " (dijeda)" else "" }
+            paintRule(); box.addView(b)
+            b.setOnClickListener { if (repeatServer()) repeatSheet(rule ?: suggestRule(t), rep == null, "Pakai") { r, _ -> rule = r; paintRule() } }
+        }
         val est = field(box, "Perkiraan durasi (menit)", t.estimateMin?.toString() ?: "", InputType.TYPE_CLASS_NUMBER)
 
         // Jadwal (blok waktu)
@@ -375,15 +384,21 @@ abstract class Screen : Activity() {
         }
         paintBlocks()
         box.addView(Ui.button(this, "+ Jadwalkan", Ui.Style.OUTLINE) {
-            pickDateTime { startMs ->
-                val minutes = est.text.toString().toIntOrNull() ?: t.estimateMin ?: 60
+            pickDateTime { at -> val minutes = est.text.toString().toIntOrNull() ?: t.estimateMin ?: 60; withCap(at, minutes) { startMs ->
                 act({ Cloud.createBlock(this, t.id, startMs, minutes, Prefs(this).leads.first()) }) { paintBlocks() }
-            }
+            } }
         })
 
         val dlg = AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
             .setView(ScrollView(this).apply { addView(box) })
-            .setPositiveButton("Simpan") { _, _ ->
+            .setPositiveButton("Simpan", null) // dipasang di bawah: tidak menutup sebelum pertanyaannya dijawab
+            .setNegativeButton("Tutup", null)
+            .setNeutralButton("Hapus task") { _, _ -> if (rep != null && t.status != "done") askDelete(t) else act({ undoable(Cloud.deleteTask(this, t.id)) }) }
+            .create()
+        dlgRef = dlg
+        track(dlg)
+        dlg.show()
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val ch = JSONObject()
                 val newTitle = title.text.toString().trim()
                 if (newTitle.isNotEmpty() && newTitle != t.title) ch.put("title", newTitle)
@@ -399,18 +414,24 @@ abstract class Screen : Activity() {
                 if (due != t.due) ch.put("due", due ?: JSONObject.NULL)
                 val e = est.text.toString().toIntOrNull()
                 if (e != t.estimateMin) ch.put("estimate_min", e ?: JSONObject.NULL)
-                if ((ch.has("plan_id") || ch.has("milestone_id") || ch.has("chase")) && !newServer()) return@setPositiveButton
-                if (ch.length() > 0) act({ Cloud.updateTask(this, t.id, ch) }) { if (ch.optString("status") == "done") afterDone(t) }
-            }
-            .setNegativeButton("Tutup", null)
-            .setNeutralButton("Hapus task") { _, _ ->
-                act({ undoable(Cloud.deleteTask(this, t.id)) })
-            }
-            .create()
-        dlgRef = dlg
-        track(dlg)
-        dlg.show()
+                if ((ch.has("plan_id") || ch.has("milestone_id") || ch.has("chase")) && !newServer()) return@setOnClickListener
+                fun save(work: () -> Unit) { dlg.dismiss(); act(work) { if (ch.optString("status") == "done") afterDone(t) } }
+                val r = rule; val only = { if (ch.length() > 0) Cloud.updateTask(this, t.id, ch) }
+                if (rep == null) return@setOnClickListener if (ch.length() == 0 && r == null) dlg.dismiss() else save { only(); if (r != null) makeRepeat(t.id, r) }
+                // Pengulangan: isi yang dimiliki aturannya bisa berlaku untuk yang ini saja, atau ini dan berikutnya
+                val shared = REPEATED.filter { ch.has(it) }; val rc = Cloud.ruleChanges(rep.rule, r!!)
+                val all = {
+                    val next = LocalDb.copy(rc); for (k in shared) next.put(k, ch.get(k))
+                    if (next.length() > 0) Cloud.updateRepeat(this, rep.id, next)
+                    // yang sudah lewat harinya atau pernah diubah sendiri tidak ikut aturan, jadi diubah langsung
+                    if (!t.repeatOwn && t.repeatDate.orEmpty() >= Repeat.today()) for (k in shared) ch.remove(k)
+                    only(); Unit
+                }
+                if (rc.length() > 0) save(all) else if (shared.isNotEmpty()) askScope("Ubah yang mana?", "Ini dan berikutnya", { save { only() } }) { save(all) } else if (ch.length() > 0) save { only() } else dlg.dismiss()
+        }
     }
+    /** Isian task yang juga dimiliki aturan pengulangannya. */
+    private val REPEATED = listOf("title", "project_id", "plan_id", "priority", "complexity", "kind", "estimate_min")
 
     /** Strip 🍅 di detail task + tombol ▶ Fokus. */
     fun focusStrip(t: Cloud.Task, beforeStart: () -> Unit): View {

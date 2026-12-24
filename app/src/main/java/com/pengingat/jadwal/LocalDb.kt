@@ -11,8 +11,10 @@ import java.time.OffsetDateTime
  */
 class LocalDb(var rev: Long = 0, var syncedAt: Long = 0, var api: Int = 0, var epoch: String = "") {
     companion object {
-        val TABLES = listOf("projects", "tasks", "subtasks", "blocks", "focus", "hydration", "sleep", "prefs", "plans", "milestones", "notes")
+        val TABLES = listOf("projects", "tasks", "subtasks", "blocks", "focus", "hydration", "sleep", "prefs", "plans", "milestones", "notes", "repeats")
         private val NEW = setOf("plans", "milestones", "notes")
+        private val FREE = setOf("status", "position", "waiting_for", "waiting_what", "waiting_since", "chase", "chase_count") // tidak membuat pengulangan jadi "diubah sendiri"
+        private val COPY = listOf("title", "notes", "project_id", "plan_id", "priority", "complexity", "kind") // isi pengulangan mengikuti aturannya
         private val WAITING = listOf("waiting_for", "waiting_what", "waiting_since", "chase")
         val N: Any = JSONObject.NULL
 
@@ -56,36 +58,45 @@ class LocalDb(var rev: Long = 0, var syncedAt: Long = 0, var api: Int = 0, var e
     }
     private fun ids(table: String, col: String, v: String) = rows(table).filter { it.s(col) == v }.map { it.getString("id") }
 
+    /** Pengulangan tiruan (dibuat [apply]) yang belum dipastikan server: belum punya rev. */
+    private fun guess(table: String, r: JSONObject) = r.optLong("rev") == 0L && (r.s("repeat_id") != null || r.getString("id").startsWith(if (table == "tasks") "rt-" else "rb-"))
+
     /** Gabungkan balasan /v1/sync. [full]: balasan berisi semua data (since = 0), jadi baris lama yang tidak ada di situ dibuang. */
     fun merge(res: JSONObject, full: Boolean, now: Long) {
         for (table in TABLES) {
             val rows = res.optJSONArray(table)
-            if (full) t.getValue(table).clear()
+            if (full) t.getValue(table).clear() else if (table == "tasks" || table == "blocks") t.getValue(table).values.removeAll { guess(table, it) } // yang benar ada di balasan ini
             for (r in rows?.objs().orEmpty()) if (r.optBoolean("deleted")) t.getValue(table).remove(r.getString("id")) else t.getValue(table)[r.getString("id")] = r
         }
         rev = res.getLong("rev"); syncedAt = now; res.s("epoch")?.let { epoch = it }
-        api = if (NEW.all { res.has(it) }) 9 else 8
+        api = if (res.has("repeats")) 10 else if (NEW.all { res.has(it) }) 9 else 8
     }
 
     // ------------------------------------------------------------------ tiruan server
 
+    private val dropped = mutableListOf<JSONObject>()
     fun apply(op: JSONObject) {
         val now = op.optLong("t")
         val path = op.getString("p"); val b = op.optJSONObject("b") ?: JSONObject()
         val seg = path.substringBefore('?').removePrefix("/v1/").split("/")
         val q = path.substringAfter('?', "").split("&").mapNotNull { x -> x.split("=", limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
         val id = seg.getOrNull(1).orEmpty(); val sub = seg.getOrNull(2)
+        dropped.clear()
         when (op.getString("m") + " " + seg[0] + if (sub != null) "/$sub" else "") {
             "POST projects" -> add("projects", b, now, "color" to "#D97757", "position" to 0, "archived" to false)
             "PATCH projects" -> patch("projects", id, b)
             "DELETE projects" -> {
                 if (q["tasks"] == "delete") ids("tasks", "project_id", id).forEach { delTask(it) } else ids("tasks", "project_id", id).forEach { set("tasks", it, "project_id" to null) }
+                for (r in ids("repeats", "project_id", id)) if (q["tasks"] == "delete") delRepeat(r) else set("repeats", r, "project_id" to null)
                 for (p in ids("plans", "loop_id", id)) if (q["tasks"] == "delete") delPlan(p, true) else set("plans", p, "loop_id" to null)
                 remove("projects", id)
             }
             "POST tasks" -> addTask(b, now)
             "PATCH tasks" -> patchTask(id, b, now)
             "DELETE tasks" -> delTask(id)
+            "POST repeats" -> addRepeat(b, now)
+            "PATCH repeats" -> get("repeats", id)?.let { old -> patch("repeats", id, ruleRow(b, old)); refit(id, old, now) }
+            "DELETE repeats" -> delRepeat(id)
             "POST tasks/subtasks" -> add("subtasks", copy(b).put("task_id", id), now, "done" to false, "position" to 0)
             "PATCH subtasks" -> patch("subtasks", id, b)
             "DELETE subtasks", "DELETE blocks", "DELETE hydration", "DELETE sleep", "DELETE notes" -> remove(seg[0], id)
@@ -94,6 +105,7 @@ class LocalDb(var rev: Long = 0, var syncedAt: Long = 0, var api: Int = 0, var e
                 val old = get("blocks", id) ?: return
                 patch("blocks", id, times(copy(b)))
                 val n = get("blocks", id)!!
+                if (b.keys().asSequence().map { if (it == "start" || it == "end") it + "_ts" else it }.any { norm(n.opt(it)) != norm(old.opt(it)) }) own(n.s("task_id"))
                 if (len(n) != len(old)) syncEstimate(listOf(n))
             }
             "POST focus" -> add("focus", b, now, "task_id" to null)
@@ -108,7 +120,7 @@ class LocalDb(var rev: Long = 0, var syncedAt: Long = 0, var api: Int = 0, var e
             "PATCH plans" -> {
                 val old = get("plans", id) ?: return
                 patch("plans", id, done(b, now))
-                if (b.has("loop_id") && b.s("loop_id") != old.s("loop_id")) ids("tasks", "plan_id", id).forEach { set("tasks", it, "project_id" to b.s("loop_id")) }
+                if (b.has("loop_id") && b.s("loop_id") != old.s("loop_id")) for (x in listOf("tasks", "repeats")) ids(x, "plan_id", id).forEach { set(x, it, "project_id" to b.s("loop_id")) }
             }
             "DELETE plans" -> delPlan(id, q["tasks"] == "delete")
             "POST plans/milestones" -> addMilestone(id, b, now)
@@ -119,12 +131,14 @@ class LocalDb(var rev: Long = 0, var syncedAt: Long = 0, var api: Int = 0, var e
             "POST trash/restore" -> {
                 // Baris yang tadi dihapus dari HP ini dikembalikan langsung; sisanya datang lewat sync.
                 for (r in op.optJSONArray("rows")?.objs().orEmpty()) r.getJSONObject("row").let { if (get(r.getString("table"), it.getString("id")) == null) put(r.getString("table"), it) }
+                for (r in op.optJSONArray("rows")?.objs().orEmpty()) r.getJSONObject("row").let { if (r.getString("table") == "tasks") skip(it, false) else if (r.getString("table") == "repeats") refit(it.getString("id"), it, now) }
                 for (l in op.optJSONArray("links")?.objs().orEmpty()) {
                     val row = get(l.getString("table"), l.getString("id")) ?: continue
                     if (row.isNull(l.getString("col"))) set(l.getString("table"), l.getString("id"), l.getString("col") to l.get("val"))
                 }
             }
         }
+        for (t in dropped.toList()) skip(t, true) // aturannya masih jalan: tanggal itu dilewati
     }
 
     private fun add(table: String, b: JSONObject, now: Long, vararg def: Pair<String, Any?>) {
@@ -155,7 +169,8 @@ class LocalDb(var rev: Long = 0, var syncedAt: Long = 0, var api: Int = 0, var e
     private fun addTask(b: JSONObject, now: Long) {
         add("tasks", links(b), now, "project_id" to null, "notes" to "", "status" to "todo", "due" to null, "estimate_min" to 60, "priority" to 2,
             "complexity" to null, "kind" to "reminder", "position" to 0, "done_at" to null, "plan_id" to null, "milestone_id" to null,
-            "waiting_for" to null, "waiting_what" to null, "waiting_since" to null, "chase" to null, "chase_count" to 0)
+            "waiting_for" to null, "waiting_what" to null, "waiting_since" to null, "chase" to null, "chase_count" to 0,
+            "repeat_id" to null, "repeat_date" to null, "repeat_own" to false, "missed" to false)
     }
 
     private fun patchTask(id: String, b0: JSONObject, now: Long) {
@@ -174,6 +189,7 @@ class LocalDb(var rev: Long = 0, var syncedAt: Long = 0, var api: Int = 0, var e
             if (!b.has("chase_count")) b.put("chase_count", 0)
         }
         patch("tasks", id, b)
+        if (b0.keys().asSequence().any { it !in FREE && norm(b0.opt(it)) != norm(old.opt(it)) }) own(id)
         // durasi baru: sesi yang belum selesai ikut panjang/pendek
         val est = if (b.isNull("estimate_min")) 0 else b.getInt("estimate_min")
         if (est > 0) for (x in ids("blocks", "task_id", id)) {
@@ -200,7 +216,9 @@ class LocalDb(var rev: Long = 0, var syncedAt: Long = 0, var api: Int = 0, var e
         syncEstimate(new.map { get("blocks", it.getString("id"))!! })
     }
 
+    private fun delRepeat(id: String) { for (x in ids("tasks", "repeat_id", id)) if (get("tasks", x)!!.s("status") != "done") delTask(x); remove("repeats", id) }
     private fun delTask(id: String) {
+        get("tasks", id)?.let { if (it.s("repeat_id") != null) dropped += it }
         for (c in listOf("blocks", "subtasks", "focus")) ids(c, "task_id", id).forEach { remove(c, it) }
         remove("tasks", id)
     }
@@ -217,7 +235,90 @@ class LocalDb(var rev: Long = 0, var syncedAt: Long = 0, var api: Int = 0, var e
     private fun delPlan(id: String, withTasks: Boolean) {
         for (x in ids("tasks", "plan_id", id)) if (withTasks) delTask(x) else set("tasks", x, "plan_id" to null, "milestone_id" to null)
         for (c in listOf("milestones", "notes")) ids(c, "plan_id", id).forEach { remove(c, it) }
+        for (x in ids("repeats", "plan_id", id)) if (withTasks) delRepeat(x) else set("repeats", x, "plan_id" to null)
         remove("plans", id)
+    }
+
+    // ------------------------------------------------------------------ task berulang (tiruan roll di server)
+
+    private fun norm(v: Any?): Any? = when (v) { null, JSONObject.NULL -> null; is Number -> v.toDouble(); else -> v.toString() }
+    /** Isi aturan seperti disimpan server: hari berupa teks, kolom yang tidak dipakai jenisnya dikosongkan. */
+    private fun ruleRow(b: JSONObject, old: JSONObject?): JSONObject {
+        val n = links(b); val freq = n.s("freq") ?: old?.s("freq")
+        if (n.has("days")) n.put("days", Repeat.days(n.opt("days")).sorted().joinToString(",").ifEmpty { null } ?: N)
+        if (freq != "week") n.put("days", N); if (freq != "month") n.put("month_day", N)
+        return n
+    }
+    private fun own(task: String?) { if (get("tasks", task)?.s("repeat_id") != null) set("tasks", task!!, "repeat_own" to true) }
+    /** Satu pengulangan dihapus: tanggalnya dilewati, supaya tidak dibuat lagi. Dipulihkan: dikeluarkan lagi. */
+    private fun skip(t: JSONObject, on: Boolean) {
+        val r = get("repeats", t.s("repeat_id")) ?: return; val d = t.s("repeat_date") ?: return
+        val old = Repeat.rule(r).skips; val new = if (on) old + d else old - d
+        if (new != old) set("repeats", r.getString("id"), "skips" to new.sorted().joinToString(","))
+    }
+    /** Disembunyikan aturan (terlewat, dijeda, tidak cocok lagi): subtask dan catatan fokusnya dibiarkan, sama dengan server. */
+    private fun hide(task: String) { ids("blocks", "task_id", task).forEach { remove("blocks", it) }; remove("tasks", task) }
+
+    private fun addRepeat(b: JSONObject, now: Long) {
+        val id = b.getString("id"); if (get("repeats", id) != null) return
+        val row = ruleRow(b, null); val first = row.s("task_id"); row.remove("task_id")
+        add("repeats", row, now, "notes" to "", "project_id" to null, "plan_id" to null, "priority" to 2, "complexity" to null, "kind" to "reminder", "estimate_min" to null, "every" to 1, "days" to null,
+            "month_day" to null, "time" to null, "ring" to true, "ring_lead_min" to 10, "until" to null, "paused" to false, "skips" to "")
+        val r = get("repeats", id)!!; val today = Repeat.today(now); val a = maxOf(today, r.getString("start_date"))
+        if (get("tasks", first) != null) Repeat.dates(Repeat.rule(r), a, Plan.addDays(a, 800)).firstOrNull()?.let { d -> adopt(first!!, r, d, now) }
+        refit(id, r, now)
+    }
+
+    /** Task yang ada menjadi pengulangan pertama. Sesi mendatangnya dipakai; kalau jamnya beda dengan aturan, itu pilihan pengguna. */
+    private fun adopt(id: String, r: JSONObject, d: String, now: Long) {
+        val t = get("tasks", id)!!; val timed = r.s("time") != null
+        set("tasks", id, *COPY.map { it to r.opt(it) }.toTypedArray(), "estimate_min" to (norm(r.opt("estimate_min")) ?: if (timed) 60 else t.opt("estimate_min")), "due" to if (timed) null else d,
+            "milestone_id" to if (r.s("plan_id") == t.s("plan_id")) t.opt("milestone_id") else null, "repeat_id" to r.getString("id"), "repeat_date" to d, "repeat_own" to false, "missed" to false)
+        if (!timed) return
+        val b = ids("blocks", "task_id", id).map { get("blocks", it)!! }.filter { it.getLong("end_ts") > now / 1000 }.minByOrNull { it.getLong("start_ts") } ?: return
+        val (s, e) = span(r, d); if (b.getLong("start_ts") != s || b.getLong("end_ts") != e) own(id)
+    }
+
+    private fun span(r: JSONObject, d: String): Pair<Long, Long> = (Repeat.atMs(d, r.getString("time")) / 1000).let { it to it + (r.optInt("estimate_min").takeIf { m -> m > 0 } ?: 60) * 60L }
+    private fun session(task: String, r: JSONObject, d: String, b: String, now: Long) {
+        val (s, e) = span(r, d)
+        add("blocks", JSONObject().put("id", b), now, "task_id" to task, "title" to null)
+        set("blocks", b, "start" to Cloud.iso(s * 1000), "end" to Cloud.iso(e * 1000), "start_ts" to s, "end_ts" to e, "ring" to r.optBoolean("ring", true), "ring_lead_min" to r.optInt("ring_lead_min", 10))
+    }
+
+    /** Aturan dibuat atau berubah: pengulangan terbuka mulai hari ini yang belum pernah diubah sendiri disesuaikan, yang kurang dibuat. */
+    private fun refit(id: String, old: JSONObject, now: Long) {
+        val r = get("repeats", id)!!; val today = Repeat.today(now); val paused = r.optBoolean("paused"); val rule = Repeat.rule(r); val time = r.s("time"); val was = old.s("time")
+        for (x in ids("tasks", "repeat_id", id)) {
+            val t = get("tasks", x)!!; val d = t.s("repeat_date") ?: continue; val mine = t.optBoolean("repeat_own")
+            if (t.s("status") == "done" || d < today) continue
+            if (paused && d > today || !mine && Repeat.dates(rule, d, d).isEmpty()) { hide(x); continue }
+            if (mine) continue
+            set("tasks", x, *COPY.map { it to r.opt(it) }.toTypedArray(), "due" to if (time == null) d else null, "estimate_min" to (norm(r.opt("estimate_min")) ?: if (time != null) 60 else t.opt("estimate_min")),
+                "milestone_id" to if (r.s("plan_id") == t.s("plan_id")) t.opt("milestone_id") else null)
+            // sesinya: rb-..., atau sesi milik task yang dijadikan pengulangan pertama
+            val rb = Repeat.blockId(id, d); val before = if (was != null) Repeat.atMs(d, was) / 1000 else null; val l = ids("blocks", "task_id", x).map { get("blocks", it)!! }.sortedBy { it.getLong("start_ts") }
+            val b = l.firstOrNull { it.getString("id") == rb } ?: l.firstOrNull { it.getLong("start_ts") == before || time != null && it.getLong("end_ts") > now / 1000 && Repeat.today(it.getLong("start_ts") * 1000) == d }
+            if (time == null) b?.let { remove("blocks", it.getString("id")) }
+            else if (b != null || was == null || old === r) session(x, r, d, b?.getString("id") ?: rb, now) // sesi yang dulu dihapus pengguna tidak dibuat lagi
+        }
+        roll(today, now, only = id)
+    }
+
+    /** Lengkapi pengulangan dari [from] sampai 13 hari ke depan, lalu buang yang terlewat: pengulangan berikutnya sudah tiba. */
+    fun roll(today: String, now: Long, from: String = today, only: String? = null) {
+        for (r in rows("repeats").toList()) {
+            val id = r.getString("id"); if (only != null && id != only || r.optBoolean("paused")) continue
+            val rule = Repeat.rule(r); val mine = ids("tasks", "repeat_id", id).map { get("tasks", it)!! }; val have = mine.map { it.s("repeat_date") }.toSet()
+            for (d in Repeat.dates(rule, from, Plan.addDays(today, Repeat.AHEAD))) if (d !in have) {
+                val t = Repeat.taskId(id, d); val b = JSONObject().put("id", t).put("repeat_id", id).put("repeat_date", d).put("position", r.optLong("created_at") / 1000.0); for (k in COPY) b.put(k, r.opt(k) ?: N)
+                addTask(b.put("estimate_min", norm(r.opt("estimate_min")) ?: if (rule.time != null) 60 else N).put("due", if (rule.time == null) d else N), now)
+                if (rule.time != null) session(t, r, d, Repeat.blockId(id, d), now)
+            }
+            val open = mine.filter { it.s("status") != "done" && it.s("repeat_date").orEmpty() < today }; if (open.isEmpty()) continue
+            val last = Repeat.last(rule, today) ?: continue
+            for (t in open) if (t.s("repeat_date").orEmpty() < last) hide(t.getString("id"))
+        }
     }
 
     private fun sleep(id: String, s: Long, w: Long?, src: String, now: Long) = add("sleep", JSONObject().put("id", id), now, "sleep_ts" to s, "wake_ts" to w,

@@ -18,8 +18,9 @@ object Today {
     /** Digilir per jenis, supaya satu jenis yang banyak tidak menutupi yang lain. */
     private fun <T> interleave(l: List<List<T>>) = (0 until (l.maxOfOrNull { it.size } ?: 0)).flatMap { i -> l.mapNotNull { it.getOrNull(i) } }
 
-    /** [tasks] sudah tanpa task di Loop yang diarsipkan; [plans] = id Project → status kesehatan. */
-    fun attention(tasks: List<Cloud.Task>, blocks: List<Cloud.Block>, today: String, nowS: Long, stale: List<String>, chase: List<String>, plans: List<Pair<String, String>>, urgent: (Cloud.Task) -> Boolean): Out {
+    /** [all] sudah tanpa task di Loop yang diarsipkan; [plans] = id Project → status kesehatan. */
+    fun attention(all: List<Cloud.Task>, blocks: List<Cloud.Block>, today: String, nowS: Long, stale0: List<String>, chase0: List<String>, plans: List<Pair<String, String>>, urgent: (Cloud.Task) -> Boolean): Out {
+        val later = all.filter { Repeat.later(it, today) }.map { it.id }.toSet(); val tasks = all.filter { it.id !in later }; val stale = stale0 - later; val chase = chase0 - later // pengulangan yang harinya belum tiba
         val next = blocks.filter { it.taskId != null && it.endTs > nowS }.map { it.taskId!! }.toSet(); val used = (stale + chase).toMutableSet()
         val open = tasks.filter { it.status != "done" && !it.waiting }
         val late = open.filter { it.due != null && it.due < today && it.id !in used }.sortedWith(compareBy({ it.priority ?: 2 }, { it.due }, { it.id })).map { it.id }

@@ -39,7 +39,7 @@ object Stale {
 
     fun list(ctx: Context, nowMs: Long = System.currentTimeMillis()): List<Ask> {
         val hidden = Cloud.archivedIds(ctx)
-        return list(Cloud.tasks(ctx).filter { it.projectId !in hidden }, Cloud.blocks(ctx), nowMs)
+        return list(Cloud.shown(ctx, Cloud.day(nowMs)).filter { it.projectId !in hidden }, Cloud.blocks(ctx), nowMs)
     }
 
     // --- "Nanti" dan "sudah diberi tahu" (per HP): kunci "<blok>|<selesai>" → waktu ms

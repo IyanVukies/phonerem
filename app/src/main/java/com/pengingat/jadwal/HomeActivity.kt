@@ -241,7 +241,7 @@ class HomeActivity : Screen() {
             } ?: ""
             val isDone = t?.status == "done"
             val from = t?.planId?.let { id -> plans[id]?.name } ?: pr?.name
-            items += Item(s, e, t?.title ?: b.title ?: "Blok waktu",
+            items += Item(s, e, t?.let { it.mark + it.title } ?: b.title ?: "Blok waktu",
                 if (isDone) listOfNotNull(from, "✓ selesai").joinToString(" · ") else listOfNotNull(from, ring, "Belum terkirim".takeIf { b.id in unsent || t?.id in unsent }).joinToString(" · ") + clashText,
                 pr?.let { parseColor(it.color) } ?: C.ORANGE, true, t?.id)
         }
@@ -253,17 +253,21 @@ class HomeActivity : Screen() {
         }
         items.sortBy { it.start }
 
-        val today = Cloud.day(now); val hidden = Cloud.archivedIds(this); val asks = Stale.list(this, now); val all = tasks.values.filter { it.projectId !in hidden }
+        val today = Cloud.day(now); val hidden = Cloud.archivedIds(this); val asks = Stale.list(this, now); val all = Repeat.visible(tasks.values.toList(), today).filter { it.projectId !in hidden }
         val review = if (Plans.reviewKey(now) != null) Plans.review(this, Plans.Snap(this, now)) else emptyList() // saat ada Tinjauan, project dibahas di sana
+        val week = Plans.numbers(this, now)?.takeIf { !it.empty || review.isNotEmpty() }
         val need = Today.attention(all, allBlocks, today, now / 1000, asks.map { it.task.id }, Chase.due(this).filter { !Chase.isLater(this, it, now) }.map { it.id },
             if (review.isEmpty()) Today.planStates(this, now) { if (!isDestroyed && !typing()) render() } else emptyList()) { Priority.isUrgent(it, allBlocks, now) == true }
         if (need.items.isNotEmpty()) content.addView(attentionCard(need.items, tasks, plans, asks))
-        if (review.isNotEmpty()) content.addView(reviewCard(review))
+        if (week != null || review.isNotEmpty()) content.addView(reviewCard(review, week))
         content.addView(focusCard(day0, primary = content.childCount == 0))
 
         content.addView(Ui.text(this, Scheduler.fmt("EEEE, d MMMM", now), 20f, C.INK, serif = true).apply {
-            setPadding(0, Ui.dp(this@HomeActivity, 8), 0, Ui.dp(this@HomeActivity, 4))
+            setPadding(0, Ui.dp(this@HomeActivity, 8), 0, 0)
         })
+        val quiet = tasks.values.filter { it.waiting }.map { it.id }.toSet(); val mine = allBlocks.count { it.startTs * 1000 < day1 && it.endTs * 1000 > day0 && it.taskId !in quiet }
+        if (mine > 0) { val load = Plans.loads(this, allBlocks, tasks.values.toList())[today] ?: 0; val cap = Plan.cap(today, Plans.opts(this))
+            content.addView(Ui.text(this, "$mine sesi, ${loadText(load, cap)}", 14f, if (cap in 1 until load) C.BAD else C.MUTED)) }
 
         val card = Ui.card(this)
         if (items.isEmpty()) {
@@ -304,7 +308,7 @@ class HomeActivity : Screen() {
             "late" -> tasks.getValue(n.id).let { t ->
                 val next = Cloud.blocks(this@HomeActivity).filter { it.taskId == t.id && it.endTs * 1000 > System.currentTimeMillis() }.minByOrNull { it.startTs }
                 val sub = "Deadline ${prettyDay(t.due!!)}" + (next?.let { ", dijadwalkan ${Scheduler.fmt("EEE d MMM HH.mm", it.startTs * 1000)}" } ?: "")
-                if (next == null) line(R.drawable.ic_t_warn, t.title, sub, { openTask(t) }, "Jadwalkan" to { askWhen(t) }, "Selesai" to { toggleDone(t) }) else line(R.drawable.ic_t_warn, t.title, sub, { openTask(t) }, "Selesai" to { toggleDone(t) })
+                if (next == null) line(R.drawable.ic_t_warn, t.mark + t.title, sub, { openTask(t) }, "Jadwalkan" to { askWhen(t) }, "Selesai" to { toggleDone(t) }) else line(R.drawable.ic_t_warn, t.mark + t.title, sub, { openTask(t) }, "Selesai" to { toggleDone(t) })
             }
             else -> plans[n.id]?.let { p -> val stuck = n.kind == "macet"
                 line(R.drawable.ic_t_board, p.name, if (stuck) "Belum ada langkah berikutnya" else "Perlu dicek", { ProjectActivity.open(this@HomeActivity, p.id) },
@@ -317,15 +321,15 @@ class HomeActivity : Screen() {
         addView(Ui.title(this@HomeActivity, "Penting, belum dijadwalkan"))
         for (t in if (looseAll) l else l.take(Today.MAX)) {
             val sub = listOfNotNull(plans[t.planId]?.name ?: projects[t.projectId]?.name, t.due?.let { "deadline ${prettyDay(it)}" }, t.estimateMin?.let { hours(it) }).joinToString(", ")
-            addView(row(checkCircle(t.status) { toggleDone(t) }, column(Ui.text(this@HomeActivity, t.title, 15f, C.INK), Ui.text(this@HomeActivity, sub, 12f, C.MUTED).apply { if (sub.isEmpty()) visibility = View.GONE }).apply { layoutParams = grow().apply { marginStart = dp(4); marginEnd = dp(6) } },
+            addView(row(checkCircle(t.status) { toggleDone(t) }, column(Ui.text(this@HomeActivity, t.mark + t.title, 15f, C.INK), Ui.text(this@HomeActivity, sub, 12f, C.MUTED).apply { if (sub.isEmpty()) visibility = View.GONE }).apply { layoutParams = grow().apply { marginStart = dp(4); marginEnd = dp(6) } },
                 smallButton("Jadwalkan") { askWhen(t) }).apply { minimumHeight = dp(48); setOnClickListener { openTask(t) } })
         }
         if (l.size > Today.MAX) addView(textLink(if (looseAll) "Tampilkan 3 saja" else "Lihat ${l.size - Today.MAX} lagi") { looseAll = !looseAll; render() })
     }
 
-    private fun reviewCard(l: List<Plans.Info>): View = Ui.card(this).apply {
+    private fun reviewCard(l: List<Plans.Info>, w: Plan.Week?): View = Ui.card(this).apply {
         addView(row(column(Ui.text(this@HomeActivity, "Tinjauan minggu ini", 16f, C.INK, bold = true),
-            Ui.text(this@HomeActivity, "${l.size} project butuh keputusan: ${l.joinToString(", ") { it.p.name }}", 13.5f, C.MUTED).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }).apply { layoutParams = grow() },
+            Ui.text(this@HomeActivity, if (l.isNotEmpty()) "${l.size} project butuh keputusan: ${l.joinToString(", ") { it.p.name }}" else "${w!!.done} task selesai, ${hours(w.focusMin)} fokus", 13.5f, C.MUTED).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }).apply { layoutParams = grow() },
             smallButton("Tinjau") { reviewSheet() }))
     }
 
@@ -337,7 +341,7 @@ class HomeActivity : Screen() {
         var first = a.task.due?.split("-")?.let { d -> at(Calendar.getInstance().apply { set(d[0].toInt(), d[1].toInt() - 1, d[2].toInt()) }) }
         if (first == null || first.timeInMillis <= now) first = at(Calendar.getInstance())
         if (first.timeInMillis <= now) first.add(Calendar.DAY_OF_YEAR, 1)
-        pickDateTime(first) { ms -> act({ Cloud.moveStale(this, a.task, a.block, ms) }) { toast("Digeser ke ${Scheduler.fmt("EEE d MMM, HH.mm", ms)}") } }
+        pickDateTime(first) { at -> withCap(at, ((a.block.endTs - a.block.startTs) / 60).toInt(), if (a.task.isWork) null else a.block.id) { ms -> act({ Cloud.moveStale(this, a.task, a.block, ms) }) { toast("Digeser ke ${Scheduler.fmt("EEE d MMM, HH.mm", ms)}") } } }
     }
 
     /** Dibuka dari notifikasi: "Geser", "Sudah" (yang ditunggu datang), atau task Project yang selesai dari notifikasi. */
@@ -440,7 +444,7 @@ class HomeActivity : Screen() {
         val hidden = arch.map { it.id }.toSet()
         val planIds = Cloud.plans(this).map { it.id }.toSet()
         val inPlan = { t: Cloud.Task -> t.planId != null && t.planId in planIds } // task Project ada di layar Project-nya
-        val all = Cloud.tasks(this).filter { (projectFilter == null || it.projectId == projectFilter) && it.projectId !in hidden && !inPlan(it) }
+        val all = Cloud.shown(this).filter { (projectFilter == null || it.projectId == projectFilter) && it.projectId !in hidden && !inPlan(it) }
         val wait = all.filter { it.waiting }.sortedBy { it.chase }
         val doing = all.filter { it.status == "doing" && !it.waiting }
         val todo = all.filter { it.status == "todo" && !it.waiting }
@@ -475,7 +479,8 @@ class HomeActivity : Screen() {
             content.addView(textLink((if (showDonePlans) "▾ " else "▸ ") + "Project selesai (${done.size})") { showDonePlans = !showDonePlans; render() }.apply { setTextColor(C.MUTED) })
             if (showDonePlans) for (p in done) content.addView(planRow(s.info(p)))
         }
-        content.addView(Ui.text(this, "Task lepas", 18f, C.INK, serif = true, bold = true).apply { setPadding(dp(2), dp(16), 0, 0) })
+        val n = repeatsOf(loop).size
+        content.addView(row(Ui.text(this, "Task lepas", 18f, C.INK, serif = true, bold = true).apply { layoutParams = grow() }).apply { if (n > 0) addView(textLink("Berulang ($n)") { repeatList(loop) }); setPadding(dp(2), dp(if (n > 0) 8 else 16), 0, 0) })
     }
 
     private fun planRow(i: Plans.Info): View = Ui.card(this).apply {
@@ -783,7 +788,7 @@ class HomeActivity : Screen() {
         content.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) })
 
         val hidden = Cloud.archivedIds(this)
-        val all = Cloud.tasks(this).filter { (summaryProject == null || it.projectId == summaryProject) && it.projectId !in hidden }
+        val all = Cloud.shown(this).filter { (summaryProject == null || it.projectId == summaryProject) && it.projectId !in hidden }
         val blocks = Cloud.blocks(this)
         val open = all.filter { it.status != "done" && !it.waiting } // yang menunggu orang lain tidak ikut prioritas
         val doing = all.count { it.status == "doing" }
@@ -898,7 +903,7 @@ class HomeActivity : Screen() {
 
     private fun archiveDialog() {
         val list = Cloud.projects(this, archived = true)
-        val counts = Cloud.tasks(this).groupingBy { it.projectId }.eachCount()
+        val counts = Cloud.shown(this).groupingBy { it.projectId }.eachCount()
         AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
             .setTitle("Arsip Loop")
             .setItems(list.map { "${it.name} · ${counts[it.id] ?: 0} task" }.toTypedArray()) { _, i ->
@@ -913,7 +918,7 @@ class HomeActivity : Screen() {
     }
 
     private fun deleteProjectDialog(p: Cloud.Project) {
-        val n = Cloud.tasks(this).count { it.projectId == p.id }
+        val n = Cloud.shown(this).count { it.projectId == p.id }
         val b = AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert).setTitle("Hapus “${p.name}”?")
         fun del(withTasks: Boolean) = act({ undoable(Cloud.deleteProject(this, p.id, withTasks)) })
         if (n == 0) {
@@ -951,7 +956,7 @@ class HomeActivity : Screen() {
         box.addView(row)
         var ref: AlertDialog? = null
         if (p != null) {
-            val open = Cloud.tasks(this).count { it.projectId == p.id && it.status != "done" }
+            val open = Cloud.shown(this).count { it.projectId == p.id && it.status != "done" }
             box.addView(Ui.text(this, if (open > 0) "Arsipkan: $open task yang belum selesai ikut tersembunyi, tapi jadwalnya tetap berdering."
                 else "Arsipkan: Loop disembunyikan, task dan riwayatnya tetap ada.", 13f, C.MUTED).apply { setPadding(0, Ui.dp(this@HomeActivity, 16), 0, Ui.dp(this@HomeActivity, 6)) })
             box.addView(LinearLayout(this).apply {

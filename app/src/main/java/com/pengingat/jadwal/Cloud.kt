@@ -47,12 +47,20 @@ object Cloud {
         val planId: String? = null, val milestoneId: String? = null, val doneAt: Long? = null,
         val waitingFor: String? = null, val waitingWhat: String? = null, val waitingSince: String? = null,
         val chase: String? = null, val chaseCount: Int = 0,
+        val repeatId: String? = null, val repeatDate: String? = null, val repeatOwn: Boolean = false, // pengulangan dari satu aturan
     ) {
         /** Menunggu orang lain: bukan telat, bukan jadwal basi, tidak ikut prioritas. */
         val waiting get() = chase != null && status != "done"
+        /** Penanda task berulang di depan judul. */
+        val mark get() = if (repeatId != null) "↻ " else ""
         /** Sesinya tidak berdering dan tidak dianggap berjalan: sudah selesai, atau masih menunggu orang lain. */
         val quiet get() = status == "done" || waiting
     }
+    /** Aturan task berulang; pengulangannya task biasa dengan repeatId. */
+    data class Rep(
+        val id: String, val title: String, val notes: String, val projectId: String?, val planId: String?, val priority: Int, val complexity: Int?, val isWork: Boolean,
+        val estimateMin: Int?, val rule: Repeat.Rule, val paused: Boolean, val createdAt: Long,
+    )
     data class Subtask(val id: String, val taskId: String, val title: String, val done: Boolean, val position: Double, val createdAt: Long)
     data class Focus(val id: String, val taskId: String?, val startTs: Long, val endTs: Long, val minutes: Int)
     data class Block(
@@ -148,8 +156,13 @@ object Cloud {
     // ------------------------------------------------------------------ penyimpanan
 
     private class Store(val dir: File, var base: LocalDb, val q: MutableList<JSONObject>, var notice: String, var stamp: Long) {
-        var view = base
-        fun rebuild() { view = base.clone(); for (o in q) try { view.apply(o) } catch (_: Exception) { } }
+        var view = base; var day = ""
+        /** Lama offline: pengulangan yang belum sempat dibuat server ditambahkan, yang terlewat dibuang. Hanya di tampilan, dengan id yang sama. */
+        fun rebuild() {
+            view = base.clone(); for (o in q) try { view.apply(o) } catch (_: Exception) { }
+            val now = System.currentTimeMillis(); day = Repeat.today(now)
+            try { view.roll(day, now, if (base.syncedAt > 0) maxOf(day, Plan.addDays(Repeat.today(base.syncedAt), Repeat.AHEAD + 1)) else day) } catch (_: Exception) { }
+        }
         fun saveQueue() = write(File(dir, "queue.json"), JSONObject().put("ops", JSONArray(q)).put("notice", notice))
         fun saveBase() { val f = File(dir, "cloud.json"); write(f, base.toJson()); stamp = stamp(f) }
     }
@@ -167,7 +180,7 @@ object Cloud {
     private var store: Store? = null
     private fun st(ctx: Context): Store {
         val dir = ctx.filesDir; val f = File(dir, "cloud.json")
-        store?.let { if (it.dir == dir && it.stamp == stamp(f)) return it }
+        store?.let { if (it.dir == dir && it.stamp == stamp(f)) { if (it.day != Repeat.today()) it.rebuild(); return it } }
         val base = read(f)?.let { try { LocalDb.fromJson(it) } catch (_: Exception) { null } } ?: LocalDb()
         val qf = read(File(dir, "queue.json"))
         val s = Store(dir, base, qf?.optJSONArray("ops")?.objs().orEmpty().toMutableList(), qf?.optString("notice").orEmpty(), stamp(f))
@@ -216,7 +229,11 @@ object Cloud {
     private val NEW_PATH = Regex("^/v1/(plans|milestones|notes|trash|conflicts|blocks/bulk|prefs/cicil)\\b.*")
     private val NEW_COLS = listOf("plan_id", "milestone_id", "waiting_for", "waiting_what", "waiting_since", "chase", "chase_count")
     /** Operasi yang butuh server 0.9: server lama akan menjawab 404 atau diam-diam membuang kolomnya. */
-    private fun needNew(o: JSONObject) = NEW_PATH.matches(o.getString("p")) || o.optJSONObject("b")?.let { b -> NEW_COLS.any { b.has(it) } } == true
+    private fun needNew(o: JSONObject) = needRepeat(o) || NEW_PATH.matches(o.getString("p")) || o.optJSONObject("b")?.let { b -> NEW_COLS.any { b.has(it) } } == true
+    /** Butuh server 0.10. */
+    private val REPEAT_PATH = Regex("^/v1/(repeats|prefs/cap)\\b.*")
+    private fun needRepeat(o: JSONObject) = REPEAT_PATH.matches(o.getString("p"))
+    private fun tooOld(o: JSONObject, api: Int) = api < 10 && needRepeat(o) || api < 9 && needNew(o)
     /** Id baris yang dibuat/diubah operasi; [links]: termasuk baris yang cuma ditunjuk (project_id, task_id, ...). */
     private fun ids(o: JSONObject, links: Boolean): Set<String> {
         val out = HashSet<String>()
@@ -225,7 +242,7 @@ object Cloud {
         o.optJSONObject("b")?.let { walk(it) }
         return out - setOf("bulk", "start", "")
     }
-    private val PATCHED = setOf("projects", "tasks", "subtasks", "blocks", "sleep", "plans", "milestones", "notes")
+    private val PATCHED = setOf("projects", "tasks", "subtasks", "blocks", "sleep", "plans", "milestones", "notes", "repeats")
 
     /** Terapkan di HP sekarang juga, simpan di antrean, pasang ulang alarm, lalu kirim di belakang layar. [label] muncul kalau server menolak. */
     fun write(ctx: Context, label: String, vararg ops: JSONObject) {
@@ -235,17 +252,20 @@ object Cloud {
 
     /** Sebelum → sesudah, untuk Urungkan. */
     private fun apply(ctx: Context, label: String, ops: List<JSONObject>): Map<Pair<String, String>, JSONObject?> = synchronized(lock) {
-        val s = st(ctx); val before = LinkedHashMap<Pair<String, String>, JSONObject?>()
+        val s = st(ctx); val before = LinkedHashMap<Pair<String, String>, JSONObject?>(); var again = false
         s.view.before = before
         try {
             for (o in ops) {
                 o.put("label", label)
                 val seg = o.getString("p").substringBefore('?').split("/")
                 if (o.getString("m") == "PATCH" && seg[2] in PATCHED) s.view.get(seg[2], seg[3])?.optLong("rev")?.takeIf { it > 0 }?.let { o.put("base", it) }
+                // Selesai dari notifikasi untuk pengulangan yang sudah lewat: di tampilan sudah hilang, di data masih ada.
+                if (seg[2] == "tasks" && o.getString("m") == "PATCH" && s.view.get("tasks", seg[3]) == null && s.base.get("tasks", seg[3]) != null) again = true
                 s.view.apply(o)
                 s.q += o
             }
         } finally { s.view.before = null }
+        if (again) s.rebuild()
         s.saveQueue()
         before
     }
@@ -342,7 +362,7 @@ object Cloud {
                 for (x in s.q) {
                     if (x.getString("oid") in skip) continue
                     // operasi yang tertahan juga menahan operasi lain yang bergantung padanya; sisanya tetap jalan
-                    if ((needNew(x) && s.base.api < 9) || x.optLong("hold") > now || ids(x, true).any { it in held }) { skip += x.getString("oid"); held += ids(x, false); continue }
+                    if (tooOld(x, s.base.api) || x.optLong("hold") > now || ids(x, true).any { it in held }) { skip += x.getString("oid"); held += ids(x, false); continue }
                     pick = x; break
                 }
                 // Tandai dulu sebelum dikirim: kalau balasannya hilang, kita tahu server mungkin sudah menerimanya.
@@ -358,6 +378,7 @@ object Cloud {
                     e.code == 404 && e.message == "Not Found" -> { skip += o.getString("oid"); held += ids(o, false) } // rute belum ada di server lama: simpan
                     (e.code == 404 && m == "DELETE") || (e.code == 409 && m == "POST" && api(ctx) < 9) -> ack(ctx, o, null) // sudah terkirim sebelumnya
                     e.code == 422 && unlink(ctx, o, e.message.orEmpty()) -> {}
+                    e.code == 404 && gone(ctx, o) -> {}
                     else -> synchronized(lock) {
                         val s = st(ctx); s.q.removeAll { it === o || it.getString("oid") == o.getString("oid") }
                         s.notice = listOf(s.notice, "“${o.optString("label")}” ditolak server: ${e.message}").filter { it.isNotBlank() }.takeLast(4).joinToString("\n")
@@ -371,20 +392,33 @@ object Cloud {
         if (hold != null) io.schedule({ push(ctx) }, hold - System.currentTimeMillis() + 200, TimeUnit.MILLISECONDS)
     }
 
+    /** Pengulangan yang sudah lewat tidak ada di server (dibuat saat offline). Kalau sudah dikerjakan, catatannya disimpan sebagai task biasa; selain itu tidak perlu dikabarkan. */
+    private fun gone(ctx: Context, o: JSONObject): Boolean = synchronized(lock) {
+        val seg = o.getString("p").substringBefore('?').split("/"); val id = seg.getOrNull(3).orEmpty()
+        if (!(seg[2] == "tasks" && id.startsWith("rt-") || seg[2] == "blocks" && id.startsWith("rb-"))) return false
+        val s = st(ctx); val t = s.view.get(seg[2], id)
+        if (o.optJSONObject("b")?.s("status") == "done" && t != null && seg.size == 4) {
+            val b = JSONObject().put("id", id); for (k in listOf("title", "notes", "project_id", "plan_id", "estimate_min", "priority", "complexity", "kind", "due", "position")) if (!t.isNull(k)) b.put(k, t.get(k))
+            o.put("m", "POST").put("p", "/v1/tasks").put("b", b.put("status", "done")); o.remove("base")
+        } else s.q.removeAll { it.getString("oid") == o.getString("oid") }
+        s.rebuild(); s.saveQueue(); true
+    }
+
     /** Loop/Project/milestone tujuannya sudah dihapus di perangkat lain: lepas tautannya lalu kirim ulang, supaya isinya tidak ikut hilang. */
     private fun unlink(ctx: Context, o: JSONObject, msg: String): Boolean = synchronized(lock) {
         val b = o.optJSONObject("b") ?: return false
-        if (o.getString("m") != "POST" || o.getString("p") !in setOf("/v1/tasks", "/v1/plans")) return false
-        val gone = listOf("milestone_id", "plan_id", "project_id", "loop_id").filter { k -> b.s(k).let { !it.isNullOrBlank() && it in msg } }.ifEmpty { return false }
+        if (o.getString("m") != "POST" || o.getString("p") !in setOf("/v1/tasks", "/v1/plans", "/v1/repeats", "/v1/focus")) return false
+        val gone = listOf("task_id", "milestone_id", "plan_id", "project_id", "loop_id").filter { k -> b.s(k).let { !it.isNullOrBlank() && it in msg } }.ifEmpty { return false }
         for (k in gone) b.put(k, JSONObject.NULL)
         val s = st(ctx)
-        s.notice = listOf(s.notice, "Tempat “${o.optString("label")}” sudah dihapus di perangkat lain. Isinya tetap disimpan.").filter { it.isNotBlank() }.takeLast(4).joinToString("\n")
+        if ("task_id" !in gone) s.notice = listOf(s.notice, "Tempat “${o.optString("label")}” sudah dihapus di perangkat lain. Isinya tetap disimpan.").filter { it.isNotBlank() }.takeLast(4).joinToString("\n")
         s.rebuild(); s.saveQueue(); true
     }
 
     private fun ack(ctx: Context, o: JSONObject, res: Any?) = synchronized(lock) {
         val s = st(ctx); val oid = o.getString("oid")
         s.q.removeAll { it.getString("oid") == oid }
+        if (needRepeat(o)) o.put("t", System.currentTimeMillis()) // server menghitung pengulangan dari hari saat menerima
         try { s.base.apply(o) } catch (_: Exception) { }
         val seg = o.getString("p").substringBefore('?').split("/")
         val table = if (seg[2] == "trash") null else seg.getOrNull(4)?.takeIf { it in LocalDb.TABLES } ?: seg[2]
@@ -397,6 +431,7 @@ object Cloud {
         when {
             table == null -> {}
             res is JSONArray -> res.objs().forEach { take(table, it) }
+            res is JSONObject && res.has("repeat") -> { take("repeats", res.optJSONObject("repeat")); for (k in listOf("tasks", "blocks")) res.optJSONArray(k)?.objs()?.forEach { take(k, it) } }
             res is JSONObject && res.has("plan") -> { take("plans", res.optJSONObject("plan")); res.optJSONArray("milestones")?.objs()?.forEach { take("milestones", it) } }
             res is JSONObject -> take(table, res)
         }
@@ -425,13 +460,13 @@ object Cloud {
 
     // ------------------------------------------------------------------ status
 
-    /** 0 = belum tahu, 8 = server lama, 9 = server 0.9 (Project, Tempat sampah, Menunggu). */
+    /** 0 = belum tahu, 8 = server lama, 9 = server 0.9 (Project, Tempat sampah, Menunggu), 10 = task berulang. */
     fun api(ctx: Context): Int = synchronized(lock) { st(ctx).base.api }
     fun pending(ctx: Context): Int = synchronized(lock) { st(ctx).q.size }
     /** Id baris yang masih menunggu dikirim. */
     fun unsent(ctx: Context): Set<String> = synchronized(lock) { st(ctx).q.flatMap { ids(it, false) }.toSet() }
-    /** Ada operasi yang tertahan karena servernya belum 0.9. */
-    fun unsentNew(ctx: Context): Boolean = synchronized(lock) { st(ctx).let { s -> s.base.api < 9 && s.q.any { needNew(it) } } }
+    /** Ada operasi yang tertahan karena servernya belum di-update. */
+    fun unsentNew(ctx: Context): Boolean = synchronized(lock) { st(ctx).let { s -> s.q.any { tooOld(it, s.base.api) } } }
     fun notice(ctx: Context): String = synchronized(lock) { st(ctx).notice }
     fun clearNotice(ctx: Context) = synchronized(lock) { st(ctx).let { it.notice = ""; it.saveQueue() } }
     fun lastSync(ctx: Context): Long = synchronized(lock) { st(ctx).base.syncedAt }
@@ -457,8 +492,16 @@ object Cloud {
             it.optString("status", "todo"), it.s("due"), it.int("estimate_min"), it.optDouble("position", 0.0), it.optLong("created_at"),
             it.int("priority")?.takeIf { p -> p in 1..3 }, it.int("complexity")?.takeIf { c -> c in 1..3 }, it.optString("kind") == "work",
             it.s("plan_id"), it.s("milestone_id"), it.lng("done_at"), it.s("waiting_for"), it.s("waiting_what"), it.s("waiting_since"), it.s("chase"), it.optInt("chase_count"),
+            it.s("repeat_id"), it.s("repeat_date"), it.optBoolean("repeat_own"),
         )
     }.sortedWith(compareBy({ it.position }, { it.createdAt }))
+    /** Untuk daftar, hitungan, prioritas, dan pertanyaan: satu pengulangan per aturan. Kalender dan alarm memakai [tasks]. */
+    fun shown(ctx: Context, today: String = day()): List<Task> = Repeat.visible(tasks(ctx), today)
+
+    fun repeats(ctx: Context): List<Rep> = rows(ctx, "repeats").map {
+        Rep(it.getString("id"), it.getString("title"), it.optString("notes"), it.s("project_id"), it.s("plan_id"), it.int("priority") ?: 2, it.int("complexity"), it.optString("kind") == "work",
+            it.int("estimate_min"), Repeat.rule(it), it.optBoolean("paused"), it.optLong("created_at"))
+    }.sortedBy { it.createdAt }
 
     fun subtasks(ctx: Context): List<Subtask> = rows(ctx, "subtasks").map {
         Subtask(it.getString("id"), it.getString("task_id"), it.getString("title"), it.optBoolean("done"), it.optDouble("position", 0.0), it.optLong("created_at"))
@@ -526,6 +569,22 @@ object Cloud {
 
     fun updateTask(ctx: Context, id: String, changes: JSONObject) = write(ctx, name(ctx, "tasks", id), op("PATCH", "/v1/tasks/$id", changes))
     fun deleteTask(ctx: Context, id: String): Undo = name(ctx, "tasks", id).let { delete(ctx, "Task “$it” dihapus", it, "/v1/tasks/$id") }
+
+    // ---- task berulang
+    private fun body(r: Repeat.Rule) = JSONObject().put("freq", r.freq).put("every", r.every).put("days", JSONArray(r.days.sorted())).put("month_day", r.monthDay ?: JSONObject.NULL)
+        .put("time", r.time ?: JSONObject.NULL).put("start_date", r.start).put("until", r.until ?: JSONObject.NULL)
+    /** [t] menjadi pengulangan pertama. */
+    fun createRepeat(ctx: Context, t: Task, r: Repeat.Rule): String {
+        val id = newId()
+        write(ctx, t.title, op("POST", "/v1/repeats", body(r).put("id", id).put("task_id", t.id).put("title", t.title).put("notes", t.notes).put("priority", t.priority ?: 2).put("kind", if (t.isWork) "work" else "reminder")
+            .put("ring", true).put("ring_lead_min", blocks(ctx).filter { it.taskId == t.id }.maxByOrNull { it.startTs }?.ringLeadMin ?: Prefs(ctx).leads.first())
+            .opt2("project_id", t.projectId).opt2("plan_id", t.planId).opt2("complexity", t.complexity).opt2("estimate_min", t.estimateMin)))
+        return id
+    }
+    fun updateRepeat(ctx: Context, id: String, changes: JSONObject) = write(ctx, name(ctx, "repeats", id), op("PATCH", "/v1/repeats/$id", changes))
+    /** Kolom yang berbeda saja, supaya tidak menimpa perubahan dari PC. */
+    fun ruleChanges(old: Repeat.Rule, new: Repeat.Rule): JSONObject { val a = body(old); val b = body(new); for (k in b.keys().asSequence().toList()) if (a.get(k).toString() == b.get(k).toString()) b.remove(k); return b }
+    fun deleteRepeat(ctx: Context, id: String): Undo = name(ctx, "repeats", id).let { delete(ctx, "“$it” tidak diulang lagi", it, "/v1/repeats/$id") }
 
     fun createSubtask(ctx: Context, taskId: String, title: String) =
         write(ctx, title, op("POST", "/v1/tasks/$taskId/subtasks", JSONObject().put("id", newId()).put("title", title).put("position", pos())))

@@ -32,6 +32,7 @@ class MainActivity : Activity() {
 
     private lateinit var swEnabled: Switch
     private lateinit var edLead: EditText
+    private val edCap = LinkedHashMap<String, Pair<String, EditText>>()
     private lateinit var edSnooze: EditText
     private lateinit var edRing: EditText
     private lateinit var swTts: Switch
@@ -117,6 +118,12 @@ class MainActivity : Activity() {
         swMaxVol = switch(set, "Naikkan volume alarm ke maksimum saat berdering", prefs.maxVolume)
         swAllDay = switch(set, "Ingatkan acara seharian (pukul 07:00)", prefs.includeAllDay)
         swOngoing = switch(set, "Kartu hitung mundur di lock screen (2 jam sebelum dering)", prefs.showOngoing)
+        if (Cloud.loggedIn(this)) {
+            fun jam(k: String) = (Cloud.pref(this, k)?.toIntOrNull() ?: Plans.CAP).let { if (it % 60 == 0) "${it / 60}" else "%.2f".format(java.util.Locale.US, it / 60.0).trimEnd('0') }
+            set.addView(Ui.title(this, "Kapasitas harian").apply { setPadding(0, Ui.dp(this@MainActivity, 14), 0, 0) })
+            set.addView(Ui.text(this, "Timeloo memberi tahu kalau jadwal sehari lewat dari ini. 0 = tanpa batas.", 13f, grey))
+            for ((k, label) in listOf("cap.weekday" to "Hari kerja (jam)", "cap.weekend" to "Akhir pekan (jam)")) edCap[k] = jam(k).let { it to field(set, label, it, InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL) }
+        }
         root.addView(set)
 
         // 3. Pilihan kalender
@@ -328,7 +335,18 @@ class MainActivity : Activity() {
         edLead.setText(prefs.leads.joinToString(","))
         Scheduler.reschedule(this)
         refreshAll()
-        toast("Tersimpan. Menit sebelum acara: ${prefs.leads.joinToString(", ")}")
+        toast(saveCap() ?: "Tersimpan. Menit sebelum acara: ${prefs.leads.joinToString(", ")}")
+    }
+
+    /** Kapasitas ikut sinkron ke PC. Kembaliannya pesan kalau tidak bisa disimpan. */
+    private fun saveCap(): String? {
+        for ((k, v) in edCap.toMap()) {
+            val s = v.second.text.toString().trim(); if (s == v.first) continue
+            val h = s.replace(',', '.').toDoubleOrNull()?.takeIf { it in 0.0..24.0 } ?: return "Kapasitas harian: isi 0 sampai 24 jam"
+            if (Cloud.api(this) < 10) return if (Cloud.rev(this) == 0L) "Sinkron sekali dulu, lalu coba lagi." else "Server perlu di-update supaya kapasitas bisa diatur."
+            Cloud.setPref(this, k, Math.round(h * 60).toInt()); edCap[k] = s to v.second
+        }
+        return null
     }
 
     private fun test() {

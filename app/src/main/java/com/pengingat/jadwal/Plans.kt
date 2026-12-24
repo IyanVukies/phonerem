@@ -22,6 +22,8 @@ fun atMs(date: String, min: Int): Long = date.split("-").map { it.toInt() }.let 
 /** Menyambungkan data (Cloud, kalender HP) ke rumus di [Plan]. Cara memberi masukan: docs/manage-project.md. */
 object Plans {
     class Ms(val m: Cloud.Milestone, val tasks: List<Cloud.Task>, val effort: Plan.Effort, val from: String, val earliest: String, val suggest: Plan.Suggest?, val busy: List<Plan.Busy>) {
+        /** Menit terpakai per tanggal, termasuk usulan milestone sebelumnya. */
+        var load: Map<String, Int> = emptyMap()
         val shortMin get() = suggest?.shortMin ?: 0
     }
     class Info(val p: Cloud.Proj, val loop: Cloud.Project?, val tasks: List<Cloud.Task>, val ms: List<Ms>, val health: Plan.Health, val next: Cloud.Block?) {
@@ -35,26 +37,42 @@ object Plans {
         val d = Plan.Opts()
         fun i(k: String, def: Int) = Cloud.pref(ctx, k)?.toIntOrNull() ?: def
         return Plan.Opts(i("cicil.len", d.len).coerceIn(30, 480), Cloud.pref(ctx, "cicil.days")?.split(",")?.mapNotNull { it.trim().toIntOrNull() }?.filter { it in 0..6 }?.toSet()?.ifEmpty { null } ?: d.days,
-            i("cicil.weekday_start", d.weekdayStart), i("cicil.weekend_start", d.weekendStart))
+            i("cicil.weekday_start", d.weekdayStart), i("cicil.weekend_start", d.weekendStart), capWeekday = i("cap.weekday", CAP).coerceIn(0, 1440), capWeekend = i("cap.weekend", CAP).coerceIn(0, 1440))
     }
+    const val CAP = 360
+
+    /** Menit terpakai per tanggal, hanya sesi Timeloo. [skip]: sesi yang sedang dipindah. */
+    fun loads(ctx: Context, blocks: List<Cloud.Block> = Cloud.blocks(ctx), tasks: List<Cloud.Task> = Cloud.tasks(ctx), skip: String? = null) =
+        Plan.loads(blocks.filter { it.id != skip }.map { Plan.B(it.taskId, it.startTs, it.endTs) }, tasks.filter { it.waiting }.map { it.id }.toSet())
+
+    /** Sesi baru membuat hari itu lewat kapasitas? null = tidak. */
+    fun over(ctx: Context, at: Long, minutes: Int, skip: String? = null): Plan.Over? {
+        val d = Cloud.day(at); val start = ((at - atMs(d, 0)) / 60_000).toInt(); val o = opts(ctx); val load = loads(ctx, skip = skip)
+        if (Plan.over(d, start, minutes, o, load, emptyList()) == null) return null // biasanya berhenti di sini, tanpa membaca kalender HP
+        val to = atMs(Plan.addDays(d, 16), 0)
+        return Plan.over(d, start, minutes, o, load, Cloud.blocks(ctx).filter { it.id != skip && it.endTs * 1000 > at && it.startTs * 1000 < to }.flatMap { split(it.startTs * 1000, it.endTs * 1000) } + calendar(ctx, at, to))
+    }
+    private fun calendar(ctx: Context, from: Long, to: Long): List<Plan.Busy> = try {
+        val cals = Prefs(ctx).calendarIds
+        CalendarRepo.instances(ctx, from, to).filter { !it.allDay && it.end > it.begin && (cals.isEmpty() || it.calendarId.toString() in cals) }.flatMap { split(it.begin, it.end) }
+    } catch (_: Exception) { emptyList() }
 
     /** Potret sekali pakai supaya satu layar tidak membaca data berulang-ulang. */
     class Snap(private val ctx: Context, val now: Long = System.currentTimeMillis()) {
         val today = Cloud.day(now); val tomorrow = Plan.addDays(today, 1)
         val loops = (Cloud.projects(ctx) + Cloud.projects(ctx, archived = true)).associateBy { it.id }
         val archived = Cloud.archivedIds(ctx)
-        val plans = Cloud.plans(ctx); val tasks = Cloud.tasks(ctx); val blocks = Cloud.blocks(ctx)
+        val plans = Cloud.plans(ctx); private val every: List<Cloud.Task> = Cloud.tasks(ctx); val tasks: List<Cloud.Task> = Repeat.visible(every, today); val blocks: List<Cloud.Block> = Cloud.blocks(ctx)
+        val load: Map<String, Int> by lazy { loads(ctx, blocks, every) }
         private val milestones = Cloud.milestones(ctx).groupBy { it.planId }
         val opts = opts(ctx)
         private val byTask = blocks.groupBy { it.taskId }
         /** Semua sesi lain + kalender HP (acara seharian tidak dihitung). */
         val busy: List<Plan.Busy> by lazy {
-            val out = blocks.filter { it.endTs * 1000 > now }.flatMap { split(it.startTs * 1000, it.endTs * 1000) }.toMutableList()
-            val cals = Prefs(ctx).calendarIds
+            val out = blocks.filter { it.endTs * 1000 > now }.flatMap { split(it.startTs * 1000, it.endTs * 1000) }
             val far = plans.filter { it.doneAt == null }.flatMap { p -> milestones[p.id].orEmpty().mapNotNull { it.target } }.maxOrNull() ?: today
             val to = atMs(Plan.addDays(minOf(maxOf(far, today), Plan.addDays(today, 550)), 181), 0)
-            try { for (e in CalendarRepo.instances(ctx, now, to)) if (!e.allDay && e.end > e.begin && (cals.isEmpty() || e.calendarId.toString() in cals)) out += split(e.begin, e.end) } catch (_: Exception) { }
-            out
+            out + calendar(ctx, now, to)
         }
 
         fun blocksOf(id: String) = byTask[id].orEmpty()
@@ -78,9 +96,10 @@ object Plans {
                 fun after(d: String?) = if (d == null) tomorrow else maxOf(tomorrow, Plan.addDays(d, 1))
                 val from = if (pv == null) tomorrow else after(pv.m.target ?: last)
                 val busyNow = if (m.estimateMin != null) busy + taken else emptyList()
-                val s = if (m.target != null && m.estimateMin != null) Plan.suggest(eff.unscheduledMin, from, m.target, opts, busyNow) else null
+                val loadNow = if (m.estimateMin == null) emptyMap() else if (taken.isEmpty()) load else HashMap(load).apply { for (x in taken) merge(x.date, x.end - x.start, Int::plus) }
+                val s = if (m.target != null && m.estimateMin != null) Plan.suggest(eff.unscheduledMin, from, m.target, opts, busyNow, loadNow) else null
                 s?.sessions?.forEach { taken += Plan.Busy(it.date, it.start, it.start + it.len) }
-                ms += Ms(m, own, eff, from, after(last), s, busyNow).also { prev = it }
+                ms += Ms(m, own, eff, from, after(last), s, busyNow).also { it.load = loadNow; prev = it }
             }
             val input = Plan.P(p.createdAt / 1000, p.pausedUntil, p.doneAt != null, mine.map { t(it) }, b(mine), ms.map { Plan.M(it.m.id, it.m.doneAt != null, it.m.target, it.shortMin) })
             val nx = Plan.next(input, now / 1000)
@@ -90,7 +109,7 @@ object Plans {
         /** Dua slot kosong terdekat untuk satu langkah. */
         fun slots(minutes: Int, n: Int = 2): List<Plan.Session> {
             val len = minutes.coerceIn(30, 180)
-            return Plan.suggest(len * n, tomorrow, Plan.addDays(today, 28), opts.copy(len = len), busy).sessions.take(n)
+            return Plan.suggest(len * n, tomorrow, Plan.addDays(today, 28), opts.copy(len = len), busy, load).sessions.take(n)
         }
     }
 
@@ -138,14 +157,22 @@ object Plans {
         sp(ctx).edit().putStringSet("asked", s + milestoneId).apply(); return true
     }
 
-    // ---- Tinjauan mingguan: Minggu 18.00 sampai Senin malam, hanya yang macet / perlu dicek
+    // ---- Tinjauan mingguan: Minggu 18.00 sampai Senin malam, angka minggu itu lalu project yang macet / perlu dicek
     fun reviewKey(now: Long): String? {
         val c = Calendar.getInstance().apply { timeInMillis = now }; val d = Cloud.day(now)
         return when (c.get(Calendar.DAY_OF_WEEK)) { Calendar.SUNDAY -> d.takeIf { c.get(Calendar.HOUR_OF_DAY) >= 18 }; Calendar.MONDAY -> Plan.addDays(d, -1); else -> null }
     }
+    private fun seen(ctx: Context, k: String) = sp(ctx).getString("review", "").orEmpty().split(",").let { l -> if (l.first() == k) l.drop(1) else emptyList() }
+    const val NUMBERS = "angka"
+    /** Senin minggu yang ditinjau. */
+    fun monday(now: Long) = reviewKey(now)?.let { Plan.addDays(it, -6) }
+    /** Langkah pertama Tinjauan; null = bukan waktunya atau sudah dilihat. */
+    fun numbers(ctx: Context, now: Long): Plan.Week? {
+        val k = reviewKey(now) ?: return null
+        return if (NUMBERS in seen(ctx, k)) null else Plan.week(Cloud.tasks(ctx), Cloud.focus(ctx), Cloud.projects(ctx) + Cloud.projects(ctx, archived = true), monday(now)!!)
+    }
     fun review(ctx: Context, s: Snap): List<Info> {
-        val k = reviewKey(s.now) ?: return emptyList()
-        val seen = sp(ctx).getString("review", "").orEmpty().split(",").let { l -> if (l.first() == k) l.drop(1) else emptyList() }
+        val seen = seen(ctx, reviewKey(s.now) ?: return emptyList())
         return s.open(null).filter { it.id !in seen }.map { s.info(it) }.filter { it.health.state == "macet" || it.health.state == "cek" }
     }
     fun reviewed(ctx: Context, planId: String, now: Long = System.currentTimeMillis()) {
