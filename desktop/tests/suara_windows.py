@@ -1,6 +1,6 @@
 """Aplikasi yang TERPASANG di Windows, dengan mikrofon tiruan berisi ucapan asli: unduh model dari layarnya, rekam, teks muncul, dering tetap bunyi.
    python suara_windows.py <timeloo.exe> <mik.wav> <teks1> <teks2>"""
-import os, re, subprocess, sys, time, winreg
+import ctypes, os, re, subprocess, sys, time, urllib.request, winreg
 from pathlib import Path
 import psutil
 from playwright.sync_api import sync_playwright
@@ -24,7 +24,7 @@ def wait(f, sec, what):  # menunggu dari luar halaman: CSP aplikasi melarang eva
         except Exception as e: last = e
         time.sleep(.1)
     for q in psutil.process_iter(["name"]):
-        if q.info["name"] in ("timeloo.exe", "msedgewebview2.exe"): print(q.pid, " ".join(q.cmdline())[:900])
+        if q.info["name"] in ("timeloo.exe", "msedgewebview2.exe"): print(q.pid, q.info["name"], q.status())
     raise SystemExit(f"GAGAL: {what} ({last})")
 
 
@@ -40,7 +40,10 @@ with sync_playwright() as pw:
     k = wait(lambda: kids(), 60, "pengenal suara tidak jalan"); prio = k[0].nice(); print("prioritas proses:", prio); assert prio == psutil.BELOW_NORMAL_PRIORITY_CLASS
     # dering jatuh tempo tepat saat merekam dan mengubah suara jadi teks
     t = time.time(); p.evaluate("()=>window.__TAURI__.core.invoke('set_alarms',{alarms:[{key:'uji',title:'Uji dering',subtitle:'x',start_ms:Date.now()+6e5,end_ms:Date.now()+9e5,ring_at_ms:Date.now(),kind:'reminder'}]})")
-    ring = wait(lambda: next((q for q in pages() if q.url.endswith("ring.html")), None), 15, "jendela dering tidak muncul"); print(f"dering muncul {time.time() - t:.1f} dtk setelah jatuh tempo"); assert "Uji dering" in ring.inner_text("body"); ring.evaluate("window.__TAURI__.core.invoke('ring_action',{action:'dismiss'})")
+    u = ctypes.windll.user32; shown = lambda: (w := u.FindWindowW(None, "Timeloo · Jadwal")) and u.IsWindowVisible(w)
+    try: wait(shown, 15, "jendela dering tidak muncul")
+    except SystemExit: print("ring_info:", p.evaluate("window.__TAURI__.core.invoke('ring_info')"), urllib.request.urlopen(f"http://127.0.0.1:{port}/json").read().decode()); raise
+    print(f"dering muncul {time.time() - t:.1f} dtk setelah jatuh tempo"); p.evaluate("window.__TAURI__.core.invoke('ring_action',{action:'dismiss'})"); wait(lambda: not shown(), 5, "jendela dering tidak tertutup")
     wait(lambda: p.evaluate("document.getElementById('vc-text').value.length>20"), 120, "menunggu di halaman: " + p.inner_text(".vc-top")); live = p.locator("#vc-time").count(); print(f"teks pertama {time.time() - t0:.0f} dtk setelah Rekam, masih merekam: {bool(live)}"); assert live
     time.sleep(max(0, float(os.environ.get("MIK_DETIK", "0")) + 1 - (time.time() - t0))); p.click("#vc-rec"); t = time.time(); wait(lambda: p.evaluate("!V.busy&&!V.queue.length"), 180, "menunggu di halaman: " + p.inner_text(".vc-top"))
     got = p.input_value("#vc-text"); ref = words(" ".join(refs)); hit = sum(w in words(got) for w in ref) / len(ref); print(f"selesai {time.time() - t:.0f} dtk setelah berhenti, {hit:.0%} kata ketemu\n  {got}"); assert hit > .7, got
