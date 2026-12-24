@@ -141,12 +141,12 @@ function showBubble(ms) {
 }
 
 /** Balon dan kotak ketiknya jendela lain (talk.js); di sini cukup memberi tahu kapan tampil. Toki tetap di tempatnya. */
-let room = "";
+let room = "", wantType = false; // dibuka lewat tombol ketik: kotaknya langsung fokus, juga saat obrolan lama dilanjutkan
 function drawChat() {
   const on = vm.on && ["chat", "ask"].includes(vm.step), panel = on && (vm.step === "ask" || !!(vm.log || []).length || !!vm.saved || !!vm.err), k = `${on}|${panel}`;
   if (k === room) return;
   if (on) { el.menu.classList.remove("show"); clearTimeout(bubbleTimer); el.bubble.classList.remove("show"); }
-  invoke("pet_room", { on, panel, typing: on && !panel && !room.startsWith("true") }); room = k; document.body.classList.toggle("chat", on);
+  invoke("pet_room", { on, panel, typing: on && wantType }); room = k; wantType = false; document.body.classList.toggle("chat", on);
 }
 async function refresh() {
   drawChat();
@@ -190,7 +190,7 @@ el.toki.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === 
 const pill = document.getElementById("pill"); let pillT;
 const pillOn = (on) => { clearTimeout(pillT); if (on) pill.classList.toggle("show", !vm.on && !!load().token && !el.menu.classList.contains("show")); else pillT = setTimeout(() => pill.classList.remove("show"), 250); }; // jeda supaya sempat turun dari Toki ke tombolnya
 for (const z of [el.toki, pill]) { z.addEventListener("mouseenter", () => pillOn(true)); z.addEventListener("mouseleave", () => pillOn(false)); }
-document.getElementById("p-type").onclick = () => { pill.classList.remove("show"); daily("voice:type"); };
+document.getElementById("p-type").onclick = () => { pill.classList.remove("show"); wantType = true; daily("voice:type"); };
 document.getElementById("p-mic").onclick = () => { pill.classList.remove("show"); daily("voice:start"); };
 el.toki.addEventListener("mouseenter", () => { hover = true; showBubble(); });
 el.toki.addEventListener("mouseleave", () => { hover = false; if (!info.key) el.bubble.classList.remove("show"); });
