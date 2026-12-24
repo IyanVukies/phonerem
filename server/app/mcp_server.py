@@ -63,7 +63,7 @@ mcp = MCPServer(
         "`geser_jadwal` tetap menyimpan tapi membalas `peringatan`; sampaikan ke pengguna dan tawarkan hari lain. "
         "Tidak ada tool hapus: menghapus (dan memulihkan dari Tempat sampah, 30 hari) hanya dilakukan pengguna di aplikasi."
     ),
-    version="0.10.0",
+    version="0.11.0",
     website_url=PUBLIC_URL,
     auth_server_provider=provider,
     auth=AuthSettings(

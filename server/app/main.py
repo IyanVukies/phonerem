@@ -24,10 +24,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
-from . import auth, db, repeat, store
+from . import auth, db, repeat, store, voice
 from .store import TABLES, Who, parse_dt as _parse_dt, row as _row
 
-api = FastAPI(title="Timeloo API", version="0.10.0")
+api = FastAPI(title="Timeloo API", version="0.11.0")
 
 
 class MethodOverride:
@@ -893,6 +893,21 @@ BACKUP_STATUS = {"last_local": None, "last_offsite": None, "last_restore_test": 
 
 def _data_file(name: str) -> str:
     return os.path.join(os.path.dirname(os.path.abspath(db.DB_PATH)), name)
+
+
+class VoiceIn(BaseModel):
+    text: str = Field(max_length=200_000)
+
+
+@api.get("/v1/voice/status")
+def voice_status(user=Depends(auth.current_user)):
+    return voice.status()
+
+
+@api.post("/v1/voice/parse")
+def voice_parse(body: VoiceIn, user=Depends(auth.current_user)):
+    """Teks ucapan -> usulan task untuk dicek pengguna. Tidak menyimpan apa pun. docs/suara.md"""
+    return voice.parse(body.text)
 
 
 @api.get("/v1/backup/status")
