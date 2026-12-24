@@ -702,6 +702,8 @@ def buat_berulang(
     body.update(title=judul, freq=FREQ_IN[ulangi], every=tiap, days=[_HARI.index(h) for h in hari] if hari else None, month_day=tanggal,
                 time=jam or None, start_date=mulai or None, until=sampai or None, ring=dering_menit_sebelum > 0,
                 ring_lead_min=dering_menit_sebelum or 10, **_attrs(kepentingan, complexity, None))
+    if task_id and mulai and mulai < R.today() and (tanggal or ulangi != "bulanan"):  # task-nya mewakili tanggal pertama yang belum lewat
+        body["start_date"] = next(iter(R.dates(body, R.today(), L.add_days(R.today(), 400))), mulai)
     if durasi_menit:
         body["estimate_min"] = durasi_menit
     if catatan is not None:

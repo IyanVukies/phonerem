@@ -163,13 +163,18 @@ object Plans {
         return when (c.get(Calendar.DAY_OF_WEEK)) { Calendar.SUNDAY -> d.takeIf { c.get(Calendar.HOUR_OF_DAY) >= 18 }; Calendar.MONDAY -> Plan.addDays(d, -1); else -> null }
     }
     private fun seen(ctx: Context, k: String) = sp(ctx).getString("review", "").orEmpty().split(",").let { l -> if (l.first() == k) l.drop(1) else emptyList() }
+    private val OCC = Regex("rt-(.+)-\\d{8}")
     const val NUMBERS = "angka"
     /** Senin minggu yang ditinjau. */
     fun monday(now: Long) = reviewKey(now)?.let { Plan.addDays(it, -6) }
     /** Langkah pertama Tinjauan; null = bukan waktunya atau sudah dilihat. */
     fun numbers(ctx: Context, now: Long): Plan.Week? {
         val k = reviewKey(now) ?: return null
-        return if (NUMBERS in seen(ctx, k)) null else Plan.week(Cloud.tasks(ctx), Cloud.focus(ctx), Cloud.projects(ctx) + Cloud.projects(ctx, archived = true), monday(now)!!)
+        if (NUMBERS in seen(ctx, k)) return null
+        // pengulangan yang terlewat tidak ada lagi di sini, tapi fokusnya tetap milik Loop aturannya
+        val tasks = Cloud.tasks(ctx); val focus = Cloud.focus(ctx); val have = tasks.map { it.id }.toSet(); val reps = Cloud.repeats(ctx).associateBy { it.id }
+        val gone = focus.mapNotNull { it.taskId }.distinct().filter { it !in have }.mapNotNull { id -> reps[OCC.matchEntire(id)?.groupValues?.get(1)]?.let { Cloud.Task(id, it.projectId, it.title, "", "todo", null, null, 0.0, 0, null, null) } }
+        return Plan.week(tasks + gone, focus, Cloud.projects(ctx) + Cloud.projects(ctx, archived = true), monday(now)!!)
     }
     fun review(ctx: Context, s: Snap): List<Info> {
         val seen = seen(ctx, reviewKey(s.now) ?: return emptyList())

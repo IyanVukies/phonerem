@@ -366,7 +366,7 @@ object Cloud {
                     pick = x; break
                 }
                 // Tandai dulu sebelum dikirim: kalau balasannya hilang, kita tahu server mungkin sudah menerimanya.
-                pick?.also { if (stale(s, it)) s.saveQueue(); if (!it.optBoolean("tried")) { it.put("tried", true); s.saveQueue() } }
+                pick?.also { if (!it.optBoolean("tried")) { it.put("tried", true); s.saveQueue() } }
             } ?: break
             val path = o.getString("p").let { p -> if (o.has("base")) p + (if ('?' in p) "&" else "?") + "base_rev=${o.getLong("base")}" else p }
             val m = o.getString("m")
@@ -390,16 +390,6 @@ object Cloud {
         }
         val hold = synchronized(lock) { st(ctx).q.mapNotNull { x -> x.optLong("hold").takeIf { it > System.currentTimeMillis() } }.minOrNull() }
         if (hold != null) io.schedule({ push(ctx) }, hold - System.currentTimeMillis() + 200, TimeUnit.MILLISECONDS)
-    }
-
-    /** Aturan yang dibuat offline baru terkirim setelah tanggal pertamanya lewat: server akan memakai task asalnya untuk pengulangan berikutnya, jadi "selesai" kemarin ikut menandai hari ini. Task asalnya dilepas; kalau sudah terlewat, dihapus. */
-    private fun stale(s: Store, o: JSONObject): Boolean {
-        val b = o.optJSONObject("b") ?: return false; val id = b.s("task_id") ?: return false; if (o.getString("m") != "POST" || o.getString("p") != "/v1/repeats") return false
-        val a = maxOf(b.getString("start_date"), Repeat.today(o.getLong("t"))); val first = try { Repeat.dates(Repeat.rule(b), a, Plan.addDays(a, 800)).firstOrNull() } catch (_: Exception) { null }
-        if (first == null || first >= Repeat.today()) return false
-        val gone = s.view.get("tasks", id) == null && s.q.none { it.getString("m") == "DELETE" && "/tasks/$id" in it.getString("p") }
-        b.put("task_id", JSONObject.NULL); if (gone) s.q += op("DELETE", "/v1/tasks/$id").put("label", o.optString("label"))
-        s.rebuild(); return true
     }
 
     /** Pengulangan yang sudah lewat tidak ada di server (dibuat saat offline). Kalau sudah dikerjakan, catatannya disimpan sebagai task biasa; selain itu tidak perlu dikabarkan. */

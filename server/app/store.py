@@ -190,13 +190,14 @@ def insert(con, table: str, values: dict) -> tuple[dict, bool]:
     if old:
         return old, False
     if table == "blocks":
-        repeat.keep(con, table, v["id"], v)
+        repeat.reopen(con, v.get("task_id"), v)
     _rules(con, table, v, None)
     t = db.now_ms()
     v.update(created_at=t, updated_at=t, rev=db.next_rev(con))
     con.execute(f"INSERT INTO {table} ({', '.join(map(_q, v))}) VALUES ({', '.join('?' * len(v))})", list(v.values()))
     if table == "blocks":
         _estimate_from_blocks(con, [v])
+        repeat.settle(con, v.get("task_id"))
     return get(con, table, v["id"]), True
 
 
@@ -212,7 +213,7 @@ def update(con, table: str, id_: str, changes: dict, who: Who | None = None) -> 
     if table == "tasks" and changes.get("status") == "done":
         repeat.revive(con, id_)
     elif table in ("tasks", "blocks"):
-        repeat.keep(con, table, id_, changes)
+        repeat.reopen(con, id_, changes, table)
     cur = get(con, table, id_)
     required = {r[1] for r in con.execute(f"PRAGMA table_info({table})") if r[3]}
     v = {k: x for k, x in changes.items() if k in TABLES[table] and k != "id" and not (x is None and k in required)}
@@ -241,6 +242,9 @@ def update(con, table: str, id_: str, changes: dict, who: Who | None = None) -> 
         _align_loops(con, rev)
     if table == "repeats":
         repeat.apply(con, cur, new, lambda: rev)
+    elif table in ("tasks", "blocks") and sent:
+        repeat.settle(con, id_ if table == "tasks" else new["task_id"])
+        new = get(con, table, id_)
     return new
 
 
@@ -512,10 +516,13 @@ def purge() -> int:
     """Setelah 30 hari isi teksnya dikosongkan dan tidak bisa dipulihkan lagi. Barisnya tetap ada sebagai penanda hapus;
     rev tidak naik karena semua klien sudah tahu baris itu terhapus."""
     cutoff, n = db.now_ms() - KEEP_MS, 0
+    # pengulangan yang disembunyikan server (mis. dijeda) dan tanggalnya belum lewat masih bisa muncul lagi
+    hold = f"substr(COALESCE(del_batch, ''), 1, 1) = '{repeat.SYS}' AND %s IN (SELECT id FROM tasks WHERE repeat_date >= '{repeat.today()}')"
+    keep = {"tasks": hold % "id", "blocks": hold % "COALESCE(task_id, '')"}
     with db.tx() as con:
         for t in db.SYNC_TABLES:
             vals = {**_TEXT.get(t, {}), "del_batch": None}
-            n += con.execute(f"UPDATE {t} SET {', '.join(f'{k} = ?' for k in vals)} WHERE deleted = 1 AND updated_at < ? AND ("
+            n += con.execute(f"UPDATE {t} SET {', '.join(f'{k} = ?' for k in vals)} WHERE deleted = 1 AND updated_at < ? AND NOT ({keep.get(t, '0')}) AND ("
                              + " OR ".join(f"{k} IS NOT ?" for k in vals) + ")", [*vals.values(), cutoff, *vals.values()]).rowcount
         con.execute("DELETE FROM trash_links WHERE created_at < ?", (cutoff,))
         con.execute("DELETE FROM conflicts WHERE created_at < ?", (cutoff,))

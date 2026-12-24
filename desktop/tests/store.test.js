@@ -33,6 +33,13 @@ const tests = {
     const S = fresh(), D0 = Rp.today(), id = "rt-r-" + D0.replace(/-/g, ""); St.enqueue(S, [{ m: "POST", p: "/v1/repeats", b: { id: "r", title: "X", freq: "day", start_date: D0, until: D0 } }]); assert(S.tasks[id]);
     St.merge(S, { rev: 5, repeats: [row("r", { freq: "day", start_date: D0, until: D0, skips: "" })], tasks: [row(id, { title: "Dari server", repeat_id: "r", repeat_date: D0, status: "todo" })] }, new Set()); assert.equal(S.tasks[id].title, "Dari server"); assert.equal(Object.keys(S.tasks).length, 1);
   },
+  "berulang offline: tanggal pertama yang jauh tidak hilang, sesi yang dihapus tidak berdering lagi, dijeda tetap ikut judul, pindah Loop lepas dari Project"() {
+    const D0 = Rp.today(T), far = Rp.add(D0, 40), k = (n) => Rp.add(D0, n).replace(/-/g, ""), S = fresh({ tasks: { a: row("a", { title: "A", status: "todo" }) } }), mk = (id, o) => ({ m: "POST", p: "/v1/repeats", b: { id, title: id, freq: "day", days: [], start_date: D0, ...o } }), ch = (id, b) => St.enqueue(S, [{ m: "PATCH", p: "/v1/repeats/" + id, b }], T);
+    St.enqueue(S, [mk("r", { task_id: "a", freq: "month", every: 3, month_day: Number(far.slice(8)), start_date: far, time: "09:00" }), mk("q", { time: "19:00", project_id: "L", plan_id: "p" })], T);
+    assert.equal(S.tasks.a.repeat_date, far); ch("r", { title: "B" }); assert.equal(S.tasks.a.title, "B"); assert(S.blocks["rb-r-" + far.replace(/-/g, "")]);
+    St.enqueue(S, [{ m: "DELETE", p: "/v1/blocks/rb-q-" + k(2) }], T); ch("q", { time: "06:00" }); assert.equal(S.blocks["rb-q-" + k(2)], undefined); assert(S.blocks["rb-q-" + k(3)].start.includes("T06:00"));
+    ch("q", { paused: true }); ch("q", { title: "Q2", project_id: "M" }); assert.equal(S.tasks["rt-q-" + k(0)].title, "Q2"); assert.equal(S.repeats.q.plan_id, null);
+  },
   async "berulang di server 0.9: disimpan, yang lain tetap terkirim"() {
     const S = fresh({ rep: false }), sent = []; St.enqueue(S, [{ m: "PUT", p: "/v1/prefs/cap.weekday", b: { value: 300 } }, { m: "POST", p: "/v1/tasks", b: { id: "a", title: "A" } }]);
     await run(S, async (m, p) => { sent.push(p); return { id: "a", rev: 1 }; }).flush(); assert.deepEqual(sent, ["/v1/tasks"]); assert.equal(St.parked(S).size, 1);

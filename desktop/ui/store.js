@@ -60,15 +60,14 @@ const Store = (() => {
     const fill = (r) => { const has = new Set(kids("tasks", "repeat_id", r.id).map((t) => t.repeat_date));
       for (const d of Rp.window(r, day)) if (!has.has(d)) { const t = { position: r.created_at / 1000, ...Rp.task(r, d) }; add("tasks", t); if (r.time) add("blocks", Rp.block(r, d, t.id)); } };
     const refit = (r, old) => { // yang belum pernah diubah sendiri ikut aturan baru
-      const want = new Set(Rp.window(r, day));
       for (const t of open(r.id)) {
         if (r.paused && t.repeat_date > day) { dropTask(t.id); continue; }
-        if (t.repeat_own || r.paused || t.repeat_date < day) continue;
-        if (!want.has(t.repeat_date)) { dropTask(t.id); continue; }
+        if (t.repeat_own || t.repeat_date < day) continue;
+        if (!Rp.dates(r, t.repeat_date, t.repeat_date).length) { dropTask(t.id); continue; } // bisa lebih jauh dari 13 hari: task yang dijadikan pengulangan pertama
         const n = Rp.task(r, t.repeat_date), bid = "rb-" + Rp.key(r, t.repeat_date), was = old.time ? Rp.span(old, t.repeat_date).start_ts : null;
         const x = kids("blocks", "task_id", t.id).sort((a, c) => (c.id === bid) - (a.id === bid) || a.start_ts - c.start_ts).find((x) => x.id === bid || x.start_ts === was || (r.time && x.end_ts > now && Rp.today(x.start_ts * 1000) === t.repeat_date));
         set("tasks", t.id, { ...Object.fromEntries(Rp.COPY.map((k) => [k, n[k]])), estimate_min: n.estimate_min ?? t.estimate_min, due: n.due, ...(t.plan_id !== n.plan_id ? { milestone_id: null } : {}) });
-        if (!r.time) { if (x) put("blocks", x.id, null); } else if (x) set("blocks", x.id, { ...Rp.span(r, t.repeat_date), ring: r.ring, ring_lead_min: r.ring_lead_min }); else add("blocks", Rp.block(r, t.repeat_date, t.id));
+        if (!r.time) { if (x) put("blocks", x.id, null); } else if (x) set("blocks", x.id, { ...Rp.span(r, t.repeat_date), ring: r.ring, ring_lead_min: r.ring_lead_min }); else if (!old.time) add("blocks", Rp.block(r, t.repeat_date, t.id)); // tadinya ada jamnya tapi tanpa sesi = sesinya dihapus pengguna
       }
       fill(r);
     };
@@ -130,7 +129,8 @@ const Store = (() => {
         set("plans", id, doneFlag(b));
         if ("loop_id" in b) for (const tb of ["tasks", "repeats"]) for (const t of kids(tb, "plan_id", id)) set(tb, t.id, { project_id: b.loop_id });
       } else if (res === "repeats") {
-        const old = S.repeats[id]; if (old) { set("repeats", id, repeatRow(b)); refit(S.repeats[id], old); }
+        const old = S.repeats[id], out = old && old.plan_id && "project_id" in b && !("plan_id" in b) && b.project_id !== old.project_id; // pindah Loop: lepas dari Project-nya
+        if (old) { set("repeats", id, repeatRow(out ? { ...b, plan_id: null } : b)); refit(S.repeats[id], old); }
       } else if (S[res]) set(res, id, res === "milestones" ? doneFlag(b) : b);
     } else if (op.m === "PUT" && res === "prefs") put("prefs", id, { ...(S.prefs[id] || { created_at: op.t, rev: 0, deleted: false }), id, value: String(b.value), updated_at: op.t });
     else if (op.m === "DELETE") {

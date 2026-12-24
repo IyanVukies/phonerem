@@ -284,7 +284,8 @@ class LocalDb(var rev: Long = 0, var syncedAt: Long = 0, var api: Int = 0, var e
         add("repeats", row, now, "notes" to "", "project_id" to null, "plan_id" to null, "priority" to 2, "complexity" to null, "kind" to "reminder", "estimate_min" to null, "every" to 1, "days" to null,
             "month_day" to null, "time" to null, "ring" to true, "ring_lead_min" to 10, "until" to null, "paused" to false, "skips" to "")
         val r = get("repeats", id)!!; val today = Repeat.today(now); val a = maxOf(today, r.getString("start_date"))
-        if (get("tasks", first) != null) Repeat.dates(Repeat.rule(r), a, Plan.addDays(a, 800)).firstOrNull()?.let { d -> adopt(first!!, r, d, now) }
+        // baru terkirim setelah tanggal pertamanya lewat: tetap task biasa, sama dengan server
+        if (get("tasks", first) != null && Repeat.dates(Repeat.rule(r), r.getString("start_date"), Plan.addDays(a, -1)).isEmpty()) Repeat.dates(Repeat.rule(r), a, Plan.addDays(a, 800)).firstOrNull()?.let { d -> adopt(first!!, r, d, now) }
         refit(id, r, now)
     }
 

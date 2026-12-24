@@ -147,8 +147,22 @@ class RepeatTest : TestKit() {
     @Test fun dibuatOfflineTerlewatTidakMenggandakan() {
         offline(); val r = daily("Obat", "23:59", start = 0); settle(); val a = occ(r).first().id; val old = d0.replace("-", "")
         edit("queue.json") { q -> q.getJSONArray("ops").let { l -> for (i in 0 until l.length()) l.getJSONObject(i).let { o -> o.put("t", o.getLong("t") - 86400_000L); if (o.getString("p") == "/v1/repeats") o.getJSONObject("b").put("start_date", plus(-1)) } } }
-        Cloud.updateTask(ctx, "rt-$r-$old", j("status" to "done")); back(); assertEquals("", Cloud.notice(ctx)); assertEquals(listOf("done"), occ(r).filter { it.repeatDate == d0 }.map { it.status }); assertFalse("yang kemarin terlewat", Cloud.tasks(ctx).any { it.id == a })
+        Cloud.updateTask(ctx, "rt-$r-$old", j("status" to "done")); back(); assertEquals("", Cloud.notice(ctx)); assertEquals(listOf("done"), occ(r).filter { it.repeatDate == d0 }.map { it.status }); assertNull("tetap task biasa, sama dengan server", task(a).repeatId)
         assertFalse("sudah selesai: tidak berdering", rings().contains(at(0, "23:49")))
+    }
+
+    @Test fun taskLamaDiulangOfflineTerkirimTerlambatTidakMenggandakan() {
+        // task-nya sudah lama ada di server, jadi tidak dikirim ulang saat sinkron
+        s.edit("POST", "/v1/tasks", j("id" to "a", "title" to "Obat")); sync(); offline(); val r = Cloud.createRepeat(ctx, task("a"), Repeat.Rule("day", time = "23:59", start = d0)); settle()
+        edit("queue.json") { q -> q.getJSONArray("ops").getJSONObject(0).let { o -> o.put("t", o.getLong("t") - 86400_000L); o.getJSONObject("b").put("start_date", plus(-1)) } }
+        back(); assertNull(task("a").repeatId); assertEquals((0..13).map { plus(it) }, occ(r).map { it.repeatDate }); assertEquals(rings().distinct(), rings()); val mine = view(); Cloud.clearCache(ctx); sync(); assertEquals(view(), mine)
+    }
+
+    @Test fun fokusPengulanganTerlewatTetapMilikLoopnya() {
+        s.edit("POST", "/v1/projects", j("id" to "L", "name" to "Lab", "color" to "#D97757")); s.edit("POST", "/v1/repeats", j("id" to "R-1", "title" to "Lari", "freq" to "day", "start_date" to plus(-30), "project_id" to "L"))
+        val sun = java.util.Calendar.getInstance().apply { while (get(java.util.Calendar.DAY_OF_WEEK) != java.util.Calendar.SUNDAY) add(java.util.Calendar.DAY_OF_YEAR, -1); set(java.util.Calendar.HOUR_OF_DAY, 19) }.timeInMillis; val e = sun / 1000 - 86400
+        for ((f, t) in listOf("f1" to Repeat.taskId("R-1", Repeat.today(sun - 86400_000)), "f2" to "sudah-dihapus")) s.edit("POST", "/v1/focus", j("id" to f, "task_id" to t, "start_ts" to e - 600, "end_ts" to e, "minutes" to 10)); sync()
+        assertEquals(listOf(Plan.LoopMin("L", 10), Plan.LoopMin(null, 10)), Plans.numbers(ctx, sun)!!.loops)
     }
 
     @Test fun aturanRusakTidakMenggangguYangLain() {

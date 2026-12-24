@@ -370,3 +370,10 @@ def test_mcp_rekap_angka(m, monkeypatch):
     with db.tx() as con:  # besoknya pengulangan itu terlewat: fokusnya tetap milik Lab
         repeat.roll(con, _in(1))
     assert rest("GET", "sync")["tasks"] and tool("rekap_minggu")["angka"] == want
+
+
+def test_mcp_berulang_dari_task_dengan_mulai_lampau(m):
+    tool, rest, _ = m
+    t = tool("buat_task", judul="Lari")
+    tool("buat_berulang", judul="Lari", ulangi="harian", tiap=3, mulai=_in(-7), task_id=t["id"])  # iramanya tetap: -7, -4, -1, 2
+    assert next(x for x in rest("GET", "tasks") if x["id"] == t["id"])["repeat_date"] == _in(2)
