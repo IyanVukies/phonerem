@@ -119,10 +119,10 @@ class ReviewTest : TestKit() {
     }
 
     @Test fun gantiZonaWaktuEpochBaruDanKeluar() {
-        sync(); val t = soon(600 * minute)
-        val a = Cloud.createTask(ctx, "Rapat", null); Cloud.createBlock(ctx, a, t, 60, 10); val w = Cloud.createTask(ctx, "Data", null); Cloud.updateTask(ctx, w, j("chase" to day(2))); settle()
+        sync(); val t = soon(600 * minute); val d2 = day(2) // sebelum ganti zona: pukul 22 ke atas, di Jayapura sudah besok
+        val a = Cloud.createTask(ctx, "Rapat", null); Cloud.createBlock(ctx, a, t, 60, 10); val w = Cloud.createTask(ctx, "Data", null); Cloud.updateTask(ctx, w, j("chase" to d2)); settle()
         TimeZone.setDefault(TimeZone.getTimeZone("Asia/Jayapura")); send(BootReceiver::class.java, Intent.ACTION_TIMEZONE_CHANGED); settle()
-        assertEquals(listOf(t - 10 * minute), ringAt()); assertTrue(alarms().any { it.triggerAtMs == atMs(day(2), 540) + 1000 })
+        assertEquals(listOf(t - 10 * minute), ringAt()); assertTrue(alarms().any { it.triggerAtMs == atMs(d2, 540) + 1000 })
         s.db.remove("blocks", Cloud.blocks(ctx).single().id); s.epoch = "e2"; sync(); assertEquals("sesi hilang di cadangan", emptyList<Long>(), ringAt())
         Cloud.createBlock(ctx, a, t, 60, 10); settle(); assertEquals(1, ringAt().size)
         Thread { Cloud.logout(ctx); Scheduler.reschedule(ctx) }.apply { start(); join() }; assertEquals(emptyList<Long>(), ringAt())
