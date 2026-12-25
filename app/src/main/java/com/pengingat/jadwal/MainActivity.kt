@@ -38,6 +38,8 @@ class MainActivity : Activity() {
     private lateinit var swTts: Switch
     private lateinit var swAlarmTone: Switch
     private lateinit var swMaxVol: Switch
+    private lateinit var swOwnTone: Switch
+    private lateinit var swSfx: Switch
     private lateinit var swAllDay: Switch
     private lateinit var swOngoing: Switch
 
@@ -114,8 +116,11 @@ class MainActivity : Activity() {
         edSnooze = field(set, "Tunda berapa menit", prefs.snoozeMinutes.toString(), InputType.TYPE_CLASS_NUMBER)
         edRing = field(set, "Lama berdering (detik)", prefs.ringSeconds.toString(), InputType.TYPE_CLASS_NUMBER)
         swTts = switch(set, "Bacakan jadwal dengan suara (TTS)", prefs.useTts)
-        swAlarmTone = switch(set, "Pakai nada alarm (mati = nada dering telepon)", prefs.useAlarmTone)
+        swOwnTone = switch(set, "Pakai nada Timeloo (mati = nada bawaan HP)", prefs.ownTone)
+        swAlarmTone = switch(set, "Nada bawaan: pakai nada alarm (mati = nada dering telepon)", prefs.useAlarmTone)
+        swAlarmTone.isEnabled = !prefs.ownTone; swOwnTone.setOnCheckedChangeListener { _, on -> swAlarmTone.isEnabled = !on }
         swMaxVol = switch(set, "Naikkan volume alarm ke maksimum saat berdering", prefs.maxVolume)
+        swSfx = switch(set, "Bunyi kecil: merekam, tersimpan, gagal, naik level", prefs.smallSounds)
         swAllDay = switch(set, "Ingatkan acara seharian (pukul 07:00)", prefs.includeAllDay)
         swOngoing = switch(set, "Kartu hitung mundur di lock screen (2 jam sebelum dering)", prefs.showOngoing)
         if (Cloud.loggedIn(this)) {
@@ -325,6 +330,8 @@ class MainActivity : Activity() {
         prefs.useTts = swTts.isChecked
         prefs.useAlarmTone = swAlarmTone.isChecked
         prefs.maxVolume = swMaxVol.isChecked
+        prefs.ownTone = swOwnTone.isChecked
+        prefs.smallSounds = swSfx.isChecked
         prefs.includeAllDay = swAllDay.isChecked
         prefs.showOngoing = swOngoing.isChecked
         if (calChecks.isNotEmpty()) {

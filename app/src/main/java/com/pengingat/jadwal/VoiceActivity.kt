@@ -45,7 +45,7 @@ class VoiceActivity : Screen() {
     private var mine = false; private var shown = ""; private var steady = false
     private val h = Handler(Looper.getMainLooper())
     private val tick = object : Runnable { override fun run() { if (talk?.state == Dictation.State.REC) { barText.text = clock(); h.postDelayed(this, 500) } } }
-    private val parsed: () -> Unit = { val was = d.review; d = Voice.load(this); render(); if (d.review != was) scroll.scrollTo(0, 0) }
+    private val parsed: () -> Unit = { val was = d.review; d = Voice.load(this); render(); if (Voice.error != null && front) Sfx.play(this, R.raw.sfx_gagal); if (d.review != was) scroll.scrollTo(0, 0) }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -168,7 +168,7 @@ class VoiceActivity : Screen() {
         val eng = Voice.speech(this) ?: return render()
         note = null; toSettings = false; Voice.error = null; put(d.copy(note = ""))
         getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(edit.windowToken, 0); edit.clearFocus()
-        talk = Dictation(eng, android.os.Build.VERSION.SDK_INT >= 33, { put(d.copy(text = Voice.join(d.text, it))) }, { if (talk != null) paintWrite() }) { why -> talk = null; h.removeCallbacks(tick); if (why != null) note = why; render() }
+        talk = Dictation(eng, android.os.Build.VERSION.SDK_INT >= 33, { put(d.copy(text = Voice.join(d.text, it))) }, { if (talk != null) paintWrite() }, { Sfx.play(this, R.raw.sfx_rekam_mulai) }) { why -> talk = null; h.removeCallbacks(tick); if (why != null) note = why; render(); if (front) Sfx.play(this, if (why == null) R.raw.sfx_rekam_selesai else R.raw.sfx_gagal) }
         talk!!.start(); h.post(tick)
     }
 
@@ -295,7 +295,7 @@ class VoiceActivity : Screen() {
             d = Voice.done(this, d); note = null
             saved = ArrayList(l.map { it.id } + l.map { i -> i.title + (times(i).firstOrNull { it != "Belum dijadwalkan" }?.let { "\n$it" } ?: "") })
             undoable(u)
-        }) { scroll.scrollTo(0, 0) }
+        }) { Sfx.play(this, R.raw.sfx_simpan); scroll.scrollTo(0, 0) }
     }
 
     private fun paintSaved() {

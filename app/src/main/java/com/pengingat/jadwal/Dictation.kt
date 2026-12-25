@@ -68,7 +68,7 @@ class AndroidSpeech(private val ctx: Context) : Speech {
  * Dikte panjang: satu sesi pengenal hanya beberapa detik sampai menit, jadi disambung terus sampai Selesai.
  * Yang sudah tampil sebagai hasil sementara tidak pernah hilang: kalau sesinya putus tanpa hasil akhir, hasil sementaranya yang dipakai.
  */
-class Dictation(private val eng: Speech, private var segmented: Boolean, private val onText: (String) -> Unit, private val onChange: () -> Unit, private val onEnd: (String?) -> Unit) {
+class Dictation(private val eng: Speech, private var segmented: Boolean, private val onText: (String) -> Unit, private val onChange: () -> Unit, /** Aba-aba sebelum mendengar; kembaliannya lama bunyinya (ms). */ private val cue: () -> Long = { 0L }, private val onEnd: (String?) -> Unit) {
     enum class State { IDLE, REC, STOPPING }
     companion object {
         const val MAX_MS = 10 * 60_000L
@@ -95,7 +95,8 @@ class Dictation(private val eng: Speech, private var segmented: Boolean, private
         if (state != State.IDLE) return
         live?.abort(null); live = this; state = State.REC; begun = SystemClock.elapsedRealtime(); why = null; fails = 0
         h.postDelayed({ why = "Sudah 10 menit, rekaman berhenti. Bisa direkam lagi, teksnya menyambung."; stop() }, MAX_MS)
-        session(); onChange()
+        val wait = cue(); if (wait <= 0) session() else h.postDelayed({ if (state == State.REC && !open) session() }, wait + 40) // aba-abanya selesai dulu, supaya tidak ikut terdengar
+        onChange()
     }
 
     private fun session() {

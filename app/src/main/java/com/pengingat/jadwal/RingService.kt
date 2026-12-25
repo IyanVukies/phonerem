@@ -19,6 +19,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -43,6 +44,9 @@ class RingService : Service(), TextToSpeech.OnInitListener {
         const val CH_RING = "ring_v1"
         const val CH_INFO = "info_v1"
         private const val TONE_MS = 7_000L
+        private const val RISE_MS = 25_000L
+        /** Nada Timeloo makin keras: mulai 35%, penuh setelah 25 detik. */
+        fun loudness(ms: Long) = 0.35f + 0.65f * (ms.toFloat() / RISE_MS).coerceIn(0f, 1f)
 
         /** Pengingat yang sedang berbunyi (diakses dari main thread). */
         val current = mutableListOf<Reminder>()
@@ -92,6 +96,8 @@ class RingService : Service(), TextToSpeech.OnInitListener {
     private lateinit var prefs: Prefs
     private var running = false
     private var player: MediaPlayer? = null
+    private var melody: MediaPlayer? = null // nada Timeloo: dijeda selama jadwal dibacakan, lalu lanjut, bukan mulai dari awal
+    private var begun = 0L
     private var toneGen: ToneGenerator? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
@@ -102,6 +108,9 @@ class RingService : Service(), TextToSpeech.OnInitListener {
 
     private val cycleRunnable = Runnable { cycle() }
     private val afterToneRunnable = Runnable { afterTone() }
+    private val louder = object : Runnable {
+        override fun run() { val m = melody ?: return; val v = loudness(SystemClock.elapsedRealtime() - begun); try { m.setVolume(v, v) } catch (_: Exception) { }; if (v < 1f) handler.postDelayed(this, 250) }
+    }
     private val timeoutRunnable = Runnable { stopAll(missed = true) }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -168,7 +177,7 @@ class RingService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun beginRinging() {
-        running = true
+        running = true; begun = SystemClock.elapsedRealtime()
         val pm = getSystemService(PowerManager::class.java)
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pengingat:ring").apply {
             setReferenceCounted(false)
@@ -246,6 +255,7 @@ class RingService : Service(), TextToSpeech.OnInitListener {
 
     private fun playTone() {
         stopTone()
+        if (prefs.ownTone && playMelody()) return
         val types = if (prefs.useAlarmTone)
             intArrayOf(RingtoneManager.TYPE_ALARM, RingtoneManager.TYPE_RINGTONE)
         else intArrayOf(RingtoneManager.TYPE_RINGTONE, RingtoneManager.TYPE_ALARM)
@@ -272,7 +282,15 @@ class RingService : Service(), TextToSpeech.OnInitListener {
         } catch (_: Exception) { }
     }
 
+    private fun playMelody(): Boolean = try {
+        val m = melody ?: MediaPlayer.create(this, R.raw.dering, alarmAttributes(), 0)?.also { it.isLooping = true; melody = it }
+        if (m == null) false else { handler.removeCallbacks(louder); louder.run(); m.start(); true }
+    } catch (_: Exception) { dropMelody(); false } // jangan sampai jadwal tidak berbunyi: pakai nada bawaan HP
+
+    private fun dropMelody() { try { melody?.release() } catch (_: Exception) { }; melody = null; handler.removeCallbacks(louder) }
+
     private fun stopTone() {
+        try { melody?.let { if (it.isPlaying) it.pause() } } catch (_: Exception) { dropMelody() }
         try { player?.stop() } catch (_: Exception) { }
         player?.release(); player = null
         try { toneGen?.stopTone(); toneGen?.release() } catch (_: Exception) { }
@@ -333,7 +351,7 @@ class RingService : Service(), TextToSpeech.OnInitListener {
         val wasRinging = current.toList()
         running = false
         handler.removeCallbacksAndMessages(null)
-        stopTone()
+        stopTone(); dropMelody()
         try { tts?.stop(); tts?.shutdown() } catch (_: Exception) { }
         tts = null; ttsReady = false
         vibrator?.cancel()
@@ -354,7 +372,7 @@ class RingService : Service(), TextToSpeech.OnInitListener {
         if (running) {
             running = false
             handler.removeCallbacksAndMessages(null)
-            stopTone()
+            stopTone(); dropMelody()
             try { tts?.shutdown() } catch (_: Exception) { }
             vibrator?.cancel()
             restoreVolume()

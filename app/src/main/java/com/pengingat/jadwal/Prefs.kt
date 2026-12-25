@@ -46,6 +46,15 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("alarmTone", false)
         set(v) = sp.edit().putBoolean("alarmTone", v).apply()
 
+    /** Nada Timeloo untuk dering dan ganti fase Pomodoro; false = nada bawaan HP. */
+    var ownTone: Boolean
+        get() = sp.getBoolean("ownTone", true)
+        set(v) = sp.edit().putBoolean("ownTone", v).apply()
+
+    var smallSounds: Boolean
+        get() = sp.getBoolean("sfx", true)
+        set(v) = sp.edit().putBoolean("sfx", v).apply()
+
     var maxVolume: Boolean
         get() = sp.getBoolean("maxVol", true)
         set(v) = sp.edit().putBoolean("maxVol", v).apply()

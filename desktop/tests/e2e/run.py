@@ -716,9 +716,27 @@ def suara_groq(br, a, d):
     p.keyboard.press("Control+Shift+M"); p.evaluate("__v.say=['Rahasia.']"); chk("PC ini: ditulis tidak dikirim", "Suara diproses di PC ini" in p.inner_text(".vc-foot")); talk(); chk("PC ini: suara tidak keluar", val().endswith("Rahasia.") and len(seen) == n, val()); w.shutdown(); x.end("suara_groq")
 
 
+def bunyi(br, a, d):
+    """Bunyi kecil: kapan berbunyi, diam selama merekam, bisa dimatikan. Yang dicatat Sfx.log adalah yang benar-benar dijadwalkan ke perangkat suara."""
+    x = voice_app(br, say=["Besok rapat."]); p = x.p; log = lambda: p.evaluate("Sfx.log.join(' ')"); clear = lambda: p.evaluate("()=>{Sfx.log.length=0}"); wait = p.wait_for_timeout
+    x.cx.route("**/v1/voice/status", lambda r: r.fulfill(json={"ready": True, "model": "m", "host": "h", "hear": None}, headers={"Access-Control-Allow-Origin": "*"}))
+    x.nav("Settings"); wait(300); row = p.locator(".srow", has_text="Nada dering"); chk("pilihan nada", "Timeloo" in row.inner_text() and "Windows" in row.inner_text()); row.locator("button", has_text="Dengar").click(); row.locator("text=Windows").click(); wait(200)
+    chk("nada dikirim ke aplikasi", p.evaluate("JSON.stringify(__calls.filter(c=>c[0]==='tone_try'||(c[0]==='set_setting'&&c[1].key==='own_tone')))") == '[["tone_try",{"on":true}],["tone_try",{"on":false}],["set_setting",{"key":"own_tone","value":false}]]', p.evaluate("JSON.stringify(__calls.slice(-5))")); x.shots("bunyi-settings")
+    for n in ("simpan", "rekam-mulai", "rekam-selesai", "gagal", "naik-level"): chk(f"berkas {n}", p.evaluate("(n)=>Sfx.play(n).then(s=>s>0.1&&s<3)", n)); wait(900)
+    clear(); p.keyboard.press("Control+Shift+M"); p.wait_for_selector("#vc-rec"); p.click("#vc-rec"); p.wait_for_selector("#vc-time"); chk("aba-aba sebelum mikrofon tersambung", log() == "rekam-mulai", log())
+    p.evaluate("Sfx.play('simpan')"); p.evaluate("Sfx.say('Halo semuanya di sana', Date.now())"); wait(300); chk("diam selama merekam", log() == "rekam-mulai", log())
+    p.evaluate("__v.talk(true)"); wait(900); p.evaluate("__v.talk(false)"); wait(200); p.click("#vc-rec"); p.wait_for_function("!V.busy"); wait(300); chk("selesai merekam", log() == "rekam-mulai rekam-selesai", log())
+    clear(); p.evaluate("()=>{V.err={msg:'uji'};voicePaint(true);voicePaint(true)}"); wait(700); chk("gagal berbunyi sekali", log() == "gagal", log()); p.evaluate("()=>{V.err=null;voiceClear();voicePaint(true)}")
+    clear(); p.evaluate("()=>{K.on=true;K.at=Date.now();return Sfx.say('Oke, besok jam sembilan ya. Mau dijadwalkan sekarang?', K.at)}"); chk("Toki ngomong", log() == "ngomong" and p.evaluate("!!Sfx.talk")); p.evaluate("dailyAction('voice:hush')"); chk("dilewati = diam", p.evaluate("Sfx.talk===null"))
+    td = p.evaluate("today()"); [a("PATCH", f"/v1/tasks/{i}", {"status": "done"}) for i, t in a.rows("tasks").items() if t["status"] != "done"]; p.evaluate("([t])=>{write([newTask('Satu',{due:t}),newTask('Dua',{due:t})])}", [td]); x.idle(); x.beat(); clear()
+    p.evaluate("()=>{const t=Object.values(S.tasks).find(t=>t.title==='Satu');markDone(t)}"); wait(400); chk("belum semua beres: tidak naik level", log() == "", log()); p.evaluate("()=>{const t=Object.values(S.tasks).find(t=>t.title==='Dua');markDone(t)}"); wait(400); chk("semua task hari ini beres: naik level", log() == "naik-level", (log(), p.evaluate("Object.values(S.blocks).filter(b=>isoDate(bStart(b))===today())")))
+    x.nav("Settings"); wait(200); p.locator(".srow", has_text="Bunyi kecil").locator("[role=switch],button,input").first.click(); wait(200); clear(); p.evaluate("Sfx.play('simpan')"); p.evaluate("Sfx.say('Halo semuanya', Date.now())"); wait(200); chk("dimatikan = diam", log() == "" and p.evaluate("!Sfx.on()"), log())
+    x.end("bunyi")
+
+
 def main():
     global DIR
-    want = sys.argv[1:]; all_ = [layar, milestone_selesai, buat, konflik, offline, pulih, ketahanan, tagih, tinjau, cadangan, hari_ini, today_sulit, berulang, berulang_offline, kapasitas, angka, suara, suara_widget, suara_sulit, suara_server, suara_groq, lama_tetap, server_09, server_lama]
+    want = sys.argv[1:]; all_ = [layar, milestone_selesai, buat, konflik, offline, pulih, ketahanan, tagih, tinjau, cadangan, hari_ini, today_sulit, berulang, berulang_offline, kapasitas, angka, suara, suara_widget, suara_sulit, suara_server, suara_groq, bunyi, lama_tetap, server_09, server_lama]
     try:
         PROCS.append(subprocess.Popen([sys.executable, "-m", "http.server", str(WEB), "-d", str(ROOT / "desktop/ui")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)); time.sleep(.8)
         with sync_playwright() as pw:

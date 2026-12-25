@@ -26,7 +26,7 @@ async function recStart(into) {
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
     ctx = new AudioContext({ sampleRate: Speech.RATE }); await ctx.audioWorklet.addModule("mic.js"); if (ctx.state === "suspended") await ctx.resume();
-    if (V.starting !== me) throw null; // dibatalkan selagi menunggu
+    await Sfx.cue("rekam-mulai"); if (V.starting !== me) throw null; // dibatalkan selagi menunggu
     const node = new AudioWorkletNode(ctx, "mic", { numberOfInputs: 1, numberOfOutputs: 1 }), cut = Speech.splitter(), r = { stream, ctx, cut, d, key: into && into.items ? null : V.key, t0: Date.now(), last: Date.now() };
     node.port.onmessage = (e) => { if (V.rec !== r) return; r.last = Date.now(); voiceQueue(r, cut.push(e.data)); const b = document.getElementById("vc-level"); if (b) b.style.width = Math.min(100, Math.round(Math.sqrt(cut.level) * 220)) + "%"; };
     ctx.createMediaStreamSource(stream).connect(node).connect(ctx.destination);
@@ -47,7 +47,7 @@ function recTick(r) {
 }
 function recStop(why = "") {
   V.starting = 0; const r = V.rec; if (!r) return;
-  V.rec = null; recClose(r);
+  V.rec = null; recClose(r); Sfx.play("rekam-selesai");
   voiceQueue(r, r.cut.flush()); V.micErr = why || (r.cut.heard ? "" : "Tidak ada suara yang terdengar. Cek mikrofonnya, lalu coba lagi."); voicePaint(); render(); miniNext();
 }
 const recClose = (r) => { clearInterval(r.timer); r.stream.getTracks().forEach((t) => t.stop()); r.ctx.close().catch(() => {}); };
@@ -162,6 +162,7 @@ function voiceView() {
 }
 function voicePaint(force) {
   if (V.mini && typeof K !== "undefined") miniTell();
+  else { const e = V.err || V.micErr; if (e !== V.told) { V.told = e; if (e) Sfx.play("gagal"); } }
   if (!V.d || (force !== true && UI.view !== "voice")) return;
   if (force !== true && Date.now() - (UI.down || 0) < 1500) { V.later = true; return; } // tombol sedang ditekan: jangan ganti elemennya
   V.later = false; const now = V.d.step === "check" && V.d.items.length ? "check" : "text"; if (now === "check" && voiceBox.dataset.step === now && typing()) return; // jangan ganti kolom yang sedang diketik
@@ -279,7 +280,7 @@ function voiceSave() {
   const bad = list.find((x) => Speech.problem(x, now)); if (bad) { V.open = bad.k; voicePaint(); toast(`“${clip(bad.title || "Tanpa judul")}”: ${Speech.problem(bad, now)}`); document.querySelector(".vc-card.open")?.scrollIntoView({ block: "nearest" }); return; }
   const old = JSON.parse(JSON.stringify(d)), waits = list.some((x) => x.waiting) && S.v9 === false; if (waits && !planOk()) return;
   closePop(); const ops = [...extraOps(d.extra, list), ...Speech.ops(list, withExtra(d.extra), now)], left = Speech.rest(d.text, d.sent); voiceClear(left); UI.view = V.from === "voice" ? "today" : V.from;
-  undoToast(`${list.length} task disimpan${left ? ". Teks tambahannya masih jadi draf" : ""}`, write(ops), () => { // kembali ke Cek dulu, dengan id baru karena yang lama sudah dihapus
+  Sfx.play("simpan"); undoToast(`${list.length} task disimpan${left ? ". Teks tambahannya masih jadi draf" : ""}`, write(ops), () => { // kembali ke Cek dulu, dengan id baru karena yang lama sudah dihapus
     if (V.d !== d || d.text !== left || d.items.length) return;
     Object.assign(d, old, { items: old.items.map((x) => ({ ...x, k: Store.newId("") })) }); freshExtra(d); voiceKeep(); UI.view = "voice";
   });

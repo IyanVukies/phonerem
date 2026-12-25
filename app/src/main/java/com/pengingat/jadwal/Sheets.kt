@@ -55,6 +55,7 @@ fun Screen.askWhen(t: Cloud.Task, title: String = "Kapan dikerjakan?") {
 
 /** Setelah satu langkah Project selesai. Tidak pernah muncul untuk task lepas. */
 fun Screen.afterDone(t: Cloud.Task) {
+    if (Sfx.dayClear(this, t.id)) Sfx.play(this, R.raw.sfx_naik_level)
     val i = Plans.Snap(this).info(t.planId ?: return) ?: return
     if (i.p.doneAt != null) return
     val m = i.ms.firstOrNull { it.m.id == t.milestoneId }

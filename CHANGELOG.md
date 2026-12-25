@@ -6,8 +6,8 @@ Satu sistem, tiga bagian yang saling sinkron:
 
 | Bagian | Versi terbaru | Isi |
 |---|---|---|
-| 🖥️ **PC (Windows)** | **0.18.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
-| 📱 **HP (Android)** | **2.14** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
+| 🖥️ **PC (Windows)** | **0.19.0** | Aplikasi Tauri: Projects, Calendar, Today, widget, Toki, Pomodoro |
+| 📱 **HP (Android)** | **2.15** | Dering ala telepon, widget, Toki, Pomodoro, Ringkasan |
 | ☁️ **Server** | **0.12.0** | API + sinkronisasi (`api.tegariman.my.id`), konektor Claude (MCP) |
 
 Urutan: terbaru di atas. Semua tanggal 2026.
@@ -15,6 +15,11 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## 🖥️ PC (Windows)
+
+### 0.19.0 — 25 Des · Suara sendiri
+- **Nada dering Timeloo:** marimba untuk jadwal, fokus selesai, dan istirahat selesai. Mulai pelan, makin keras sampai dijawab. Nada Windows masih bisa dipilih di Settings › Notifications, ada tombol **Dengar**.
+- **Toki bersuara saat membalas**, seperti kotak dialog visual novel. Klik balonnya untuk melewati.
+- **Bunyi kecil:** mulai dan selesai merekam, tersimpan, gagal, dan naik level saat task terakhir hari ini selesai. Diam selama merekam, bisa dimatikan sendiri.
 
 ### 0.18.0 — 25 Des · Ikon sendiri dan Toki bicara
 - **Emoji diganti ikon Timeloo:** tomat, pensil, lonceng, bendera, dan lainnya, satu keluarga dengan ikon di sidebar.
@@ -253,6 +258,10 @@ Urutan: terbaru di atas. Semua tanggal 2026.
 ---
 
 ## 📱 HP (Android)
+
+### 2.15 — 25 Des · Suara sendiri
+- **Nada dering Timeloo:** marimba untuk jadwal dan ganti fase Pomodoro. Dering jadwal makin keras sampai dijawab. Nada bawaan HP masih bisa dipilih di Pengaturan.
+- **Bunyi kecil:** mulai dan selesai merekam, tersimpan, gagal, dan naik level. Mengikuti mode senyap HP dan bisa dimatikan.
 
 ### 2.14 — 25 Des · Ikon sendiri
 - Emoji di aplikasi diganti ikon Timeloo, sama dengan di PC.

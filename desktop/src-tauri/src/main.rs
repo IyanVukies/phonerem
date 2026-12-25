@@ -1,6 +1,7 @@
 // Timeloo untuk Windows: jendela utama, ikon tray, widget desktop, dan dering jadwal.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod sound;
 mod voice;
 
 use serde::{Deserialize, Serialize};
@@ -16,7 +17,7 @@ use tauri_plugin_window_state::StateFlags;
 
 const SNOOZE_MS: i64 = 5 * 60_000;
 const GRACE_MS: i64 = 2 * 60_000;
-const RING_SECONDS: u64 = 60;
+use sound::RING_SECONDS;
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
 struct Alarm {
@@ -87,6 +88,8 @@ struct Settings {
     toki_scale: f64,
     /// Alarm (bunyi + jendela kecil) saat fokus atau istirahat Pomodoro selesai
     pomo_alarm: bool,
+    /// Nada Timeloo untuk dering dan alarm Pomodoro; false = nada bawaan Windows
+    own_tone: bool,
     /// Pengguna ingin Timeloo jalan saat Windows mulai. Disimpan sendiri karena installer menghapus
     /// entri autostart di registry saat versi lama di-uninstall; dipulihkan di repair_autostart().
     autostart: bool,
@@ -95,7 +98,7 @@ struct Settings {
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { ring: true, widget: true, pet: false, pomo: PomoConfig::default(), first_run_done: false, close_to_tray: true, toki_scale: 1.0, pomo_alarm: true, autostart: true, surface_v: 0 }
+        Settings { ring: true, widget: true, pet: false, pomo: PomoConfig::default(), first_run_done: false, close_to_tray: true, toki_scale: 1.0, pomo_alarm: true, own_tone: true, autostart: true, surface_v: 0 }
     }
 }
 
@@ -199,72 +202,6 @@ fn log_start(app: &AppHandle, msg: &str) {
     if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(p) {
         let _ = writeln!(f, "{y}-{m:02}-{d:02} {:02}:{:02}:{:02} {msg}", sec / 3600, sec / 60 % 60, sec % 60);
     }
-}
-
-// ------------------------------------------------------------------ suara dering (file bawaan Windows)
-#[cfg(windows)]
-mod sound {
-    #[link(name = "winmm")]
-    extern "system" {
-        fn PlaySoundW(psz: *const u16, hmod: *mut core::ffi::c_void, flags: u32) -> i32;
-    }
-    const SND_ASYNC: u32 = 0x0001;
-    const SND_NODEFAULT: u32 = 0x0002;
-    const SND_LOOP: u32 = 0x0008;
-    const SND_FILENAME: u32 = 0x0002_0000;
-    const SND_ALIAS: u32 = 0x0001_0000;
-
-    pub fn start() {
-        let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
-        let file = ["Ring05.wav", "Ring01.wav", "Alarm01.wav"]
-            .iter()
-            .map(|f| format!("{}\\Media\\{}", windir, f))
-            .find(|p| std::path::Path::new(p).exists());
-        unsafe {
-            match file {
-                Some(p) => {
-                    let w: Vec<u16> = p.encode_utf16().chain(Some(0)).collect();
-                    PlaySoundW(w.as_ptr(), std::ptr::null_mut(), SND_FILENAME | SND_ASYNC | SND_LOOP | SND_NODEFAULT);
-                }
-                None => {
-                    let w: Vec<u16> = "SystemExclamation".encode_utf16().chain(Some(0)).collect();
-                    PlaySoundW(w.as_ptr(), std::ptr::null_mut(), SND_ALIAS | SND_ASYNC | SND_LOOP);
-                }
-            }
-        }
-    }
-    pub fn stop() {
-        unsafe {
-            PlaySoundW(std::ptr::null(), std::ptr::null_mut(), 0);
-        }
-    }
-
-    /// Bunyi pendek sekali (pergantian fokus/istirahat), bukan dering telepon.
-    pub fn chime() {
-        let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
-        let file = ["Windows Notify Calendar.wav", "Windows Notify System Generic.wav", "Alarm02.wav"]
-            .iter()
-            .map(|f| format!("{}\\Media\\{}", windir, f))
-            .find(|p| std::path::Path::new(p).exists());
-        unsafe {
-            match file {
-                Some(p) => {
-                    let w: Vec<u16> = p.encode_utf16().chain(Some(0)).collect();
-                    PlaySoundW(w.as_ptr(), std::ptr::null_mut(), SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
-                }
-                None => {
-                    let w: Vec<u16> = "SystemAsterisk".encode_utf16().chain(Some(0)).collect();
-                    PlaySoundW(w.as_ptr(), std::ptr::null_mut(), SND_ALIAS | SND_ASYNC);
-                }
-            }
-        }
-    }
-}
-#[cfg(not(windows))]
-mod sound {
-    pub fn start() {}
-    pub fn stop() {}
-    pub fn chime() {}
 }
 
 // ------------------------------------------------------------------ jendela
@@ -624,11 +561,15 @@ fn open_ring_window(app: &AppHandle, a: &Alarm) {
         .build();
 }
 
+fn own_tone(app: &AppHandle) -> bool {
+    app.state::<AppState>().settings.lock().unwrap().own_tone
+}
+
 fn fire(app: &AppHandle, a: Alarm) {
     let st = app.state::<AppState>();
     *st.current.lock().unwrap() = Some(a.clone());
     let _ = app.notification().builder().title(&a.title).body(&a.subtitle).show();
-    sound::start();
+    sound::start(sound::Tone::Ring, own_tone(app));
     let handle = app.clone();
     let a2 = a.clone();
     let _ = app.run_on_main_thread(move || open_ring_window(&handle, &a2));
@@ -730,12 +671,17 @@ fn pomo_advance(app: &AppHandle, completed: bool) {
             pomo_alarm(app, title.clone(), body.clone(), new_phase);
         } else {
             if !ringing {
-                sound::chime();
+                sound::chime(phase_tone(&new_phase), own_tone(app));
             }
             let _ = app.notification().builder().title(&title).body(&body).show();
         }
     }
     pomo_emit(app);
+}
+
+/// `phase` = fase yang baru mulai.
+fn phase_tone(phase: &str) -> sound::Tone {
+    if phase == "focus" { sound::Tone::BreakDone } else { sound::Tone::FocusDone }
 }
 
 /// Alarm akhir fase: dering berulang (maks. 20 detik) + jendela kecil di atas semua jendela.
@@ -745,7 +691,7 @@ fn pomo_alarm(app: &AppHandle, title: String, body: String, phase: String) {
     let alert = PomoAlert { seq, title: title.clone(), body: body.clone(), phase };
     *app.state::<AppState>().pomo_alert.lock().unwrap() = Some(alert.clone());
     let _ = app.notification().builder().title(&title).body(&body).show();
-    sound::start();
+    sound::start(phase_tone(&alert.phase), own_tone(app));
     let h = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(w) = h.get_webview_window("pomo-alert") {
@@ -1123,6 +1069,7 @@ struct SettingsView {
     toki_scale: f64,
     autostart: bool,
     pomo_alarm: bool,
+    own_tone: bool,
     pomo: PomoConfig,
 }
 
@@ -1136,6 +1083,7 @@ fn app_settings(app: AppHandle) -> SettingsView {
         close_to_tray: s.close_to_tray,
         toki_scale: toki_scale(&app),
         pomo_alarm: s.pomo_alarm,
+        own_tone: s.own_tone,
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         pomo: s.pomo,
     }
@@ -1167,6 +1115,10 @@ async fn set_setting(app: AppHandle, key: String, value: serde_json::Value) -> R
             app.state::<AppState>().settings.lock().unwrap().pomo_alarm = b()?;
             save_settings(&app);
         }
+        "own_tone" => {
+            app.state::<AppState>().settings.lock().unwrap().own_tone = b()?;
+            save_settings(&app);
+        }
         "toki_scale" => {
             let k = value.as_f64().ok_or("nilai harus angka")?;
             if ![0.75, 1.0, 1.5].iter().any(|v| (v - k).abs() < 1e-6) {
@@ -1178,6 +1130,33 @@ async fn set_setting(app: AppHandle, key: String, value: serde_json::Value) -> R
         _ => return Err(format!("pengaturan tidak dikenal: {key}")),
     }
     Ok(())
+}
+
+/// Tombol Dengar di Settings: 6 detik, dan tidak pernah memotong dering yang sungguhan.
+#[tauri::command]
+fn tone_try(app: AppHandle, on: bool) -> bool {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let real = |app: &AppHandle| {
+        let st = app.state::<AppState>();
+        let ring = st.current.lock().unwrap().is_some();
+        ring || st.pomo_alert.lock().unwrap().is_some()
+    };
+    let me = SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    if real(&app) {
+        return false;
+    }
+    if !on {
+        sound::stop();
+        return true;
+    }
+    sound::start(sound::Tone::Ring, own_tone(&app));
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(6));
+        if SEQ.load(std::sync::atomic::Ordering::SeqCst) == me && !real(&app) {
+            sound::stop();
+        }
+    });
+    true
 }
 
 // ------------------------------------------------------------------ Catat suara (voice.rs)
@@ -1329,7 +1308,7 @@ fn main() {
         )
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![set_alarms, ring_info, ring_action, open_main, hide_widget, widget_to_pet, pet_to_widget, widget_tall, pet_room, talk_fit,
-            pomo_state, pomo_start, pomo_stop, pomo_skip, pomo_pause, pomo_resume, pomo_config, pomo_take_logs, app_settings, set_setting, toki_size, surface_alive, pomo_alert_info, pomo_alert_close, open_link, save_export,
+            pomo_state, pomo_start, pomo_stop, pomo_skip, pomo_pause, pomo_resume, pomo_config, pomo_take_logs, app_settings, set_setting, tone_try, toki_size, surface_alive, pomo_alert_info, pomo_alert_close, open_link, save_export,
             voice_status, voice_download, voice_download_cancel, voice_remove, voice_transcribe, voice_cancel])
         .on_window_event(|w, ev| {
             if matches!(ev, WindowEvent::Moved(_)) && w.label() == "pet" && room().on {

@@ -19,8 +19,6 @@ const SV = (d) => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" s
 
 /* Balasan muncul huruf demi huruf seperti visual novel, usulan dan tombolnya menyusul. Klik = langsung lengkap. Waktunya dihitung dari `at`
    (saat balasan datang), jadi widget, balon, dan mulut Toki selalu serempak, dan membuka obrolan lama tidak mengulang dari awal. */
-const STILL = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-const talkMs = (text) => (STILL ? 0 : Math.min(1800, 150 + text.length * 17)); // sekitar 60 huruf per detik, paling lama 1,8 detik
 const lastSay = (vm) => { const m = (vm.log || [])[(vm.log || []).length - 1]; return vm.saved ? vm.saved.text : m && m.who === "toki" ? m.text : ""; };
 /** Masih berbicara? Dipakai juga oleh sprite Toki. */
 const talking = (vm) => !!vm.on && vm.step === "chat" && !!vm.at && Date.now() - vm.at < talkMs(lastSay(vm));
@@ -30,7 +28,7 @@ function typeOut(el, root, at, text) {
   const seen = document.createElement("span"), rest = document.createElement("span"); rest.className = "w-hide"; el.replaceChildren(seen, rest); el.setAttribute("aria-label", text); root.classList.add("typing"); // sisanya tetap makan tempat, jadi balonnya tidak melompat
   const end = () => { cancelAnimationFrame(typeRaf); el.replaceChildren(document.createTextNode(text)); root.classList.remove("typing"); };
   const step = () => { const n = Math.ceil(((Date.now() - at) / ms) * text.length); if (n >= text.length) return end(); seen.textContent = text.slice(0, n); rest.textContent = text.slice(n); typeRaf = requestAnimationFrame(step); };
-  root.onclick = end; step();
+  root.onclick = () => { if (root.classList.contains("typing")) daily("voice:hush"); end(); }; step();
 }
 /* Kotak ketiknya satu elemen tetap, supaya ketikan dan fokus tidak hilang saat balasan datang. */
 let chatIn = null, chatKey = "", chatStep = "";

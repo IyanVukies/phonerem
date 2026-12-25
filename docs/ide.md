@@ -14,5 +14,5 @@ Usulan teknis:
 ## Transkrip meeting (24 Des 2026, diparkir)
 Live per kalimat yang bisa dikoreksi, `small` untuk live, daftar istilah per Loop, Loop OnG "lokal saja", uji ambil caption Zoom/Teams. Mesin suara-ke-teksnya bisa dipakai bersama "Catat dengan suara".
 
-## Patch berikutnya sesudah Toki ngobrol: SFX dan nada dering sendiri (25 Des 2026, ide Tegar)
-Suara dibuat dengan ElevenLabs (Tegar punya jatahnya; perkirakan biayanya dan minta persetujuan dulu sebelum membuat banyak). Kandidat: nada dering jadwal, alarm Pomodoro (fokus selesai, istirahat selesai), bunyi pendek Toki (mulai merekam, task tersimpan, level up). Berlaku di HP dan PC, bisa dipilih di Settings.
+## SFX dan nada dering sendiri (selesai, 25 Des 2026)
+Lihat `docs/bunyi.md`.

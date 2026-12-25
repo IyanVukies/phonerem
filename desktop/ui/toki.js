@@ -67,7 +67,7 @@ async function tokiSend(text) {
   const me = (K.ask = { stop: new AbortController() }), last = K.log[K.log.length - 1]; K.err = null; K.opts = []; if (!last || last.who !== "me" || last.text !== text) K.log.push({ who: "me", text }); tokiShow();
   try {
     const r = await api("POST", "/v1/voice/chat", { text, state: K.state }, S.server, { ms: 75_000, stop: me.stop }); if (K.ask !== me) return;
-    takeReply(r); K.state = r.state || null; K.opts = (Array.isArray(r.options) ? r.options : []).filter((x) => typeof x === "string"); K.log.push({ who: "toki", text: String(r.say || "Ini usulannya.") }); K.at = Date.now();
+    takeReply(r); K.state = r.state || null; K.opts = (Array.isArray(r.options) ? r.options : []).filter((x) => typeof x === "string"); K.log.push({ who: "toki", text: String(r.say || "Ini usulannya.") }); K.at = Date.now(); if (K.on) Sfx.say(K.log[K.log.length - 1].text, K.at);
   } catch (e) {
     if (K.ask !== me) return; K.ask = null;
     if (e.status === 404) { const d = voiceDraft(); d.text = Speech.join(d.text, K.log.filter((m) => m.who === "me").map((m) => m.text).join(" ")); voiceKeep(); tokiReset(); K.on = false; miniTell(); openMainVoice(); if (!d.items.length) voiceParse(); return; } // server lama: cara lama
@@ -84,7 +84,7 @@ function tokiSave() {
   const E = withExtra(K.extra), now = Date.now(); if (K.items.some((x) => Speech.problem(x, now))) return tokiEdit(); // ada yang harus dibetulkan dulu
   if ((Object.keys(K.extra.plans).length || K.items.some((x) => x.waiting)) && S.v9 === false) { K.err = { msg: OLD_SERVER }; return tokiShow(); }
   const old = { log: K.log, state: K.state, res: K.res, opts: K.opts, extra: K.extra, items: K.items, at: 0 }, hnd = write([...extraOps(K.extra, null), ...Speech.ops(K.items, E, now)]), m = tokiHas() - n;
-  Object.assign(K, K0(), { at: Date.now(), saved: { n, hnd, old, text: [n ? `${n} task` : null, m ? `${m} tempat baru` : null].filter(Boolean).join(" dan ") + " disimpan." } }); render(true); miniTell();
+  Object.assign(K, K0(), { at: Date.now(), saved: { n, hnd, old, text: [n ? `${n} task` : null, m ? `${m} tempat baru` : null].filter(Boolean).join(" dan ") + " disimpan." } }); Sfx.play("simpan"); render(true); miniTell();
   K.closing = setTimeout(() => { if (K.saved && !K.saved.undone) tokiClose(); }, 12_000);
 }
 /** Kembali ke obrolan yang sama. Id baru, karena yang lama sudah dihapus di server. */
@@ -103,8 +103,8 @@ function tokiEdit() {
   const bad = K.items.find((x) => Speech.problem(x, Date.now())); tokiReset(); K.on = false; miniTell(); openMainVoice(); V.open = bad ? bad.k : null; voicePaint(true);
 }
 /** Hanya menutup tampilannya: obrolan dan usulannya masih ada saat dibuka lagi. */
-function tokiClose() { if (V.mini) tokiStop(); if (K.ask) { K.ask.stop.abort(); K.ask = null; } if (K.saved) tokiReset(); K.on = false; miniTell(); }
-function tokiStop() { const r = V.rec; V.mini = false; V.starting = 0; V.rec = null; if (r) recClose(r); voiceDrop(); V.micErr = ""; K.buf = { text: "", items: [] }; voicePaint(); render(); }
+function tokiClose() { Sfx.hush(); if (V.mini) tokiStop(); if (K.ask) { K.ask.stop.abort(); K.ask = null; } if (K.saved) tokiReset(); K.on = false; miniTell(); }
+function tokiStop() { const r = V.rec; V.mini = false; V.starting = 0; V.rec = null; if (r) { recClose(r); Sfx.play("rekam-selesai"); } voiceDrop(); V.micErr = ""; K.buf = { text: "", items: [] }; voicePaint(); render(); }
 function miniCancel() { // Batal saat merekam: kembali ke obrolan kalau sudah ada isinya
   if (K.ask) { K.ask.stop.abort(); K.ask = null; return tokiShow(); }
   if (V.mini) tokiStop(); else if (!K.err) return miniTell(true);
@@ -115,16 +115,17 @@ function tokiGo(go) {
   if (go === "pump" && V.queue.length) { K.err = null; V.mini = true; miniTell(); voicePump(); }
   else if (go === "send") tokiSend(e.text); else if (go === "setup") { K.err = null; K.on = false; miniTell(); openMainVoice(); } else { tokiReset(); tokiShow(); }
 }
-let miniLast = "";
+let miniLast = "", errLast = null;
 function miniTell(again) {
   if (!TAURI) return;
+  if (K.err !== errLast) { errLast = K.err; if (K.err && K.on) Sfx.play("gagal"); }
   const r = V.rec, on = K.on || !!V.mini, s = !on ? { on: false, kept: !!K.log.length } : V.mini ? { on: true, step: V.starting || V.mini === "wait" ? "start" : r ? "rec" : "text", t0: r ? r.t0 : 0, quiet: !!r && !r.cut.heard && Date.now() - r.t0 > 5000, text: K.buf.text.slice(-200), more: !!K.log.length } : { on: true, step: tokiStep(), ...tokiState() }, j = JSON.stringify(s);
   if (again || j !== miniLast) { miniLast = j; window.__TAURI__.event.emit("voice-mini", s); }
 }
 function miniAction(k) {
   if (k.startsWith("say:")) { K.on = true; return tokiSend(k.slice(4).slice(0, 4000)); }
   if (k.startsWith("go:")) return tokiGo(k.slice(3));
-  const f = { start: tokiMic, stop: () => (V.mini && V.rec ? recStop() : miniTell(true)), cancel: miniCancel, hello: () => miniTell(true), save: tokiSave, edit: tokiEdit, undo: tokiUndo, close: tokiClose,
+  const f = { start: tokiMic, stop: () => (V.mini && V.rec ? recStop() : miniTell(true)), cancel: miniCancel, hello: () => miniTell(true), save: tokiSave, edit: tokiEdit, undo: tokiUndo, close: tokiClose, hush: () => Sfx.hush(),
     type: () => { if (V.mini) tokiStop(); K.on = true; tokiShow(); }, reset: () => { if (V.mini) tokiStop(); tokiReset(); tokiShow(); } }[k];
   if (f) f();
 }

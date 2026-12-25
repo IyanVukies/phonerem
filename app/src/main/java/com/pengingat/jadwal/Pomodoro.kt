@@ -214,15 +214,26 @@ object Pomodoro {
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 setShowBadge(false)
             })
-        if (nm.getNotificationChannel(CH_ALERT) == null) nm.createNotificationChannel(
-            NotificationChannel(CH_ALERT, "Pomodoro (ganti fase)", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Bunyi singkat saat fokus atau istirahat selesai"
+    }
+
+    /** Bunyi saluran notifikasi tidak bisa diganti setelah dibuat, jadi tiap nada punya saluran sendiri. */
+    private fun alertChannel(ctx: Context, next: Phase): String {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        val (id, name, res) = when {
+            !Prefs(ctx).ownTone -> Triple(CH_ALERT, "Pomodoro (ganti fase)", null)
+            next == Phase.WORK -> Triple("focus_break_done_v1", "Pomodoro: istirahat selesai", R.raw.istirahat_selesai)
+            else -> Triple("focus_done_v1", "Pomodoro: fokus selesai", R.raw.fokus_selesai)
+        }
+        if (nm.getNotificationChannel(id) == null) nm.createNotificationChannel(
+            NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Berbunyi saat fokus atau istirahat selesai"
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-                setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                setSound(res?.let { Sfx.uri(ctx, it) } ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
                     AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT).build())
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 250, 150, 250)
             })
+        return id
     }
 
     private fun action(ctx: Context, a: String) = PendingIntent.getBroadcast(
@@ -278,13 +289,12 @@ object Pomodoro {
     }
 
     private fun alert(ctx: Context, next: Phase, title: String) {
-        ensureChannels(ctx)
         val text = when (next) {
             Phase.WORK -> "Istirahat selesai. Lanjut fokus ${minutesOf(ctx, next)} mnt: ${title.ifBlank { "Fokus umum" }}"
             Phase.LONG -> "Fokus selesai. Istirahat panjang ${minutesOf(ctx, next)} mnt."
             else -> "Fokus selesai. Istirahat ${minutesOf(ctx, next)} mnt."
         }
-        val n = Notification.Builder(ctx, CH_ALERT)
+        val n = Notification.Builder(ctx, alertChannel(ctx, next))
             .setSmallIcon(R.drawable.ic_stat)
             .setColor(C.ORANGE)
             .setContentTitle(if (next == Phase.WORK) "Waktunya fokus" else "Waktunya istirahat")

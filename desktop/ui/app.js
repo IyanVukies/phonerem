@@ -654,8 +654,14 @@ function kindSeg(val, onpick) {
 
 /* ------------------------------------------------------------------ jadwal basi: "sudah?" */
 const staleList = () => Stale.list(S.tasks, S.blocks, Date.now()).filter((x) => !archived(x.task));
+/** Baru saja menyelesaikan task terakhir hari ini. Syaratnya sama dengan pose LEVEL UP Toki (pet.js). */
+function dayClear(id) {
+  const now = Date.now(), d = today(), on = (b) => isoDate(bStart(b)) === d, all = Stale.shown(S.tasks, now), mine = Object.values(S.blocks).filter((b) => on(b)), ids = new Set(mine.map((b) => b.task_id));
+  const list = Object.values(all).filter((t) => (t.due === d || ids.has(t.id)) && !Stale.isWaiting(t));
+  return list.some((t) => t.id === id) && list.every((t) => t.status === "done") && !mine.some((b) => b.end_ts * 1000 > now && !b.task_id);
+}
 function markDone(t) {
-  const hnd = write(patchTask(t, { status: "done" })); render(true);
+  const hnd = write(patchTask(t, { status: "done" })); if (dayClear(t.id)) Sfx.play("naik-level"); render(true);
   if (!askAfterDone(t.id)) undoToast(`“${t.title}” selesai`, hnd);
 }
 function staleCard({ task: t, block: b }, prim = "btn") {
@@ -1362,6 +1368,11 @@ function settingsView() {
     ]),
     sgroup("Notifications", [
       srow("Dering jadwal di PC", "Jendela dering + suara. Di HP diatur di aplikasi HP.", sw(st.ring, "Dering di PC", (v) => setSetting("ring", v), off)),
+      srow("Nada dering", "Untuk dering jadwal dan alarm Pomodoro. Nada Timeloo makin keras sampai dijawab.", h("div", { class: "row" },
+        h("button", { class: "btn", disabled: off, onclick: () => TAURI.invoke("tone_try", { on: true }).then((ok) => { if (ok === false) toast("Sedang ada dering yang berbunyi."); }).catch(() => {}) }, "Dengar"),
+        segc([[true, "Timeloo"], [false, "Windows"]], st.own_tone !== false, (v) => { TAURI.invoke("tone_try", { on: false }).catch(() => {}); setSetting("own_tone", v); }, off))),
+      srow("Bunyi kecil", "Toki ngomong, mulai dan selesai merekam, tersimpan, gagal, naik level. Diam selama merekam.",
+        sw(Sfx.on(), "Bunyi kecil", (v) => { localStorage.setItem("bunyiKecil", v ? "1" : "0"); if (v) Sfx.play("simpan"); else Sfx.hush(); render(true); })),
       srow("Alarm Pomodoro", "Berdering dan muncul di atas layar saat fokus atau istirahat selesai. Kalau mati, cukup bunyi pendek + notifikasi.",
         sw(st.pomo_alarm !== false, "Alarm Pomodoro", (v) => setSetting("pomo_alarm", v), off)),
       srow("Peringatan bentrok jadwal", "Muncul saat sesi baru atau yang digeser menabrak sesi lain. Penanda di Calendar tetap tampil.",

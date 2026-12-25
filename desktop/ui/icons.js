@@ -18,3 +18,6 @@ function glyphs(s) {
   return s.split(GL_RE).filter(Boolean).map((t) => { const n = GL_NAME[t]; if (!n) return document.createTextNode(t); const i = document.createElement("span"); i.className = "gl gl-" + n; i.setAttribute("aria-hidden", "true");
     i.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${GL_ART[n]}</svg>`; return i; });
 }
+/* Lama balasan Toki muncul huruf demi huruf (chat.js), sekaligus lama bunyinya (sfx.js). */
+const STILL = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const talkMs = (text) => (STILL ? 0 : Math.min(1800, 150 + text.length * 17)); // sekitar 60 huruf per detik, paling lama 1,8 detik
