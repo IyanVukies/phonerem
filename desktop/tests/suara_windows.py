@@ -29,9 +29,16 @@ def wait(f, sec, what):  # menunggu dari luar halaman: CSP aplikasi melarang eva
 
 
 with sync_playwright() as pw:
-    br = wait(lambda: pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}"), 60, "WebView2 tidak bisa disambung")
+    targets = lambda: urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=5).read().decode()
+    is_main = lambda url: url.rstrip("/").endswith("tauri.localhost") or url.endswith("index.html")
+    def join():
+        """Sambungan yang dibuat sebelum jendela utama ada tidak pernah melihatnya selama kita hanya menunggu, jadi sambung lagi sampai ketemu."""
+        b = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}"); m = next((q for c in b.contexts for q in c.pages if is_main(q.url)), None)
+        if m: return b, m
+        b.close(); time.sleep(.5)
+    try: br, p = wait(join, 90, "halaman utama")
+    except SystemExit: print("halaman yang ada:", targets()); raise
     pages = lambda: [p for c in br.contexts for p in c.pages]
-    p = wait(lambda: next((p for p in pages() if p.url.rstrip("/").endswith("tauri.localhost") or p.url.endswith("index.html")), None), 30, "halaman utama")
     p.evaluate("()=>{localStorage.setItem('pengingat',JSON.stringify({schema:6,server:'http://localhost:9',token:'x',user:'uji'}))}"); p.reload(); p.wait_for_selector(".side")
     p.keyboard.press("Control+Shift+M"); p.wait_for_selector("#vc-rec"); print("layar:", p.inner_text(".vc-top").replace("\n", " | "), p.url)
     if "Unduh" in p.inner_text("#vc-rec"):
